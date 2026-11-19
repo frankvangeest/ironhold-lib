@@ -43,7 +43,7 @@ still-pending *live* player's seed is about to resolve to — needed because `Fi
 accumulator can tick zero times in a frame, so on the exact frame a pad first becomes visible (its
 first press, also this system's join-trigger frame on the web) `gamepad_bind_system` may not have
 run yet and the pad would otherwise look unclaimed for one frame (debug-detective finding). Once
-bound, the four simple consumers (`input_translator_system`, `tab_targeting_system`,
+bound, the four simple consumers (`input_translator_system` for held state only: its jump and run-toggle edges come from the `SimInput` latch keyed by the pad `Entity`, `tab_targeting_system`,
 `interactable_system`, `action_bar_input_system`) take `Option<&BoundGamepad>` (not required —
 a required `&BoundGamepad` would silently drop any test-constructed player entity missing it out
 of the *entire* query tuple, not just gamepad logic) and do a direct
