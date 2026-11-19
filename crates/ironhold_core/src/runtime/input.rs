@@ -100,6 +100,8 @@ pub fn unclaimed_gamepad_trigger_system(
     mut pending_join_gamepad: ResMut<PendingJoinGamepad>,
     mut ui_events: MessageWriter<UiEvent>,
     claimed_bindings: Res<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>,
+    // The pad edge that triggers a join is consumed from the `FixedUpdate` latch (see `SimInput::consume_pad_button`).
+    mut sim_input: ResMut<crate::runtime::sim_input::SimInput>,
 ) {
     pending_join_gamepad.0 = None;
 
@@ -168,12 +170,15 @@ pub fn unclaimed_gamepad_trigger_system(
 
         let matched_trigger = gamepad_bindings.0.iter().find_map(|(button_name, trigger)| {
             let button = InputMap::parse_gamepad_button(button_name)?;
-            gamepad.just_pressed(button).then(|| trigger.clone())
+            gamepad.just_pressed(button).then(|| (button, trigger.clone()))
         });
 
-        if let Some(trigger) = matched_trigger {
+        if let Some((button, trigger)) = matched_trigger {
             ui_events.write(UiEvent::ButtonPressed(trigger));
             pending_join_gamepad.0 = Some(*entity);
+            // An unclaimed pad belongs to no player yet, so no existing player needs this edge; the player this join spawns must not
+            // jump on it on the next tick (the latch outlives this system on a frame with no tick).
+            sim_input.consume_pad_button(*entity, button);
             break;
         }
     }
@@ -317,6 +322,9 @@ pub fn input_translator_system(
         With<crate::capabilities::camera::FirstPersonCameraMode>,
     >,
     mut input_events: MessageWriter<InputActionMessage>,
+    // Polled edges (`just_pressed`) come from the latch, not from `ButtonInput`/`Gamepad`: this system runs in `FixedUpdate`, which
+    // runs 0 to 16 times per frame (fixed-tick plan, Phase 2). Held state (`pressed`, the sticks) is still sampled live.
+    sim_input: crate::runtime::sim_input::SimInputRead,
     #[cfg(feature = "inspector")]
     inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
@@ -333,7 +341,8 @@ pub fn input_translator_system(
         // connect/disconnect churn. `None` (still pending, no gamepad_index authored, or the
         // component simply isn't present on this entity — e.g. a minimal test-constructed player)
         // simply means no gamepad input this tick; keyboard bindings are unaffected either way.
-        let gamepad = bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok());
+        let pad_entity = bound.and_then(|b| b.0);
+        let gamepad = pad_entity.and_then(|e| gamepad_query.get(e).ok());
         let deadzone = controller.inputs.gamepad_deadzone;
 
         let strafe_mode = controller.inputs.strafe_mouse_button
@@ -412,9 +421,9 @@ pub fn input_translator_system(
 
         let gamepad_jump = controller.inputs.gamepad_button("jump");
         let jump_pressed = controller.inputs.key("jump")
-            .map(|k| keyboard_input.just_pressed(k))
+            .map(|k| sim_input.key_just_pressed(k))
             .unwrap_or(false)
-            || gamepad.zip(gamepad_jump).map(|(gp, btn)| gp.just_pressed(btn)).unwrap_or(false);
+            || pad_entity.zip(gamepad_jump).map(|(pad, btn)| sim_input.gamepad_just_pressed(pad, btn)).unwrap_or(false);
         if jump_pressed {
             input_events.write(InputActionMessage {
                 entity,
@@ -436,9 +445,9 @@ pub fn input_translator_system(
             });
         } else {
             let run_pressed = controller.inputs.key("run")
-                .map(|k| keyboard_input.just_pressed(k))
+                .map(|k| sim_input.key_just_pressed(k))
                 .unwrap_or(false)
-                || gamepad.zip(gamepad_run).map(|(gp, btn)| gp.just_pressed(btn)).unwrap_or(false);
+                || pad_entity.zip(gamepad_run).map(|(pad, btn)| sim_input.gamepad_just_pressed(pad, btn)).unwrap_or(false);
             if run_pressed {
                 input_events.write(InputActionMessage {
                     entity,

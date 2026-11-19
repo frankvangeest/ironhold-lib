@@ -274,6 +274,8 @@ impl Plugin for GamePlugin {
             .add_plugins(crate::runtime::schedule::GameplaySchedulePlugin)
             // `SimTick`, advanced in `FixedFirst` (fixed-tick plan, Phase 1).
             .add_plugins(crate::runtime::sim_tick::SimTickPlugin)
+            // `SimInput`: polled edges latched across frames for the fixed-tick readers (fixed-tick plan, Phase 2).
+            .add_plugins(crate::runtime::sim_input::SimInputPlugin)
             .add_plugins(crate::runtime::backend::BackendPlugin)
             .add_plugins(capabilities::action_bar::ActionBarPlugin)
             .add_plugins(capabilities::targeting::TargetingPlugin)

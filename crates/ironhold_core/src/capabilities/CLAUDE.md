@@ -312,7 +312,7 @@ spawn-time arms in `spawn_active_camera_for_player` (some duplication, logged in
 `input_translator_system`, `tab_targeting_system`, `interactable_system` and `action_bar_input_system` take
 `Option<&BoundGamepad>`, **never a required `&BoundGamepad`** (a required one silently drops any test-built player
 missing it from the whole query tuple, not just gamepad logic), and look the pad up with
-`bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok())`: no sorting and no positional lookup. `camera_orbit_system`
+`bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok())`: no sorting and no positional lookup (`input_translator_system` does that lookup only for held state, the sticks and `pressed`; its polled edges, jump and the run toggle, come from `SimInput` keyed by the pad `Entity`, see `../runtime/CLAUDE.md`). `camera_orbit_system`
 has no player entity in its query, so it resolves through a disjoint `Query<&BoundGamepad>` via `CameraTargets`. The
 binding invariants themselves are in `../runtime/CLAUDE.md`.
 

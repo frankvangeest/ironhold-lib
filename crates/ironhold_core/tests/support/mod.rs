@@ -352,3 +352,16 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
         UpdateReport { order, systems, members, warnings, conflicts, set_conditions }
     })
 }
+
+/// Runs `input_translator_system` once outside a real tick (a `RunSystemOnce` test), as one frame with one tick would: the capture runs
+/// first (so a key or button the test pressed on `ButtonInput`/`Gamepad` is latched), then the translator with the `FixedMain` guard
+/// raised (`InFixedMain` is what the tick sets in `FixedFirst`), then the end-of-tick clear.
+pub fn run_input_translator_once(app: &mut App) {
+    use bevy::ecs::system::RunSystemOnce;
+    use ironhold_core::runtime::sim_input::{clear_sim_input_edges, sim_input_capture_system, InFixedMain};
+    app.world_mut().run_system_once(sim_input_capture_system).unwrap();
+    app.world_mut().resource_mut::<InFixedMain>().0 = true;
+    app.world_mut().run_system_once(ironhold_core::runtime::input_translator_system).unwrap();
+    app.world_mut().run_system_once(clear_sim_input_edges).unwrap();
+    app.world_mut().resource_mut::<InFixedMain>().0 = false;
+}

@@ -5,7 +5,6 @@
 //! The raw-RON resolution of `controls:` (authored > scheme > engine default) is tested in
 //! `ron_validation.rs`; this file tests what the systems do with the resolved `InputMap`.
 
-use bevy::ecs::system::RunSystemOnce;
 use bevy::input::gamepad::GamepadAxis;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -16,7 +15,7 @@ use ironhold_core::capabilities::camera::{
 };
 use ironhold_core::capabilities::player::{BoundGamepad, CharacterController};
 use ironhold_core::runtime::{
-    input_translator_system, ActionQueue, InputAction, InputActionMessage,
+    ActionQueue, InputAction, InputActionMessage,
 };
 use ironhold_core::schema::player::InputMap;
 use ironhold_core::schema::Action;
@@ -239,7 +238,7 @@ fn stick_look_does_not_apply_while_paused() {
 // ── translator: right-stick ownership ────────────────────────────────────────────────────
 
 fn translated(app: &mut App) -> Vec<InputAction> {
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(app);
     app.world()
         .resource::<Messages<InputActionMessage>>()
         .iter_current_update_messages()
@@ -288,7 +287,7 @@ fn translator_only_skips_the_stick_turn_for_the_first_target_of_a_first_person_c
     ));
     set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickX, 1.0);
     app.update();
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(&mut app);
     let turns: Vec<Entity> = app
         .world()
         .resource::<Messages<InputActionMessage>>()

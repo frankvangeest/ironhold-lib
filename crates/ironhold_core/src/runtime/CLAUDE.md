@@ -49,6 +49,17 @@ only against pads **not** claimed by a live player's `BoundGamepad`, by an undra
   `Entity` a frame later is a window in which pad churn binds the wrong device. A keyboard-triggered join sees
   `None` and is unaffected.
 
+## Polled input edges in the fixed tick: `SimInput` (`sim_input.rs`)
+
+A `FixedUpdate` system must **never read `ButtonInput::just_pressed` or `Gamepad::just_pressed`**: `FixedUpdate` runs 0 to 16 times per frame, so
+the press is lost on a frame with no tick and seen twice on a frame with two. Read the edge through `SimInputRead` (a `SystemParam`); level state
+(`pressed`, sticks) is still read live. `sim_input_capture_system` (once per frame in `BeforeFixedMainLoop`) latches the frame's edges and
+`clear_sim_input_edges` (last in every tick) empties them, so only the first tick of a frame sees one. Capture **skips and clears while the clock is
+held or `Time<Virtual>` is paused** (zero ticks run, so a latched press would fire after Resume). Gamepad edges are keyed by the pad's `Entity` and
+resolved to the owner in the tick (`BoundGamepad`). `SimInputRead` panics in debug builds outside `FixedMain` (`InFixedMain`): an `Update` reader would
+see an empty latch, so an `Update` system keeps reading `ButtonInput` until its schedule moves into the tick. A test that runs `input_translator_system`
+with `run_system_once` goes through `support::run_input_translator_once`. Detail: `docs/dev/40_determinism_and_networking.md`.
+
 ## Online backend (`backend.rs`)
 
 - The contract lives here (`Backend` poll trait, `BackendRequest`/`BackendEvent`, `FakeBackend`); adapters live in their own crate and
