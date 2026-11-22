@@ -1,0 +1,29 @@
+# Workflow `wake` (light agent): wake pmve02 for the WASM build. Same path filter as wasm-integration.yml, so on a push that
+# touches no Rust source neither workflow runs (pmve02 is not woken for nothing). A manual run on `integration` always builds.
+# Mechanism and risks: homelab repo, docs/runbooks.md -> "Waking pmve02 from the pipeline".
+when:
+  - event: push
+    branch: integration
+    path:
+      include: ["crates/**", "tools/**", "Cargo.toml", "Cargo.lock"]
+  - event: manual
+    branch: integration
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      skip_verify: true
+
+steps:
+  wake-pmve02:
+    image: alpine:3
+    environment:
+      PMVE02_WAKE_KEY:
+        from_secret: pmve02_wake_key
+    commands:
+      - apk add --no-cache openssh-client
+      - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+      - echo "$PMVE02_WAKE_KEY" > ~/.ssh/wake_key && chmod 600 ~/.ssh/wake_key
+      - echo "192.168.178.61 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDfYb7qY0xOJQmLsMnQacqI0FXo28I17UN/ZVro9GFjE" > ~/.ssh/known_hosts
+      - ssh -i ~/.ssh/wake_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes root@192.168.178.61 wake

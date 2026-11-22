@@ -1,0 +1,52 @@
+# Workflow `wasm-integration` (HEAVY agent, LXC 116 on pmve02): build the WASM package and deploy it to the integration site.
+# Build and deploy are in ONE workflow on purpose: workflows do not share a workspace, so a separate light deploy workflow
+# could not see pkg/. The deploy key therefore reaches the heavy agent; web-pages (LXC 105) accepts SSH from the LAN.
+#
+# Before (single workflow on docker-host): `--jobs 1`, no caches, killed at 60 min twice, timeout raised to 120 min.
+# Now: 6 cores / 8 GiB on pmve02, cargo registry+git caches and a per-repo target dir (agent volumes, see
+# docs/runbooks.md -> "heavy CI agent on pmve02").
+when:
+  - event: push
+    branch: integration
+    path:
+      include: ["crates/**", "tools/**", "Cargo.toml", "Cargo.lock"]
+  - event: manual
+    branch: integration
+
+labels:
+  label: heavy
+
+depends_on:
+  - wake
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      skip_verify: true
+
+steps:
+  build-wasm:
+    image: rust:1-bookworm
+    environment:
+      # one target dir per repo, on the agent's persistent build-target volume
+      CARGO_TARGET_DIR: /cache/target/ironhold-lib
+    commands:
+      - rustup target add wasm32-unknown-unknown
+      - curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      # --jobs 3 is a first guess for 8 GiB (was 1 on docker-host). Check peak memory on the first run, then raise or lower it.
+      - RUSTFLAGS=--cfg=web_sys_unstable_apis wasm-pack build crates/ironhold_web --target web --out-dir ../../pkg --jobs 3
+      - ls -la pkg
+      - du -sh /cache/target/ironhold-lib
+
+  deploy-wasm-integration:
+    image: alpine:3
+    environment:
+      DEMO_DEPLOY_KEY:
+        from_secret: demo_deploy_key
+    commands:
+      - apk add --no-cache rsync openssh-client
+      - mkdir -p ~/.ssh && echo "$DEMO_DEPLOY_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+      - ssh-keyscan -H 192.168.178.105 >> ~/.ssh/known_hosts 2>/dev/null
+      - ssh root@192.168.178.105 "mkdir -p /var/www/pages/ironhold-lib/integration/pkg"
+      - rsync -avz pkg/ root@192.168.178.105:/var/www/pages/ironhold-lib/integration/pkg/
