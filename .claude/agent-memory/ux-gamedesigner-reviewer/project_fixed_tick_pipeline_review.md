@@ -39,5 +39,11 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
   5143->5163, 5224->5244, 5227->5247, 5446->5466, max_frame_delta section 4916 (0.1 advice 4925, table 4937).
   Stale at Ph3 in docs/dev/gamepad-routing.md:41,86-92 and runtime/CLAUDE.md ("Update", "EmitSet::Ui").
 
+- Round 5 (2026-11-23, rev 5, Phase 3): line numbers verified (docs/30 403-406, docs/20 1467/5163/3340-3345/3365-3370).
+  Verified in code: global_input returns unless InGame (input.rs:48), Replace spawn sets InGame via NextState
+  (scene_loader:1199) and writes Ready the same frame (:1362) => a key on the load frame is NOT read at all, and the
+  first InGame frame is already past scene.ready. So docs/30:406 ("matched against the old state") is ALSO false today;
+  plan only fixes 403-404. Plan text contradicts itself: "nothing designer-visible" vs Commit 2 "designer-visible bug fix".
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].
