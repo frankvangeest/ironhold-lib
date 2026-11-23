@@ -43,7 +43,7 @@ Hidden loot is a real UX bug (the demo's own test aid, `chest_swords`, shows it)
 - Footer: `<` and `>` plain `Button`s (ASCII glyphs; they play the same click sound as other buttons if plain buttons do) and a label `1/3`; all `Without<>`-filtered against the slot label `Text` query (no B0001).
 
 ### 2. One system owns the panel's clicks: `container_click_system`
-`EmitSet::Ui`, chained after `bar_assign_click_system`, reads `SimClock` (gated in the body, in the schedule test's pause-gated list), ignored while the inspector is on and while assign mode is on. It owns: the footer buttons, the wheel
+`CaptureSet::Ui` (the capture layer, `RunFixedMainLoop`), chained after `bar_assign_click_system`, reads `SimClock` (gated in the body, in the schedule test's pause-gated list), ignored while the inspector is on and while assign mode is on. It owns: the footer buttons, the wheel
 (read every frame so old messages never flip a page later, applied only while a marked node is hovered), and a left click on a **filled cell**: it writes the handoff `(item_key, slot, count)` into `LoadedContainerUi` and emits
 `ui.button_pressed:take_item:{item_key}`. It writes only `LoadedContainerUi.page`, the handoff and `UiEvent`s.
 

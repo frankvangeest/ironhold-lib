@@ -11,9 +11,9 @@
 //! * a click on an assignable slot assigns, [Cancel] / a right click / closing the bag / pause cancel.
 //!
 //! **No race between the bag and the bar.** [`bar_assign_click_system`] (`CaptureSet::Ui`, right after `inventory_slot_click_system`, before all of `Update`) is the one
-//! owner of bar-slot clicks while the mode is on; it only *writes* a handoff (`assign_handoff`, `assign_end`) in Emit.
+//! owner of bar-slot clicks while the mode is on; it only *writes* a handoff (`assign_handoff`, `assign_end`) before `Update` (the capture layer).
 //! `default_panel_actions_system` (Execute) turns the handoff into `AssignBarSlot` / `ClearBarSlot` and ends the mode, even when a rule owns
-//! the event. `action_bar_input_system` runs after it and treats a click as consumed while the mode is on, so a click in the mode never
+//! the event. `action_bar_input_system` runs later in the frame and treats a click as consumed while the mode is on, so a click in the mode never
 //! uses a slot nor emits `on_cooldown`. Cancels that depend on state (the bag closed, a pause, the item left the bag) are derived every
 //! frame by [`bar_assign_sync_system`] (`PostExecute`), never from a list of actions.
 
@@ -202,11 +202,18 @@ pub fn bar_assign_click_system(
     panels: Query<&Visibility, With<InventoryPanelMarker>>,
     mouse: Res<ButtonInput<MouseButton>>,
     sim: Res<SimClock>,
+    state: Res<State<crate::schema::AppState>>,
     mut ui: ResMut<LoadedInventoryUi>,
     mut ui_events: MessageWriter<UiEvent>,
     #[cfg(feature = "inspector")] inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
     if !sim.is_running() {
+        return;
+    }
+    // Only in game: a click on the old scene's UI while a scene loads must do nothing. The loader resets `LoadedInventoryUi` (dropping a
+    // `menu_action`) later in the frame the new scene spawns, so a Destroy/Sell "Yes" pressed on that frame would reach
+    // `default_panel_actions_system` with no quantity and act on every unit. The system keeps running, so the `Interaction` baselines advance.
+    if *state.get() != crate::schema::AppState::InGame {
         return;
     }
     #[cfg(feature = "inspector")]

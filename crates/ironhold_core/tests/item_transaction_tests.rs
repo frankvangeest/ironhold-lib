@@ -617,6 +617,10 @@ fn use_catalog() -> ItemCatalog {
 
 fn use_app(bag: &[(&str, u32)]) -> App {
     let mut app = setup_test_app();
+    // The click systems run in the capture layer and only act in game (a click while a scene loads does nothing). `setup` queues
+    // `LoadingProject` on the first frame, so run it before putting the app in game.
+    app.update();
+    app.world_mut().insert_resource(State::new(ironhold_core::schema::AppState::InGame));
     app.world_mut().insert_resource(LoadedItemCatalog(Some(use_catalog())));
     let mut inv = PlayerInventory::new(6);
     for (key, n) in bag {
@@ -1124,6 +1128,10 @@ fn sell_catalog() -> ItemCatalog {
 /// `old_key` (buy 50, one in stock, buys it back for 10), `ore` (buy 20, `sell_price: 0` = not bought here), `idol` (buy 200, pays 100).
 fn sell_app(gold_now: f32, gold_max: f32, bag: &[(&str, u32)]) -> App {
     let mut app = setup_test_app();
+    // The click systems run in the capture layer and only act in game (a click while a scene loads does nothing). `setup` queues
+    // `LoadingProject` on the first frame, so run it before putting the app in game.
+    app.update();
+    app.world_mut().insert_resource(State::new(ironhold_core::schema::AppState::InGame));
     app.world_mut().insert_resource(LoadedItemCatalog(Some(sell_catalog())));
     let entry = |key: &str, buy: u32, sell: Option<u32>, stock: Option<u32>| ShopEntry {
         item_key: key.to_string(), buy_price: buy, sell_price: sell, stock_count: stock,

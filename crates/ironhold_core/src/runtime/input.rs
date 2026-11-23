@@ -32,8 +32,8 @@ const GAMEPAD_DIAGNOSTIC_WARN_SECS: f32 = 3.0;
 const GAMEPAD_STABLE_CONNECT_SECS: f32 = 0.5;
 
 /// Translates global key presses into UI messages using the project's `global_key_bindings`.
-/// Only fires in `InGame` state. Runs in `Update` (not `FixedUpdate`) so it
-/// responds every rendered frame regardless of physics tick rate.
+/// Only fires in `InGame` state. Runs in the capture layer (`CaptureSet::Ui`, `RunFixedMainLoop`: once per rendered frame, before the
+/// tick), not in `FixedUpdate`, so it responds every rendered frame regardless of physics tick rate.
 ///
 /// `LoadedKeyBindings` is a `BTreeMap`, so when two bound keys are pressed in the same frame their
 /// `UiEvent`s are written in **key-name order** (e.g. `"Escape"` before `"KeyI"`) on every run and

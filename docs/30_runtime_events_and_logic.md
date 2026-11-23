@@ -377,7 +377,8 @@ reacting in the same frame or two coins collected in the same physics tick, stil
 
 1. **Key presses, gamepad buttons, UI buttons** (all UI events are read before any game event):
    key presses (`global_key_bindings` and `scene_key_bindings`) first, then gamepad triggers (a joined player's
-   `global_claimed_gamepad_bindings`, then the unclaimed-pad join trigger), then buttons and icon buttons.
+   `global_claimed_gamepad_bindings`, then the unclaimed-pad join trigger), then buttons and icon buttons, then the bag's slot and menu
+   clicks and the action bar's assign-mode clicks.
 2. **Game events**:
    1. *carried over from the previous frame*: `action_bar.activated:*`, the events your actions emitted (`EmitEvent`, combat,
       `container.*`, `inventory.*`, `dialogue.*`, `audio.*`), then `game.paused` / `game.resumed`, then stat **threshold**
@@ -399,13 +400,18 @@ reacting in the same frame or two coins collected in the same physics tick, stil
    straight off again). A press is applied by the next step, at most 1/64 s later. Holding a key down, and the movement and `Hold`-mode run
    state, are not affected.
 
-   **Fixed (input, scene load):** a key or gamepad button that also makes you jump (for example a Retry key that is bound to jump) no longer makes the new player jump when it appears, on a fast screen. A scene load now drops any press that was still waiting for the next step.
 3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
 
-**A scene load runs first in the frame.** Keys and buttons start working on the frame after the new scene appears. By then its `scene.ready`
-rules have already run, so a key uses the new scene's bindings and state. A key pressed on the very frame the scene appears is ignored. A pause you
-left open is already released (a Replace-mode `LoadScene` does this, an overlay never does). Timers, regeneration and cooldowns start counting at
-the next step (1/64 s) and camera smoothing one frame later.
+**What happens to input when a new scene loads.** Key and gamepad presses made while a scene is loading (from the `LoadScene` until the new
+scene appears, including the frame it appears) are ignored, and so are clicks on the bag and the action bar. Keys and buttons work again on the next
+frame. By then the new scene's `scene.ready` rules have already run, so a key uses the new scene's bindings and state. A pause you left open is
+already released (a Replace-mode `LoadScene` does this, an overlay never does). Timers, regeneration and cooldowns start counting at the next
+step (1/64 s) and camera smoothing one frame later.
+
+**Fixed (input, scene load):** on a fast screen, a key or gamepad button that is both a trigger and the player's jump key (for example a Retry key
+that is also your jump key) could make the new player jump the moment it appeared. It no longer does: a scene change (a Replace-mode `LoadScene`;
+an overlay does not) drops any press that was still waiting for the next step. A click on the bag's Destroy or Sell confirmation made while a
+scene is loading no longer does anything (it could destroy every unit of the item instead of the chosen stack).
 
 **What order your actions run in** (the order actions are queued is the order they execute; one exception: a `UseItem`'s own effects run right after it, see 5):
 

@@ -54,9 +54,9 @@ impl SimInput {
         self.pad_buttons.clear();
     }
 
-    /// Removes a latched pad edge because an `Update` system already used it as a trigger. The case: on a frame with no tick the latch is
+    /// Removes a latched pad edge because the capture layer's join trigger (`unclaimed_gamepad_trigger_system`, which runs right after the capture) already used it. The case: on a frame with no tick the latch is
     /// not cleared before `Update`, so the press that made an unclaimed pad join would otherwise still be latched when the new player's
-    /// first tick runs, and the joiner would jump the moment it spawned (`South` is both the join and the default jump button).
+    /// first tick runs (the join spawns the player in `Update`, after the trigger), and the joiner would jump the moment it spawned (`South` is both the join and the default jump button).
     /// Only for edges of a pad **no player owns** (an unclaimed pad): an owned pad's edge is meant for its player.
     pub fn consume_pad_button(&mut self, pad: Entity, button: GamepadButton) {
         self.pad_buttons.retain(|edge| *edge != (pad, button));

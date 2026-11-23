@@ -39,9 +39,9 @@ pending — no auto-rebind to a different, now-free pad this session — and get
 a *bound* player whose `Gamepad` component has disappeared (disconnected); both timer `Local`s are
 pruned each call against the live player set, so a player who despawns while stuck doesn't leak an
 entry forever. `unclaimed_gamepad_trigger_system` (the capture layer: `RunFixedMainLoop`, once per frame before the tick) additionally reserves the pad a
-still-pending *live* player's seed is about to resolve to — needed because `FixedUpdate`'s
-accumulator can tick zero times in a frame, so on the exact frame a pad first becomes visible (its
-first press, also this system's join-trigger frame on the web) `gamepad_bind_system` may not have
+still-pending *live* player's seed is about to resolve to — needed because the capture layer runs before
+the tick on every frame (and `FixedUpdate` can tick zero times), so on the exact frame a pad first becomes visible (its
+first press, also this system's join-trigger frame on the web) `gamepad_bind_system` has not
 run yet and the pad would otherwise look unclaimed for one frame (debug-detective finding). Once
 bound, the four simple consumers (`input_translator_system` for held state only: its jump and run-toggle edges come from the `SimInput` latch keyed by the pad `Entity`, `tab_targeting_system`,
 `interactable_system`, `action_bar_input_system`) take `Option<&BoundGamepad>` (not required —
@@ -88,7 +88,7 @@ gamepads **not** already claimed by a live player's `BoundGamepad`, by an undrai
 entry's own captured `PlayerConfig.bound_gamepad` in `PendingEntitySpawns`, or by a still-pending
 live player's own seed resolving to that pad this same frame (the last case exists because
 `gamepad_bind_system` — the only system that actually writes a *resolved* `BoundGamepad` — runs in
-`FixedUpdate`, which may not tick this frame at all; without it a pad could look unclaimed for one
+`FixedUpdate`, after the capture layer, and may not tick this frame at all; without it a pad could look unclaimed for one
 frame right as an authored player's seed is about to claim it, debug-detective finding). All three
 are `Entity`-based, not the pre-hardening positional `HashSet<usize>` derived from live
 `gamepad_index` — that set went stale the instant any pad connected/disconnected mid-session — on

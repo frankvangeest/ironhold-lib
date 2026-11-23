@@ -226,7 +226,7 @@ const ACCEPTED_CAMERA_CONFLICTS: &[(&str, &str)] = &[
 ];
 
 /// Resources and components whose same-frame order is part of the declared pipeline (the message buffers, the action
-/// queue, the pause clock, plus the bindings `spawn_scene_v2` rewrites before the input systems read them and the
+/// queue, the pause clock, plus the bindings `spawn_scene_v2` rewrites (the capture layer reads them the frame after) and the
 /// targeting state the targeting chain writes before the action bar reads it). Removing the edge that orders them makes
 /// the pair conflict here, which a position check in the built order cannot see.
 const ORDERED_STATE: &[&str] = &[
@@ -441,12 +441,34 @@ fn the_dead_edge_scan_flags_an_ordering_target_with_no_system() {
     assert!(dead[0].contains("unregistered"), "{dead:?}");
 }
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum ScanSet {
+    Empty,
+    Outer,
+    Inner,
+}
+
+/// The other two shapes: a *named* set with an edge and no member is flagged; a set whose only member sits in a nested set is not.
+#[test]
+fn the_dead_edge_scan_flags_an_empty_named_set_and_follows_nested_sets() {
+    fn a() {}
+    fn b() {}
+    let mut app = App::new();
+    app.configure_sets(Update, (ScanSet::Inner.in_set(ScanSet::Outer), ScanSet::Empty));
+    app.add_systems(Update, (a.in_set(ScanSet::Inner), b.after(ScanSet::Outer).after(ScanSet::Empty)));
+    app.finish();
+    app.cleanup();
+    let dead = support::dead_ordering_targets(&mut app, Update);
+    assert_eq!(dead.len(), 1, "only the empty named set must be flagged, got {dead:?}");
+    assert!(dead[0].contains("Empty"), "{dead:?}");
+}
+
 /// Ordering targets that are known to have no system in a schedule of the test app: `(schedule, set debug name, reason)`. Everything else is a
 /// bug: either delete the edge or move/add the target.
 const DEAD_EDGE_ALLOWLIST: &[(&str, &str, &str)] = &[
     ("Update", "DelayedEvents", "`GameStreamSet::DelayedEvents` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
     ("Update", "Stats", "`GameStreamSet::Stats` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
-    ("FixedUpdate", "Propagate", "Bevy/Rapier's `TransformSystems::Propagate` is ordered against by the physics plugin; the transform plugin runs it in `PostUpdate`, and the test app has no render stack"),
+    ("FixedUpdate", "Propagate", "`TransformSystems::Propagate` is ordered against in `FixedUpdate` by a third-party physics edge (not Ironhold's); the transform plugin runs the propagation in `PostUpdate`"),
     ("RunFixedMainLoop", "AfterFixedMainLoop", "Bevy configures `RunFixedMainLoopSystems::AfterFixedMainLoop` as a chain endpoint; nothing in Ironhold uses it"),
 ];
 
@@ -503,7 +525,11 @@ fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
     let mut chain = vec!["sim_input_capture_system"];
     chain.extend(CAPTURE_UI);
     assert_chain(&r, &chain);
-    // Item system S6: the bar-slot click owner runs before everything in `Update`, so a click consumed by assign mode cannot also use the slot.
+    // The load-bearing property: all of it runs before the fixed loop itself (not just in the right order among themselves; the chain alone
+    // could be dropped and insertion order would still pass the check above).
+    for sys in &chain {
+        assert!(r.last_pos(sys) < r.first_pos("run_fixed_main_schedule"), "`{sys}` must run before `run_fixed_main_schedule`");
+    }
     assert!(r.warnings.is_empty(), "no redundant membership or ambiguity warnings: {:?}", r.warnings);
     assert!(r.set_conditions.is_empty(), "the capture sets carry no run condition: {:?}", r.set_conditions);
     // None of them is registered in `Update` any more (a second copy would read every click twice). Item system S6: the bar-slot click owner
@@ -517,4 +543,21 @@ fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
     for name in ["inventory_slot_click_system", "bar_assign_click_system"] {
         assert!(r.system(name).reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
     }
+    // The same inventory `every_edge_triggered_input_system_reads_the_pause_clock` makes over `Update`, over the capture layer: anything that
+    // reads a key or mouse resource and writes pipeline messages must read the clock, except the four that must work while paused (the pause
+    // and resume keys and buttons come through them).
+    let may_act_while_paused = ["global_input_system", "unclaimed_gamepad_trigger_system", "button_system", "icon_button_click_system"];
+    let ungated: Vec<String> = r
+        .systems
+        .iter()
+        .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
+        .filter(|s| s.writes.contains("UiEvent"))
+        .filter(|s| !(s.reads.contains("SimClock") || s.cond_reads.contains("SimClock")))
+        .filter(|s| !may_act_while_paused.contains(&s.short.as_str()))
+        .map(|s| s.short.clone())
+        .collect();
+    assert!(ungated.is_empty(), "capture systems that emit UiEvents but do not read SimClock: {ungated:?}");
+    // And no `UiEvent` writer is left in `Update`: the interpreters read them in the same frame, so a writer there would be the old order again.
+    let writers_in_update: Vec<&str> = update.systems.iter().filter(|s| s.writes.contains("UiEvent")).map(|s| s.short.as_str()).collect();
+    assert!(writers_in_update.is_empty(), "UiEvent writers left in Update: {writers_in_update:?}");
 }

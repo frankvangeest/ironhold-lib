@@ -59,8 +59,8 @@
 //!   tick), (3) `EmitSet::Game` in its chain order (targeting, action bar, interact, backend). Stat thresholds and the pause
 //!   events are always interpreted one frame after the action that caused them.
 //! - Accepted consequences: the action-bar cost gate sees this frame's regen (`.current`, counted by the fixed tick); a behaviour that
-//!   finishes loading reacts to this frame's events; on a Replace-load frame every input system sees the new scene's
-//!   bindings and the released clock, while **time resumes the frame after** (`Time<Virtual>` is unpaused in `Execute`).
+//!   finishes loading reacts to this frame's events; on a Replace-load frame the capture layer still sees the old scene's
+//!   bindings and nothing fires (`InGame` starts the frame after), while the interpreters see the released clock and **time resumes the frame after** (`Time<Virtual>` is unpaused in `Execute`).
 //!
 //! # Observation points for a two-`App` determinism test (D5)
 //! A recorder reading `MessageReader<UiEvent|GameEvent|SceneEvent>` placed `.in_set(GameplaySet::Interpret)
