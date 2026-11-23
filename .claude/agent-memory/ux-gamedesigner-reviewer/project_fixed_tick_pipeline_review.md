@@ -26,5 +26,18 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
 - "1/64 s per hop" is SLOWER than today on 144 Hz screens (6.9 ms/frame hop) - plan frames it as a gain.
 - Spawn cap 2/tick: whole drain in tick, so 128/s is honest; 30 fps = 4/frame, 250 ms burst = 32 at default.
 
+- Round 4 (2026-11-23, Phase 3 only): UI capture moves are designer-neutral (all six systems write only
+  UiEvent, pause gates read SimClock that only Update writes). The real change is the SCENE STREAM moving before
+  the tick: scene_loader spawns entities directly (Commands, auto sync before FixedMain), so the new scene's first
+  step runs on the load frame and its NPC/physics GameEvents can be read BEFORE that frame's scene.ready (game
+  events precede scene events) = old FSM state. Also a preloaded LoadScene after a 0-tick frame lets a latched
+  edge reach the new scene's player. Edge consumption "at capture for JoinPlayer/LoadScene" is undecidable
+  (consumer is a RON rule): recommend consumer-side clear (Replace spawn clears latch; hot-join drain consumes pad).
+  Plan table lists sim_input_capture LAST in BeforeFixedMainLoop: must precede unclaimed_gamepad_trigger or the
+  Phase 2 join-jump fix regresses. Line shifts after Ph1/2: docs/30 scene-load para 392-395 -> 403-406, backend
+  while paused 459-460 -> 469-470, 464-465 -> 474-477, 426 -> 437, DebugState 603/688 -> 613/698; docs/20
+  5143->5163, 5224->5244, 5227->5247, 5446->5466, max_frame_delta section 4916 (0.1 advice 4925, table 4937).
+  Stale at Ph3 in docs/dev/gamepad-routing.md:41,86-92 and runtime/CLAUDE.md ("Update", "EmitSet::Ui").
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].
