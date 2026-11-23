@@ -427,3 +427,58 @@ fn update_system_short_names_are_unique_except_the_documented_double() {
     let dupes: Vec<_> = seen.into_iter().filter(|(_, c)| *c > 1).collect();
     assert!(dupes.is_empty(), "duplicate Update system short names (key the tests by full name): {dupes:?}");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Dead ordering edges (fixed tick plan, Phase 3): an `.after(x)` / `.before(x)` whose target has no system in the schedule is dropped
+// silently by Bevy. Moving a system to another schedule must not leave such an edge behind.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The self-test: the scan must see a system-type set that `.after(unregistered_fn)` created and nothing registers.
+#[test]
+fn the_dead_edge_scan_flags_an_ordering_target_with_no_system() {
+    fn registered() {}
+    fn unregistered() {}
+    let mut app = App::new();
+    app.add_systems(Update, registered.after(unregistered));
+    app.finish();
+    app.cleanup();
+    let dead = support::dead_ordering_targets(&mut app, Update);
+    assert_eq!(dead.len(), 1, "exactly the unregistered target must be flagged, got {dead:?}");
+    assert!(dead[0].contains("unregistered"), "{dead:?}");
+}
+
+/// Ordering targets that are known to have no system in a schedule of the test app: `(schedule, set debug name, reason)`. Everything else is a
+/// bug: either delete the edge or move/add the target.
+const DEAD_EDGE_ALLOWLIST: &[(&str, &str, &str)] = &[
+    ("Update", "DelayedEvents", "`GameStreamSet::DelayedEvents` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "Stats", "`GameStreamSet::Stats` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
+    ("FixedUpdate", "Propagate", "Bevy/Rapier's `TransformSystems::Propagate` is ordered against by the physics plugin; the transform plugin runs it in `PostUpdate`, and the test app has no render stack"),
+    ("RunFixedMainLoop", "AfterFixedMainLoop", "Bevy configures `RunFixedMainLoopSystems::AfterFixedMainLoop` as a chain endpoint; nothing in Ironhold uses it"),
+];
+
+#[test]
+fn every_ordering_target_resolves_in_its_schedule() {
+    use bevy::app::{FixedFirst, FixedLast, RunFixedMainLoop};
+    let mut app = support::setup_test_app();
+    app.finish();
+    app.cleanup();
+    let mut dead: Vec<(&str, String)> = Vec::new();
+    for (name, found) in [
+        ("Update", support::dead_ordering_targets(&mut app, Update)),
+        ("FixedUpdate", support::dead_ordering_targets(&mut app, FixedUpdate)),
+        ("RunFixedMainLoop", support::dead_ordering_targets(&mut app, RunFixedMainLoop)),
+        ("FixedFirst", support::dead_ordering_targets(&mut app, FixedFirst)),
+        ("FixedLast", support::dead_ordering_targets(&mut app, FixedLast)),
+    ] {
+        dead.extend(found.into_iter().map(|d| (name, d)));
+    }
+    if let Ok(path) = std::env::var("DEAD_EDGE_DUMP") {
+        std::fs::write(&path, dead.iter().map(|(s, d)| format!("{s}|{d}")).collect::<Vec<_>>().join("\n")).expect("write the dead edge dump");
+    }
+    let unexpected: Vec<String> = dead
+        .iter()
+        .filter(|(s, d)| !DEAD_EDGE_ALLOWLIST.iter().any(|(sched, name, _)| sched == s && name == d))
+        .map(|(s, d)| format!("{s}: {d}"))
+        .collect();
+    assert!(unexpected.is_empty(), "ordering targets with no system in their schedule (the edge is silently ignored):\n{}", unexpected.join("\n"));
+}
