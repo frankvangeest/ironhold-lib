@@ -144,6 +144,9 @@ pub fn spawn_scene_v2(
             info!("Replace-mode scene load: releasing the menu pause (auto-resume)");
             params.sim_clock.release(crate::runtime::sim_clock::PauseHold::Menu);
         }
+        // The latch (`SimInput`) outlives a frame that runs no tick, so a key pressed in the old scene (a Retry key that is also jump) would
+        // reach the first step of the new world and make its player jump on a fast screen: a load starts with no pending edge.
+        params.sim_input.clear();
         commands.insert_resource(LoadedSpawnPoints(scene.spawn_points.clone()));
         commands.insert_resource(LoadedCameraModes(scene.camera_modes.clone()));
         spawn_registry.entities.clear();

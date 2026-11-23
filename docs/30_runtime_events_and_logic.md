@@ -398,6 +398,8 @@ reacting in the same frame or two coins collected in the same physics tick, stil
    be lost on a fast screen (a frame with no step) and counted twice on a slow one (a frame with two steps, so the run toggle switched on and
    straight off again). A press is applied by the next step, at most 1/64 s later. Holding a key down, and the movement and `Hold`-mode run
    state, are not affected.
+
+   **Fixed (input, scene load):** a key or gamepad button that also makes you jump (for example a Retry key that is bound to jump) no longer makes the new player jump when it appears, on a fast screen. A scene load now drops any press that was still waiting for the next step.
 3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
 
 **A scene load runs first in the frame.** Keys and buttons work on the very first frame of the new scene (they use the new scene's

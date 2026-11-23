@@ -43,11 +43,13 @@ pub struct SimInput {
 }
 
 impl SimInput {
-    fn is_empty(&self) -> bool {
+    /// `true` when no edge is latched.
+    pub fn is_empty(&self) -> bool {
         self.keys.is_empty() && self.pad_buttons.is_empty()
     }
 
-    fn clear(&mut self) {
+    /// Drops every latched edge. Also used by a Replace-mode scene load (the keys of the old scene must not reach the new world's first step).
+    pub(crate) fn clear(&mut self) {
         self.keys.clear();
         self.pad_buttons.clear();
     }

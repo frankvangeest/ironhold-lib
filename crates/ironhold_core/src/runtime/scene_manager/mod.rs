@@ -680,6 +680,8 @@ pub struct SceneV2Params<'w> {
     pub loaded_gamepad_bindings: ResMut<'w, LoadedGamepadBindings>,
     /// A Replace-mode scene load releases the `Menu` hold (auto-resume). Same 16-param ceiling reason as above.
     pub sim_clock: ResMut<'w, crate::runtime::sim_clock::SimClock>,
+    /// A Replace-mode scene load drops the latched `FixedUpdate` input edges (see `runtime/sim_input.rs`). Same 16-param ceiling reason as above.
+    pub sim_input: ResMut<'w, crate::runtime::sim_input::SimInput>,
 }
 
 /// Bundles scene-load state resources to keep `action_executor_system` under Bevy's 16-param limit.
