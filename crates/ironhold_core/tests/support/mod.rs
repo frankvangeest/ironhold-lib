@@ -233,6 +233,7 @@ pub fn inspect_update_schedule(app: &mut App) -> UpdateReport {
 /// Same as [`inspect_update_schedule`] for any schedule (e.g. `FixedUpdate`).
 pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut App, label: L) -> UpdateReport {
     use bevy::ecs::schedule::SystemSet;
+    use ironhold_core::runtime::schedule::CaptureSet;
     use ironhold_core::runtime::{ActionQueue, EmitSet, GameStreamSet, GameplaySet, SimClock};
     use std::collections::{BTreeSet, HashMap};
 
@@ -298,8 +299,11 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             for set in [GameplaySet::Emit, GameplaySet::Interpret, GameplaySet::Execute, GameplaySet::PostExecute] {
                 check(format!("GameplaySet::{set:?}"), set.intern());
             }
-            for set in [EmitSet::Scene, EmitSet::Ui, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
+            for set in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
                 check(format!("EmitSet::{set:?}"), set.intern());
+            }
+            for set in [CaptureSet::Latch, CaptureSet::Ui] {
+                check(format!("CaptureSet::{set:?}"), set.intern());
             }
             for set in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
                 check(format!("GameStreamSet::{set:?}"), set.intern());
@@ -327,8 +331,11 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
         for s in [GameplaySet::Emit, GameplaySet::Interpret, GameplaySet::Execute, GameplaySet::PostExecute] {
             record(&format!("GameplaySet::{s:?}"), s.intern());
         }
-        for s in [EmitSet::Scene, EmitSet::Ui, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
+        for s in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
             record(&format!("EmitSet::{s:?}"), s.intern());
+        }
+        for s in [CaptureSet::Latch, CaptureSet::Ui] {
+            record(&format!("CaptureSet::{s:?}"), s.intern());
         }
         for s in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
             record(&format!("GameStreamSet::{s:?}"), s.intern());

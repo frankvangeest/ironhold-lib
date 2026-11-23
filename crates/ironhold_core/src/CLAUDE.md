@@ -109,6 +109,8 @@ See `docs/25_custom_shaders.md` for the full shader authoring guide (the WGSL ru
 <!-- b:731 -->
 ## Physics & movement must use `FixedUpdate`
 
+**The capture layer: input that becomes a `UiEvent` is read once per frame in `RunFixedMainLoop` (`runtime/schedule.rs`, `CaptureSet`), never in `Update` and never in `FixedUpdate`. Capture reads the sim state as of the last tick and writes only messages and payloads; it queues no `Commands`.**
+
 **A `FixedUpdate` system never reads `just_pressed` of a key, mouse button or gamepad button: read the edge through `runtime::sim_input::SimInputRead`.** `FixedUpdate` runs 0 to 16 times per frame, so a polled edge is lost on a frame with no tick and seen twice on a frame with two. Held state (`pressed`, sticks) is still read live. Rule and reasons: `runtime/CLAUDE.md`.
 
 All player movement and physics processing must run in `FixedUpdate`; using `Update` for physics-driven movement causes

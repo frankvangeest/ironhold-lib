@@ -232,6 +232,19 @@ this problem: their buffers flip only after a tick has run). `runtime/sim_input.
   cleared in `FixedLast`). Today only `input_translator_system` (jump, run toggle) reads it; the `Update` readers (interact, action bar,
   targeting) switch when their schedule moves (`planning/features/gameplay_fixed_tick_pipeline.md`, Phase 4).
 
+### The capture layer 🧪
+The six UI/input systems that turn a click or key into a `UiEvent` (`global_input`, `unclaimed_gamepad_trigger`, `button`, `icon_button_click`,
+`inventory_slot_click`, `bar_assign_click`) run once per frame in `RunFixedMainLoop` / `BeforeFixedMainLoop`, in `CaptureSet::Ui`, after
+`CaptureSet::Latch` (`sim_input_capture_system`). The order is load-bearing: the join trigger consumes its press from the latch, which only works
+when the latch already holds it. Rules:
+- capture reads the sim state **as of the last tick** (the clock, open panels, the bindings of the previous frame's load) and writes only
+  messages and payload resources; the `Update` interpreters read them later in the same frame;
+- a Replace-mode scene load clears the latch (`spawn_scene_v2`): a key of the old scene must not reach the new world's first step;
+- no system in the layer queues `Commands` (the sync point before the fixed loop would apply them before the tick);
+- the scene stream, the interpreters, `backend_glue` and `cursor_capture` stay in `Update` until Phase 4;
+- `tests/schedule_order_tests.rs` scans `Update`, `FixedUpdate`, `RunFixedMainLoop`, `FixedFirst` and `FixedLast` for ordering edges whose target
+  has no system in that schedule (Bevy drops them silently), with a short allowlist.
+
 `SimInput` plus the message streams is the command stream a replay or lockstep layer records.
 
 ### Replay / debugging (planned)

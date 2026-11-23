@@ -38,7 +38,7 @@ pending — no auto-rebind to a different, now-free pad this session — and get
 (`GAMEPAD_DIAGNOSTIC_WARN_SECS = 3.0`) if the stuck state persists, same mechanism used to diagnose
 a *bound* player whose `Gamepad` component has disappeared (disconnected); both timer `Local`s are
 pruned each call against the live player set, so a player who despawns while stuck doesn't leak an
-entry forever. `unclaimed_gamepad_trigger_system` (`Update`) additionally reserves the pad a
+entry forever. `unclaimed_gamepad_trigger_system` (the capture layer: `RunFixedMainLoop`, once per frame before the tick) additionally reserves the pad a
 still-pending *live* player's seed is about to resolve to — needed because `FixedUpdate`'s
 accumulator can tick zero times in a frame, so on the exact frame a pad first becomes visible (its
 first press, also this system's join-trigger frame on the web) `gamepad_bind_system` may not have
@@ -83,7 +83,7 @@ surface alongside the per-player `InputMap.gamepad_*` fields (described earlier 
 `ProjectConfig.global_unclaimed_gamepad_bindings`/`GameSceneV2.scene_unclaimed_gamepad_bindings` at exactly the three
 sites `ProjectKeyBindings`/`LoadedKeyBindings` already use (two in `project_loader.rs`, one in
 `scene_loader.rs`), same per-key overlay semantics. `unclaimed_gamepad_trigger_system`
-(`runtime/input.rs`, `EmitSet::Ui`, before the interpreters) checks these bindings only against
+(`runtime/input.rs`, `CaptureSet::Ui` in `RunFixedMainLoop`, before the tick and so before the interpreters) checks these bindings only against
 gamepads **not** already claimed by a live player's `BoundGamepad`, by an undrained `is_hot_join`
 entry's own captured `PlayerConfig.bound_gamepad` in `PendingEntitySpawns`, or by a still-pending
 live player's own seed resolving to that pad this same frame (the last case exists because

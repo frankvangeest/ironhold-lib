@@ -340,7 +340,7 @@ skipped with a `warn!` (the executor drains the queue to empty in one frame, so 
 click is `default_panel_actions_system` (`GameplaySet::Execute`, after `flush_pending_intent_system`, a sanctioned pusher): it pushes `BuyItem`/`UseItem`
 for `ui.button_pressed:buy_item:{key}` / `use_item:{key}` unless `BoundPanelEvents` has the event, a lookup-only set rebuilt when `LoadedStateMachine`
 changes from the `global_on` and in-state `on:` bindings only (not transitions, not behaviors). "Bound anywhere" is deliberate: a rule scoped to `playing`
-keeps a click in another state doing nothing, as before S3. `inventory_slot_click_system` (`EmitSet::Ui`, after `icon_button_click_system`, gated on
+keeps a click in another state doing nothing, as before S3. `inventory_slot_click_system` (`CaptureSet::Ui`, after `icon_button_click_system`, gated on
 `SimClock` in the body) owns the bag menu (item system S4): a right click on a slot emits `use_item:{key}`, a left click opens the menu
 (`LoadedInventoryUi.slot_menu`, drawn and closed by `slot_menu_sync_system` in `PostExecute`), its rows emit `use_item:` / `sell_item:` /
 `sell_stack:` / `destroy_item:` and nothing else (slots and menu rows are plain `Button`s with no `UiAction`: `button_system` must keep ignoring them).

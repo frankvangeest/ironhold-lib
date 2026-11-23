@@ -61,7 +61,6 @@ fn the_documented_systems_are_in_the_documented_sets() {
     let r = report();
     let expect: &[(&str, &[&str])] = &[
         ("EmitSet::Scene", &["check_project_loaded", "spawn_scene_v2"]),
-        ("EmitSet::Ui", &["global_input_system", "unclaimed_gamepad_trigger_system", "button_system", "icon_button_click_system", "inventory_slot_click_system", "bar_assign_click_system"]),
         ("EmitSet::DirectActions", &["resolve_pending_behaviors_system", "despawn_timer_system"]),
         ("EmitSet::Dialogue", &["dialogue_tick_system"]),
         ("GameStreamSet::Targeting", &["click_select_system", "tab_targeting_system", "target_auto_clear_system", "aim_target_system"]),
@@ -91,7 +90,7 @@ fn the_documented_systems_are_in_the_documented_sets() {
         }
     }
     // GameplaySet::Emit contains every Emit sub-set's systems (nested membership).
-    for sub in ["EmitSet::Scene", "EmitSet::Ui", "EmitSet::DirectActions", "EmitSet::Dialogue", "GameStreamSet::Interact"] {
+    for sub in ["EmitSet::Scene", "EmitSet::DirectActions", "EmitSet::Dialogue", "GameStreamSet::Interact"] {
         for sys in r.members.get(sub).unwrap() {
             assert!(r.in_set("GameplaySet::Emit", sys), "`{sys}` ({sub}) must also be inside GameplaySet::Emit");
         }
@@ -104,10 +103,8 @@ fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     assert_set_before(&r, "GameplaySet::Emit", "GameplaySet::Interpret");
     assert_set_before(&r, "GameplaySet::Interpret", "GameplaySet::Execute");
     assert_set_before(&r, "GameplaySet::Execute", "GameplaySet::PostExecute");
-    // Inside Emit: Scene first, then Ui and Game, then DirectActions, then Dialogue.
-    assert_set_before(&r, "EmitSet::Scene", "EmitSet::Ui");
+    // Inside Emit: Scene first, then Game, then DirectActions, then Dialogue (the UI writers left `Update` for the capture layer).
     assert_set_before(&r, "EmitSet::Scene", "EmitSet::Game");
-    assert_set_before(&r, "EmitSet::Ui", "EmitSet::DirectActions");
     assert_set_before(&r, "EmitSet::Game", "EmitSet::DirectActions");
     assert_set_before(&r, "EmitSet::DirectActions", "EmitSet::Dialogue");
     // The game stream in `Update`: input, then the backend's online replies. The delayed events and the stat pipeline left it for the
@@ -117,7 +114,6 @@ fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     assert_set_before(&r, "GameStreamSet::Interact", "GameStreamSet::Backend");
     // Chains inside the sets.
     assert_chain(&r, &["check_project_loaded", "spawn_scene_v2"]);
-    assert_chain(&r, &["global_input_system", "unclaimed_gamepad_trigger_system", "button_system", "icon_button_click_system", "inventory_slot_click_system", "bar_assign_click_system"]);
     assert_chain(&r, &["resolve_pending_behaviors_system", "despawn_timer_system"]);
     assert_chain(&r, &["fsm_interpreter_system", "entity_fsm_interpreter_system"]);
     assert_chain(&r, &["flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_threshold_system"]);
@@ -125,9 +121,8 @@ fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     // The old transitive guarantee, now explicit: targeting runs before the action bar, and both before the interpreters.
     assert_chain(&r, &["target_auto_clear_system", "action_bar_input_system"]);
     assert!(r.last_pos("action_bar_visual_system") < r.first_pos("fsm_interpreter_system"));
-    // Item system S6: the bar-slot click owner runs before the action bar's input, or a click consumed by assign mode could also use the slot
-    // (`EmitSet::Ui` and `EmitSet::Game` are unordered siblings: only this explicit edge guarantees it).
-    assert!(r.last_pos("bar_assign_click_system") < r.first_pos("action_bar_input_system"));
+    // Item system S6: the bar-slot click owner runs before the action bar's input, or a click consumed by assign mode could also use the slot:
+    // it runs in the capture layer, before all of `Update` (pinned by `the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order`).
     // and the assign mode's derived cancels settle before the refresh that draws the slots
     assert!(r.last_pos("bar_assign_sync_system") < r.first_pos("action_bar_item_slot_system"));
     assert!(r.last_pos("slot_menu_sync_system") < r.first_pos("bar_assign_sync_system"));
@@ -310,7 +305,7 @@ fn every_simclock_reader_is_ordered_against_the_clocks_writers() {
         .filter(|s| s.reads.contains("SimClock") || s.cond_reads.contains("SimClock"))
         .filter(|s| !writers_and_apply.contains(&s.short.as_str()) && !camera_allowlist.contains(&s.short.as_str()))
         .filter(|s| {
-            let after_scene = ["EmitSet::Ui", "EmitSet::Game", "EmitSet::DirectActions", "EmitSet::Dialogue"]
+            let after_scene = ["EmitSet::Game", "EmitSet::DirectActions", "EmitSet::Dialogue"]
                 .iter()
                 .any(|set| r.in_set(set, &s.short));
             !(after_scene || r.in_set("GameplaySet::PostExecute", &s.short))
@@ -328,22 +323,21 @@ fn every_edge_triggered_input_system_reads_the_pause_clock() {
     let r = report();
     let gated = [
         "interactable_system", "click_select_system", "tab_targeting_system", "action_bar_input_system",
-        "cursor_capture_system", "aim_target_system", "first_person_camera_system", "fly_camera_system", "dialogue_tick_system", "inventory_slot_click_system", "bar_assign_click_system",
+        "cursor_capture_system", "aim_target_system", "first_person_camera_system", "fly_camera_system", "dialogue_tick_system",
     ];
     for name in gated {
         let s = r.system(name);
         assert!(s.reads.contains("SimClock") || s.cond_reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
     }
     // Inventory: anything reading a keyboard/mouse resource AND writing pipeline messages must be gated, unless it is a
-    // UI writer that must keep working while paused (the pause/resume key itself comes through `global_input_system`).
-    let must_not_be_gated = ["global_input_system", "unclaimed_gamepad_trigger_system", "button_system", "icon_button_click_system"];
+    // UI writer that must keep working while paused (the pause/resume key itself comes through `global_input_system`): those live in the
+    // capture layer now, see `the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order`.
     let ungated: Vec<String> = r
         .systems
         .iter()
         .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
         .filter(|s| s.writes.iter().any(|w| ["UiEvent", "GameEvent", "SceneEvent", "ActionQueue"].contains(w)))
         .filter(|s| !(s.reads.contains("SimClock") || s.cond_reads.contains("SimClock")))
-        .filter(|s| !must_not_be_gated.contains(&s.short.as_str()))
         .map(|s| s.short.clone())
         .collect();
     assert!(ungated.is_empty(), "input systems that emit pipeline messages but do not read SimClock: {ungated:?}");
@@ -481,4 +475,46 @@ fn every_ordering_target_resolves_in_its_schedule() {
         .map(|(s, d)| format!("{s}: {d}"))
         .collect();
     assert!(unexpected.is_empty(), "ordering targets with no system in their schedule (the edge is silently ignored):\n{}", unexpected.join("\n"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The capture layer (fixed tick plan, Phase 3): what reads input once per frame, before the fixed tick.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const CAPTURE_UI: &[&str] = &[
+    "global_input_system",
+    "unclaimed_gamepad_trigger_system",
+    "button_system",
+    "icon_button_click_system",
+    "inventory_slot_click_system",
+    "bar_assign_click_system",
+];
+
+#[test]
+fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
+    use bevy::app::RunFixedMainLoop;
+    let mut app = setup_test_app();
+    let r = support::inspect_schedule(&mut app, RunFixedMainLoop);
+    assert!(r.in_set("CaptureSet::Latch", "sim_input_capture_system"), "the latch capture is the first capture system");
+    for sys in CAPTURE_UI {
+        assert!(r.in_set("CaptureSet::Ui", sys), "`{sys}` must be a member of CaptureSet::Ui in RunFixedMainLoop");
+    }
+    // The latch first (the join trigger consumes its press from it), then the UI chain in its documented order.
+    let mut chain = vec!["sim_input_capture_system"];
+    chain.extend(CAPTURE_UI);
+    assert_chain(&r, &chain);
+    // Item system S6: the bar-slot click owner runs before everything in `Update`, so a click consumed by assign mode cannot also use the slot.
+    assert!(r.warnings.is_empty(), "no redundant membership or ambiguity warnings: {:?}", r.warnings);
+    assert!(r.set_conditions.is_empty(), "the capture sets carry no run condition: {:?}", r.set_conditions);
+    // None of them is registered in `Update` any more (a second copy would read every click twice). Item system S6: the bar-slot click owner
+    // therefore runs before everything in `Update`, so a click consumed by assign mode cannot also use the slot.
+    let update = report();
+    for sys in CAPTURE_UI {
+        assert_eq!(update.count(sys), 0, "`{sys}` must not also run in Update");
+    }
+    // The two that read a clicked slot are gated on the pause clock in their bodies; the UI buttons and the global keys must keep working
+    // while paused (the pause/resume key itself comes through `global_input_system`).
+    for name in ["inventory_slot_click_system", "bar_assign_click_system"] {
+        assert!(r.system(name).reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
+    }
 }

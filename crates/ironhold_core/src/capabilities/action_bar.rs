@@ -152,8 +152,8 @@ impl Plugin for ActionBarPlugin {
                     action_bar_visual_system.run_if(any_action_slots),
                 )
                     .chain()
-                    // After the bar-slot click owner (item system S6): a click consumed by assign mode must look consumed here.
-                    .after(crate::capabilities::bar_assign::bar_assign_click_system)
+                    // The bar-slot click owner (item system S6) runs in the capture layer, before all of `Update`: a click consumed by
+                    // assign mode already looks consumed here.
                     // GameStreamSet::ActionBar (inside EmitSet::Game, after Targeting): this is what orders the action bar
                     // before the interpreters, and the targeting chain before it, explicitly (D3; it used to hold only
                     // transitively through this one edge).

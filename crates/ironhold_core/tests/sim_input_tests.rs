@@ -281,7 +281,8 @@ fn a_join_press_on_a_frame_with_no_tick_does_not_make_the_new_player_jump() {
         }
     }
     let mut app = app_with_cadence(144.0);
-    app.add_systems(Update, spawn_joiner.after(unclaimed_gamepad_trigger_system));
+    // No ordering edge needed: the join trigger runs in the capture layer, before all of `Update`.
+    app.add_systems(Update, spawn_joiner);
     app.insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([("South".to_string(), "join".to_string())])));
     let pad = connect_test_gamepad(&mut app);
     for _ in 0..3 {

@@ -10,7 +10,7 @@
 //! * with the bag open, a click on a filled assignable slot picks its item up (`from` = that slot), to move it or remove it;
 //! * a click on an assignable slot assigns, [Cancel] / a right click / closing the bag / pause cancel.
 //!
-//! **No race between the bag and the bar.** [`bar_assign_click_system`] (`EmitSet::Ui`, right after `inventory_slot_click_system`) is the one
+//! **No race between the bag and the bar.** [`bar_assign_click_system`] (`CaptureSet::Ui`, right after `inventory_slot_click_system`, before all of `Update`) is the one
 //! owner of bar-slot clicks while the mode is on; it only *writes* a handoff (`assign_handoff`, `assign_end`) in Emit.
 //! `default_panel_actions_system` (Execute) turns the handoff into `AssignBarSlot` / `ClearBarSlot` and ends the mode, even when a rule owns
 //! the event. `action_bar_input_system` runs after it and treats a click as consumed while the mode is on, so a click in the mode never
@@ -186,7 +186,7 @@ fn bag_shown(panels: &Query<&Visibility, With<InventoryPanelMarker>>) -> bool {
     panels.iter().any(|v| *v != Visibility::Hidden)
 }
 
-/// Owns the bar-slot clicks while the bag is open or assign mode is on (`EmitSet::Ui`, after `inventory_slot_click_system`). Only writes
+/// Owns the bar-slot clicks while the bag is open or assign mode is on (`CaptureSet::Ui`, after `inventory_slot_click_system`). Only writes
 /// the mode, `assign_handoff`, `assign_end` and `UiEvent`s; never an action.
 ///
 /// * mode on, click on an assignable slot: assign (the same slot it was picked from just cancels);

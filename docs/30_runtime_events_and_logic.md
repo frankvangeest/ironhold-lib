@@ -402,10 +402,10 @@ reacting in the same frame or two coins collected in the same physics tick, stil
    **Fixed (input, scene load):** a key or gamepad button that also makes you jump (for example a Retry key that is bound to jump) no longer makes the new player jump when it appears, on a fast screen. A scene load now drops any press that was still waiting for the next step.
 3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
 
-**A scene load runs first in the frame.** Keys and buttons work on the very first frame of the new scene (they use the new scene's
-key bindings and UI, and a pause you left open is already released; a Replace-mode `LoadScene` does this, an overlay never
-does), but timers, regeneration and cooldowns start counting at the next step (1/64 s) and camera smoothing one frame later. A key pressed on the load frame
-is read *before* that frame's `scene.ready`, so it is matched against the old state.
+**A scene load runs first in the frame.** Keys and buttons start working on the frame after the new scene appears. By then its `scene.ready`
+rules have already run, so a key uses the new scene's bindings and state. A key pressed on the very frame the scene appears is ignored. A pause you
+left open is already released (a Replace-mode `LoadScene` does this, an overlay never does). Timers, regeneration and cooldowns start counting at
+the next step (1/64 s) and camera smoothing one frame later.
 
 **What order your actions run in** (the order actions are queued is the order they execute; one exception: a `UseItem`'s own effects run right after it, see 5):
 

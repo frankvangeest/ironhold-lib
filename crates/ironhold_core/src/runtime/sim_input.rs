@@ -18,9 +18,9 @@
 //!   (today they are dropped). This is engine plumbing, an allowed exception to "gameplay never reads `Time<Virtual>::is_paused()`".
 //! - Gamepad edges are captured **per pad `Entity`** and resolved to the owning player in the tick (through `BoundGamepad`): a pad that
 //!   binds in this very tick keeps its press, because `gamepad_bind_system` runs after capture.
-//! - A press an `Update` system already **used as a trigger for an unclaimed pad** (the hot-join) is removed from the latch
-//!   ([`SimInput::consume_pad_button`]), so the player it spawns does not also jump on it. Phase 3 moves those trigger systems into
-//!   capture, where the same rule applies to every trigger whose consumer can spawn or replace players (`JoinPlayer`, `LoadScene`).
+//! - A press the capture layer already **used as a trigger for an unclaimed pad** (the hot-join) is removed from the latch
+//!   ([`SimInput::consume_pad_button`]), so the player it spawns does not also jump on it; a Replace-mode scene load clears the whole latch
+//!   (`spawn_scene_v2`). Keyboard edges are not consumed: a key bound to both a trigger and jump keeps both effects.
 //!
 //! Fixed-tick systems read edges through [`SimInputRead`], which (in debug builds, so in tests) panics when read outside `FixedMain`:
 //! an `Update` reader would see an empty latch on every frame that had a tick (the clear ran in `FixedLast`). Only readers that already
@@ -161,7 +161,7 @@ impl Plugin for SimInputPlugin {
             .init_resource::<InFixedMain>()
             .add_systems(
                 RunFixedMainLoop,
-                sim_input_capture_system.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+                sim_input_capture_system.in_set(crate::runtime::schedule::CaptureSet::Latch),
             )
             .add_systems(FixedLast, clear_sim_input_edges);
         // The guard exists to catch an `Update` reader in tests and dev builds; a release build pays nothing for it. The two clears are
