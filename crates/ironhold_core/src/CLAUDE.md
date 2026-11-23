@@ -109,6 +109,8 @@ See `docs/25_custom_shaders.md` for the full shader authoring guide (the WGSL ru
 <!-- b:731 -->
 ## Physics & movement must use `FixedUpdate`
 
+**A `FixedUpdate` system never reads `just_pressed` of a key, mouse button or gamepad button: read the edge through `runtime::sim_input::SimInputRead`.** `FixedUpdate` runs 0 to 16 times per frame, so a polled edge is lost on a frame with no tick and seen twice on a frame with two. Held state (`pressed`, sticks) is still read live. Rule and reasons: `runtime/CLAUDE.md`.
+
 All player movement and physics processing must run in `FixedUpdate`; using `Update` for physics-driven movement causes
 stuttering. Camera follow/blend and the animation pipeline deliberately stay in `Update` (rendering cadence, not physics);
 see the comment on that `.chain()` in `lib.rs`.

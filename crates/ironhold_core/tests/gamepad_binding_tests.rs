@@ -18,7 +18,7 @@ use bevy::input::gamepad::{
 };
 use ironhold_core::runtime::{
     SceneHandleV2, LoadedAssetCatalog, LoadedPrefabCatalog,
-    InputAction, InputActionMessage, gamepad_bind_system, input_translator_system,
+    InputAction, InputActionMessage, gamepad_bind_system,
     unclaimed_gamepad_trigger_system,
 };
 use ironhold_core::runtime::scene_manager::{
@@ -229,7 +229,7 @@ fn test_no_gamepad_index_authored_players_stay_unbound_and_keyboard_still_works(
     // headless test loop) — mirrors this file's other direct `run_system_once` calls and
     // `trigger_zone_system`'s established pattern in `local_coop_tests.rs`.
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(&mut app);
 
     let move_fired = app.world()
         .resource::<Messages<InputActionMessage>>()
@@ -249,7 +249,7 @@ fn translate_keys(inputs: InputMap, keys: &[KeyCode]) -> Vec<InputAction> {
     for k in keys {
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(*k);
     }
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(&mut app);
     app.world()
         .resource::<Messages<InputActionMessage>>()
         .iter_current_update_messages()
@@ -439,11 +439,11 @@ fn test_bound_player_resumes_gamepad_input_after_disconnect_reconnect_same_entit
     // here first: `press_gamepad_button` only queues a raw event — `gamepad_event_processing_system`
     // (PreUpdate) must actually run to translate it into the `Gamepad` component's digital state
     // before anything can read `just_pressed` on it; `run_system_once` bypasses PreUpdate entirely.
-    // The subsequent `run_system_once(input_translator_system)` then deterministically exercises
-    // the consumer itself, sidestepping FixedUpdate's own per-call timestep uncertainty.
+    // The subsequent `run_input_translator_once` then exercises the consumer itself (a real capture of the pad's edge, then the
+    // translator, then the end-of-tick clear), sidestepping FixedUpdate's own per-call timestep uncertainty.
     press_gamepad_button(&mut app, gamepad, GamepadButton::South);
     app.update();
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(&mut app);
     let jump_before = app.world()
         .resource::<Messages<InputActionMessage>>()
         .iter_current_update_messages()
@@ -480,7 +480,7 @@ fn test_bound_player_resumes_gamepad_input_after_disconnect_reconnect_same_entit
     // `run_system_once` two-step as the "before" check above, same reason.
     press_gamepad_button(&mut app, gamepad, GamepadButton::South);
     app.update();
-    app.world_mut().run_system_once(input_translator_system).unwrap();
+    support::run_input_translator_once(&mut app);
     let jump_after = app.world()
         .resource::<Messages<InputActionMessage>>()
         .iter_current_update_messages()

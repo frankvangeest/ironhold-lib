@@ -393,6 +393,11 @@ reacting in the same frame or two coins collected in the same physics tick, stil
    bar and interact events (they used to come after them). Key presses, gamepad buttons and UI buttons are UI events and are still
    read first. A rule that depended on "the interact key wins over a delayed event in the same frame" can now see the opposite
    order. A later update restores one fixed order; until then, do not write rules that depend on which of the two comes first.
+
+   **Fixed (input):** a jump press, or a press of the run key in `Toggle` run mode, now counts exactly once at every frame rate. Before, it could
+   be lost on a fast screen (a frame with no step) and counted twice on a slow one (a frame with two steps, so the run toggle switched on and
+   straight off again). A press is applied by the next step, at most 1/64 s later. Holding a key down, and the movement and `Hold`-mode run
+   state, are not affected.
 3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
 
 **A scene load runs first in the frame.** Keys and buttons work on the very first frame of the new scene (they use the new scene's

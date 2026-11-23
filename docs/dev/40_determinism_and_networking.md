@@ -218,6 +218,22 @@ This doc depends on the **Messages → Actions → Execution** model described e
 - A **fixed-tick scheduler** runs gameplay actions deterministically ✅ — `FixedUpdate` at 64Hz,
   now shared with physics (`planning/features/deterministic_fixed_timestep.md`, v1)
 
+### The input seam: `SimInput` 🧪
+A polled edge (`just_pressed`) is not safe to read from a `FixedUpdate` system: `ButtonInput` is cleared every frame, but the fixed loop runs 0 to
+16 times per frame, so a press made on a frame with no tick is lost and one made on a frame with two ticks is seen twice (messages do not have
+this problem: their buffers flip only after a tick has run). `runtime/sim_input.rs` is the seam:
+- `sim_input_capture_system` runs once per frame in `RunFixedMainLoop` / `BeforeFixedMainLoop` and unions the frame's key and gamepad edges into
+  `SimInput` (gamepad edges per pad `Entity`, resolved to the owning player in the tick through `BoundGamepad`);
+- `clear_sim_input_edges` runs last in every tick (`FixedLast`), so only the first tick of a frame sees an edge;
+- while the clock is held, or `Time<Virtual>` is paused, capture skips and clears (a held clock runs no tick until the later pause control tick, so
+  latched edges would otherwise fire after Resume);
+- held state (`pressed`, sticks) is not latched: it is sampled live at tick time;
+- fixed-tick systems read edges through `SimInputRead`, which panics in debug builds outside `FixedMain` (`InFixedMain`, set in `FixedFirst`,
+  cleared in `FixedLast`). Today only `input_translator_system` (jump, run toggle) reads it; the `Update` readers (interact, action bar,
+  targeting) switch when their schedule moves (`planning/features/gameplay_fixed_tick_pipeline.md`, Phase 4).
+
+`SimInput` plus the message streams is the command stream a replay or lockstep layer records.
+
 ### Replay / debugging (planned)
 - Record: initial snapshot + inputs per tick
 - Replay: run simulation from snapshot using recorded inputs
