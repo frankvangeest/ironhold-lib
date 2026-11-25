@@ -22,9 +22,10 @@ pub struct Collectable;
 /// `Collectable` entity touched by the player. The trigger name follows the convention
 /// `"entity.collected:{spawn_id}"` so rules in `state_machine.ron` can match it.
 ///
-/// Runs in `FixedUpdate` alongside the rest of the physics pipeline.
+/// Runs in `FixedUpdate` (`GameStreamSet::World`). Reads `CollisionEventQueue`, which `clear_collision_events_system` empties after the world
+/// readers of an active tick, so a collision that happens while a modal panel blocks the pickup is always dropped. (Before Phase 4a an unread `Started` could stay buffered for a frame or two and fire late if the panel closed in that window; a pickup is now never granted for a collision that happened under the panel.)
 pub fn collectible_system(
-    mut collision_events: MessageReader<CollisionEvent>,
+    collision_events: Res<crate::capabilities::physics::CollisionEventQueue>,
     players: Query<(), With<CharacterController>>,
     collectibles: Query<&SpawnId, With<Collectable>>,
     mut game_events: MessageWriter<GameEvent>,
@@ -41,7 +42,7 @@ pub fn collectible_system(
     }
     *blocked_logged = false;
 
-    for event in collision_events.read() {
+    for event in collision_events.0.iter() {
         let CollisionEvent::Started(e1, e2, _flags) = event else { continue };
 
         let collectible_entity = if players.contains(*e1) && collectibles.contains(*e2) {

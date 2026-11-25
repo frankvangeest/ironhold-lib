@@ -15,6 +15,25 @@ pub const FIXED_TICK_RATE: f32 = 64.0;
 /// `Res<Time>` inside `FixedUpdate` is `Time<Fixed>` and its `delta_secs()` equals this, so a timer system moved there needs no body change.
 pub const FIXED_DT: f32 = 1.0 / FIXED_TICK_RATE;
 
+/// Rapier's `CollisionEvent`s, kept across ticks (fixed-tick plan, Phase 4a). Rapier writes them in `StepSimulation`, late in a tick;
+/// [`drain_collision_events_system`] moves them here at the head of the next tick, always (a gated tick must not lose them to the message
+/// double buffer), and `collectible_system` / `trigger_zone_system` read the queue, which [`clear_collision_events_system`] empties after
+/// the readers of an active tick. A Replace-mode scene load clears it, so an old scene's collision never reaches the new scene's rules.
+#[derive(Resource, Default, Debug)]
+pub struct CollisionEventQueue(pub Vec<CollisionEvent>);
+
+/// Moves the pending Rapier `CollisionEvent` messages into [`CollisionEventQueue`]. Ungated: it runs in every tick.
+pub fn drain_collision_events_system(mut reader: MessageReader<CollisionEvent>, mut queue: ResMut<CollisionEventQueue>) {
+    queue.0.extend(reader.read().copied());
+}
+
+/// Empties [`CollisionEventQueue`] after the world-event readers of an active tick have seen it.
+pub fn clear_collision_events_system(mut queue: ResMut<CollisionEventQueue>) {
+    if !queue.0.is_empty() {
+        queue.0.clear();
+    }
+}
+
 pub struct PhysicsPlugin;
 
 impl Plugin for PhysicsPlugin {
@@ -22,6 +41,14 @@ impl Plugin for PhysicsPlugin {
         // Always register CollisionEvent so MessageReader<CollisionEvent> is safe in all
         // contexts, including headless tests where RapierPhysicsPlugin is skipped.
         app.add_message::<CollisionEvent>();
+        app.init_resource::<CollisionEventQueue>();
+        // Rapier steps with its own `dt` and ignores `Time` (`TimestepMode::Fixed`), so a tick that runs while the clock is held (the
+        // control tick of Phase 4b) must not step it: the three sets carry the `SimActive` latch. A held clock runs zero ticks today, so
+        // this changes nothing yet. (Naming the sets is harmless where `RapierPhysicsPlugin` is not added, as in headless tests.)
+        app.init_resource::<crate::runtime::sim_tick::SimActive>();
+        app.configure_sets(FixedUpdate, PhysicsSet::SyncBackend.run_if(crate::runtime::sim_tick::sim_active));
+        app.configure_sets(FixedUpdate, PhysicsSet::StepSimulation.run_if(crate::runtime::sim_tick::sim_active));
+        app.configure_sets(FixedUpdate, PhysicsSet::Writeback.run_if(crate::runtime::sim_tick::sim_active));
         // Makes `FIXED_TICK_RATE` authoritative over the schedule's own period, not just over
         // `TimestepMode::Fixed::dt` below — without this, `FixedUpdate` runs at Bevy's *default*
         // 64Hz (`bevy_time`'s `DEFAULT_TIMESTEP`), which only coincides with `FIXED_TICK_RATE`

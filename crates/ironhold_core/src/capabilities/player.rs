@@ -112,8 +112,8 @@ fn coyote_ticks(secs: f32) -> u16 {
 use crate::capabilities::animation_resolver::{LocomotionState, AnimationRequests};
 
 /// Multiplier applied to walk/run speed from the `player_speed` stat.
-/// Updated in `Update` by `update_player_speed_system`; consumed in `FixedUpdate`
-/// by `player_movement_system` — keeps stat reads out of the physics hot path.
+/// Written by `update_player_speed_system` and consumed by `player_movement_system`, both in the `FixedUpdate` movement chain (since
+/// fixed-tick Phase 4a the writer runs right before the reader, so a Resume's first tick uses the current speed).
 #[derive(Component)]
 pub struct SpeedMultiplier(pub f32);
 
@@ -242,8 +242,8 @@ pub struct CharacterController {
     pub idle_drag: f32,
 }
 
-/// Reads the `player_speed` stat once per rendered frame (Update) and writes the resulting
-/// multiplier onto `SpeedMultiplier` — keeping all stat access out of FixedUpdate.
+/// Reads the `player_speed` stat once per fixed tick, at the head of the movement chain and before `player_movement_system`, and writes the
+/// resulting multiplier onto `SpeedMultiplier` (the stat itself is computed later in the same tick, so it is the previous tick's value).
 pub fn update_player_speed_system(
     loaded_stats: Option<Res<LoadedStats>>,
     loaded_modifiers: Option<Res<LoadedModifiers>>,

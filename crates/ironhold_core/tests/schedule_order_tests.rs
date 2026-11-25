@@ -468,6 +468,16 @@ fn the_dead_edge_scan_flags_an_empty_named_set_and_follows_nested_sets() {
 const DEAD_EDGE_ALLOWLIST: &[(&str, &str, &str)] = &[
     ("Update", "DelayedEvents", "`GameStreamSet::DelayedEvents` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
     ("Update", "Stats", "`GameStreamSet::Stats` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "World", "`GameStreamSet::World` is empty in `Update` since Phase 4a (the world events run in `FixedUpdate`); the set stays configured as an order point"),
+    ("FixedUpdate", "Targeting", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
+    ("FixedUpdate", "ActionBar", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
+    ("FixedUpdate", "Interact", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
+    ("FixedUpdate", "Backend", "configured in `FixedUpdate` by Phase 4a; `backend_glue` is Phase 4d (deferred)"),
+    ("FixedUpdate", "DirectActions", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
+    ("FixedUpdate", "Dialogue", "configured in `FixedUpdate` by Phase 4a; its sim half moves in with Phase 4b"),
+    ("FixedUpdate", "Interpret", "configured in `FixedUpdate` by Phase 4a; the interpreters move in with Phase 4c"),
+    ("FixedUpdate", "Execute", "configured in `FixedUpdate` by Phase 4a; the executor moves in with Phase 4c"),
+    ("FixedUpdate", "PostExecute", "configured in `FixedUpdate` by Phase 4a (`motion` is ordered after it); its systems move in with Phase 4c"),
     ("FixedUpdate", "Propagate", "`TransformSystems::Propagate` is ordered against in `FixedUpdate` by a third-party physics edge (not Ironhold's); the transform plugin runs the propagation in `PostUpdate`"),
     ("RunFixedMainLoop", "AfterFixedMainLoop", "Bevy configures `RunFixedMainLoopSystems::AfterFixedMainLoop` as a chain endpoint; nothing in Ironhold uses it"),
 ];
@@ -560,4 +570,87 @@ fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
     // And no `UiEvent` writer is left in `Update`: the interpreters read them in the same frame, so a writer there would be the old order again.
     let writers_in_update: Vec<&str> = update.systems.iter().filter(|s| s.writes.contains("UiEvent")).map(|s| s.short.as_str()).collect();
     assert!(writers_in_update.is_empty(), "UiEvent writers left in Update: {writers_in_update:?}");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fixed-tick plan, Phase 4a: the scans that only looked at `Update` now also look at `FixedUpdate` and `RunFixedMainLoop`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// `FixedUpdate` systems that touch the pipeline messages, the action queue or the clock but are not yet in a `GameplaySet`, each with
+/// the reason. Everything else that touches them must be in one (so the world events are `World`, the timers `DelayedEvents`/`Stats`).
+/// `player_movement_system` is the named exception (plan, Approach 6): it writes `GameEvent`s and reads `MessageReader<InputActionMessage>`,
+/// whose single writer is `input_translator_system`, in the same movement chain (ordered before `Emit`, gated by `SimActive` as a whole), so a
+/// tick that skips the chain loses nothing and the gated-reader rule (no gated system may be the only reader of a stream) does not apply.
+const FIXED_UPDATE_OUTSIDE_THE_SETS: &[(&str, &str)] = &[
+    ("player_movement_system", "movement chain, before `Emit`; writes `GameEvent`s, reads `InputActionMessage` whose only writer is `input_translator_system` in the same gated chain"),
+];
+
+#[test]
+fn every_fixed_update_pipeline_system_is_in_a_gameplay_set() {
+    let mut app = setup_test_app();
+    let r = support::inspect_schedule(&mut app, FixedUpdate);
+    let mut missing: Vec<String> = r
+        .systems
+        .iter()
+        .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)) || s.reads.iter().any(|w| PIPELINE_READS.contains(w)))
+        .filter(|s| !in_any_gameplay_set(&r, &s.short))
+        .filter(|s| !FIXED_UPDATE_OUTSIDE_THE_SETS.iter().any(|(n, _)| *n == s.short))
+        .map(|s| format!("{} (reads {:?}, writes {:?})", s.short, s.reads, s.writes))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "FixedUpdate systems that touch the pipeline messages/queue/SimClock but are in no GameplaySet (see runtime/schedule.rs):\n  {}",
+        missing.join("\n  ")
+    );
+    // The named exceptions must still exist, or the list is stale.
+    for (name, _) in FIXED_UPDATE_OUTSIDE_THE_SETS {
+        assert!(r.systems.iter().any(|s| s.short == *name), "`{name}` is on the exception list but is not in FixedUpdate any more");
+    }
+}
+
+#[test]
+fn every_capture_layer_pipeline_system_is_in_a_capture_set() {
+    use bevy::app::RunFixedMainLoop;
+    let mut app = setup_test_app();
+    let r = support::inspect_schedule(&mut app, RunFixedMainLoop);
+    let missing: Vec<String> = r
+        .systems
+        .iter()
+        .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)) || s.reads.iter().any(|w| PIPELINE_READS.contains(w)))
+        .filter(|s| !(r.in_set("CaptureSet::Ui", &s.short) || r.in_set("CaptureSet::Latch", &s.short)))
+        .map(|s| format!("{} (reads {:?}, writes {:?})", s.short, s.reads, s.writes))
+        .collect();
+    assert!(missing.is_empty(), "RunFixedMainLoop systems that touch the pipeline but are in no CaptureSet:\n  {}", missing.join("\n  "));
+}
+
+#[test]
+fn no_fixed_tick_system_polls_an_input_edge_and_emits_pipeline_messages_without_the_pause_gate() {
+    // The pause-gate inventory of `every_edge_triggered_input_system_reads_the_pause_clock`, for the schedules the input systems move to
+    // (Phase 4b: `click_select`, `aim`, `cursor_capture`, the action bar; the planned `container_click`). A `FixedUpdate` system must read the
+    // edge through `SimInput`, never `ButtonInput` (`FixedUpdate` runs 0 to 16 times per frame), so this list must stay empty; the capture layer
+    // is the one place that polls, and it is on the documented ungated list (the pause/resume key itself comes through it).
+    use bevy::app::RunFixedMainLoop;
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    let polling: Vec<String> = fixed
+        .systems
+        .iter()
+        .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
+        .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)))
+        .map(|s| s.short.clone())
+        .collect();
+    assert!(polling.is_empty(), "FixedUpdate systems polling `ButtonInput` and writing pipeline messages (read `SimInput` instead): {polling:?}");
+    let mut app = setup_test_app();
+    let capture = support::inspect_schedule(&mut app, RunFixedMainLoop);
+    let ungated_outside_ui: Vec<String> = capture
+        .systems
+        .iter()
+        .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
+        .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)))
+        .filter(|s| !capture.in_set("CaptureSet::Ui", &s.short))
+        .map(|s| s.short.clone())
+        .collect();
+    assert!(ungated_outside_ui.is_empty(), "RunFixedMainLoop input pollers outside `CaptureSet::Ui`: {ungated_outside_ui:?}");
 }
