@@ -56,3 +56,4 @@
 - [Assignable bar slots (item S6)](project_bar_assign_s6.md) — 2 always-on systems idle-free, never flip LoadedInventoryUi change flag on idle; mode-on clones/frame; no run_if on click system
 - [Fixed-tick timers (Phase 1)](project_fixed_tick_timers.md) — delayed/cooldown/stat chain now per 1/64 tick; no new sync points; keys Vec<String> clone per entity per tick is the hot spot
 - [SimInput latch (fixed tick Phase 2)](project_sim_input_latch.md) — capture/frame idle alloc-free; 3 trivial per-tick systems; InFixedMain flag systems are release dead work (debug_assert only)
+- [Capture layer (fixed tick Phase 3)](project_capture_layer.md) — 6 UI systems in RunFixedMainLoop (bevy-forced SingleThreaded); no Commands = no sync point; WASM-neutral

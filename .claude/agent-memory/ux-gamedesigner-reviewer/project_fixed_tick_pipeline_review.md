@@ -45,5 +45,36 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
   first InGame frame is already past scene.ready. So docs/30:406 ("matched against the old state") is ALSO false today;
   plan only fixes 403-404. Plan text contradicts itself: "nothing designer-visible" vs Commit 2 "designer-visible bug fix".
 
+- Phase 3 IMPL review (2026-11-23, feature/capture_layer): docs/30:405-408 rewritten correctly ("keys work the frame
+  AFTER the scene appears; load-frame key ignored" - verified). Open: heading "A scene load runs first in the frame"
+  is now false (capture + tick run before spawn_scene_v2 in Update); the real ignore window is LoadScene ->
+  LoadingScene (action_executor:73) until the frame after spawn (InGame via NextState, scene_loader:1202), not one
+  frame; the new "Fixed (input, scene load)" callout says "a scene load" but only Replace clears the latch
+  (scene_loader:149) and sits in event-order item 2 instead of beside the scene-load paragraph.
+  schedule.rs:62 still says input on a Replace-load frame sees the new bindings (dev-only, stale).
+
+- Phase 4 plan-review (2026-11-23, rev 6): Needs more design work. Key UX blocker: within a step the reader
+  order is UI > game > SCENE events last, so once the scene stream is before the tick, the new scene's first-step
+  NPC/trigger events AND (on a 0-tick load frame at 144 Hz) the first InGame frame's keys are read BEFORE
+  scene.ready = old FSM state. Falsifies Phase 3's new docs/30 "by then scene.ready rules have already run";
+  breaks primitive_world Retry (game_over -> scene.ready:main -> playing, resets in scene.ready). Recommended
+  invariant: the step that reads scene.ready reads it first. Phase 4 docs bullet cites PRE-Phase-3 docs/30 lines
+  (after ~380: +2; 403-406 became 405-414; 696 -> ~704). Missed spawn "max 2/frame" at docs/30:648 and
+  docs/20:4027; docs/30:416-418 "gate closes next frame", :437, :596-626 planned-fixed-tick milestones, docs/20:3253.
+  Plan's own payload rule already answers the join-pad-through-EmitEvent question: NO (cleared end of first tick).
+  No shipped project sets max_frame_delta_secs.
+
+- Round 7 (2026-11-25, rev 7, Phase 4 split 4a/4b/4c, 4d backend deferred, scene stream stays in Update = option A):
+  4a/4b Ready-ish, 4c needs the scene.ready-first SCOPE pinned: with option A Ready is read in the NEXT frame's first
+  tick, so first-InGame-frame keys collide at EVERY refresh rate (not only 144 Hz), and DirectActions (behaviour
+  activation entry_actions) push BEFORE Interpret, so "Ready first" must cover action order too. Option A also draws
+  the new scene's first frame BEFORE scene.ready actions: backend_demo_lobby hides 8 nodes in scene.ready:main =
+  1-frame flash. Deferring 4d moves backend replies from item 2.3 "same frame" to next step: docs/30:482-485 missed.
+  Wrong docs/30 cites (capture-layer file): input-gate is :424-426 not 416-418; NPC/regen is :443-447 not 435-437;
+  fixed-tick-planned is :596-609 + :632-634 not 624-626; Actions spawn is :656 not 648. docs/20 cites all correct;
+  also missed docs/20:3358-3360 (one join per frame -> per step, second pad must press again). 4b moves action bar/
+  interact into the tick => docs/30:387-396 "Changed (interim)" goes stale AT 4b, but only 4c has a docs bullet.
+  despawn_timer listed in 4b table+task but the boundary note defaults it to 4c (contradiction).
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].

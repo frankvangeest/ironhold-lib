@@ -118,3 +118,4 @@
 - [project_config None = missing OR unparsable](project_cli_project_config_none_conflation.md) — validate checks that default a config field cascade a misleading error after a .project.ron parse failure
 - [InventoryPanel is a fixed px box](project_inventory_panel_fixed_box_footer_overflow.md) — size() fixes width/68px chrome; wider footer text wraps/spills outside the bg at 1-2 columns, untested
 - [SimInput latch outlives Update consumer](project_siminput_latch_outlives_update_consumer.md) — zero-tick-frame edge replays into N+1 tick after Update used it; hot-join South = jump South
+- [Capture layer: load-frame payload wipe](project_capture_layer_load_frame_payload_wipe.md) — UI capture before spawn_scene_v2: old bag menu Yes on the load frame loses menu_action -> DestroyItem all
