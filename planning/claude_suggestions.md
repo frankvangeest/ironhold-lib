@@ -649,3 +649,7 @@
   The label is fixed text in the project's scene; after `--backend http://127.0.0.1:7350` scores are saved. Either drop the sentence, or show it only while `backend.endpoint` is `fake://`.
 - **`backend/up.sh` prints the CLI's own "Copy both into Nakama's modules directory and restart Nakama" line** _(observed at `4be4f58` 2026-11-06)_
   `up.sh` already does that; hide the CLI's output and keep only the script's own messages, so a newcomer is not told to do it by hand.
+- **The dead-edge scan covers five schedules and matches allowlist entries by bare set name** _(observed at `7eb8ac6` 2026-11-23, fixed tick Phase 3 review)_
+  `every_ordering_target_resolves_in_its_schedule` scans `Update`, `FixedUpdate`, `RunFixedMainLoop`, `FixedFirst` and `FixedLast` only, so a move to `PostUpdate`, `Last` or `First` is not checked, and an allowlisted `Stats` would also hide another set whose `Debug` name is `Stats`. Iterate every schedule in `Schedules` and key the allowlist by schedule plus set type name.
+- **`button_system` has no `AppState` gate, so an old-scene authored button can fire on a Replace-load frame** _(observed at `7eb8ac6` 2026-11-23, fixed tick Phase 3 review)_
+  The capture layer runs before `spawn_scene_v2` despawns the old UI, so a press-release-press inside one frame on the loading screen's old button emits its trigger after `scene.loaded`; it matches every earlier loading frame, but gate it with the same `InGame` check as the bag systems if a designer ever sees a stray trigger on a scene change.

@@ -233,6 +233,7 @@ pub fn inspect_update_schedule(app: &mut App) -> UpdateReport {
 /// Same as [`inspect_update_schedule`] for any schedule (e.g. `FixedUpdate`).
 pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut App, label: L) -> UpdateReport {
     use bevy::ecs::schedule::SystemSet;
+    use ironhold_core::runtime::schedule::CaptureSet;
     use ironhold_core::runtime::{ActionQueue, EmitSet, GameStreamSet, GameplaySet, SimClock};
     use std::collections::{BTreeSet, HashMap};
 
@@ -298,8 +299,11 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             for set in [GameplaySet::Emit, GameplaySet::Interpret, GameplaySet::Execute, GameplaySet::PostExecute] {
                 check(format!("GameplaySet::{set:?}"), set.intern());
             }
-            for set in [EmitSet::Scene, EmitSet::Ui, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
+            for set in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
                 check(format!("EmitSet::{set:?}"), set.intern());
+            }
+            for set in [CaptureSet::Latch, CaptureSet::Ui] {
+                check(format!("CaptureSet::{set:?}"), set.intern());
             }
             for set in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
                 check(format!("GameStreamSet::{set:?}"), set.intern());
@@ -327,8 +331,11 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
         for s in [GameplaySet::Emit, GameplaySet::Interpret, GameplaySet::Execute, GameplaySet::PostExecute] {
             record(&format!("GameplaySet::{s:?}"), s.intern());
         }
-        for s in [EmitSet::Scene, EmitSet::Ui, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
+        for s in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
             record(&format!("EmitSet::{s:?}"), s.intern());
+        }
+        for s in [CaptureSet::Latch, CaptureSet::Ui] {
+            record(&format!("CaptureSet::{s:?}"), s.intern());
         }
         for s in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
             record(&format!("GameStreamSet::{s:?}"), s.intern());
@@ -364,4 +371,54 @@ pub fn run_input_translator_once(app: &mut App) {
     app.world_mut().run_system_once(ironhold_core::runtime::input_translator_system).unwrap();
     app.world_mut().run_system_once(clear_sim_input_edges).unwrap();
     app.world_mut().resource_mut::<InFixedMain>().0 = false;
+}
+
+/// Dead ordering targets of one schedule (Phase 3 of `gameplay_fixed_tick_pipeline.md`): every set that some `.before(..)`/`.after(..)` names
+/// (a *system-type* set, which `.after(some_fn)` creates even when `some_fn` is registered in another schedule, or a named set) but that has no
+/// system under it in **this** schedule. Bevy silently drops such an edge, so a system moved to another schedule leaves its old ordering a no-op
+/// without any warning. Returns one `"<set debug name>"` per offender, sorted.
+///
+/// Call `app.finish(); app.cleanup();` once before scanning several schedules of the same app (Bevy does not make repeating them safe). Unlike
+/// [`inspect_schedule`] this needs no tracked resources, so a scratch `App` works for the self-test.
+pub fn dead_ordering_targets<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut App, label: L) -> Vec<String> {
+    use bevy::ecs::schedule::{graph::Direction, NodeId};
+    use std::collections::HashSet;
+
+    app.world_mut().schedule_scope(label, |world, schedule| {
+        schedule.graph_mut().initialize(world);
+        schedule.initialize(world).expect("the schedule must build");
+        let graph = schedule.graph();
+        let mut dead = Vec::new();
+        for (key, set, _) in graph.system_sets.iter() {
+            let node = NodeId::Set(key);
+            let in_dependency = graph.dependency().graph().neighbors_directed(node, Direction::Incoming).next().is_some()
+                || graph.dependency().graph().neighbors_directed(node, Direction::Outgoing).next().is_some();
+            if !in_dependency {
+                continue;
+            }
+            // Members of the set, nested sets followed (`hierarchy` edges run set -> member).
+            let mut seen = HashSet::new();
+            let mut stack = vec![node];
+            let mut has_system = false;
+            while let Some(n) = stack.pop() {
+                if !seen.insert(n) {
+                    continue;
+                }
+                for child in graph.hierarchy().graph().neighbors_directed(n, Direction::Outgoing) {
+                    match child {
+                        NodeId::System(_) => has_system = true,
+                        NodeId::Set(_) => stack.push(child),
+                    }
+                }
+                if has_system {
+                    break;
+                }
+            }
+            if !has_system {
+                dead.push(format!("{set:?}"));
+            }
+        }
+        dead.sort();
+        dead
+    })
 }

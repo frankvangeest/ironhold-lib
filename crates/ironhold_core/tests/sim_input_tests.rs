@@ -11,6 +11,7 @@ use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
 use ironhold_core::capabilities::player::{BoundGamepad, CharacterController};
+use ironhold_core::runtime::sim_input::SimInput;
 use ironhold_core::runtime::sim_tick::SimTick;
 use ironhold_core::runtime::{
     unclaimed_gamepad_trigger_system, InputAction, InputActionMessage, LoadedGamepadBindings, PauseHold, PendingJoinGamepad, SimClock,
@@ -280,7 +281,8 @@ fn a_join_press_on_a_frame_with_no_tick_does_not_make_the_new_player_jump() {
         }
     }
     let mut app = app_with_cadence(144.0);
-    app.add_systems(Update, spawn_joiner.after(unclaimed_gamepad_trigger_system));
+    // No ordering edge needed: the join trigger runs in the capture layer, before all of `Update`.
+    app.add_systems(Update, spawn_joiner);
     app.insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([("South".to_string(), "join".to_string())])));
     let pad = connect_test_gamepad(&mut app);
     for _ in 0..3 {
@@ -345,4 +347,40 @@ fn reading_the_latch_outside_fixed_main_panics_in_tests() {
     let mut app = app_at(64.0, None);
     // Not through `support::run_input_translator_once`: this run has no `FixedMain` guard raised.
     app.world_mut().run_system_once(ironhold_core::runtime::input_translator_system).unwrap();
+}
+
+/// Drives a Replace-mode scene load (same shape as `pause_tests::drive_replace_load`), a frame at a time with the keyboard released.
+fn drive_replace_load(app: &mut App) {
+    use ironhold_core::runtime::SceneHandleV2;
+    use ironhold_core::schema::{GameSceneV2, ProjectConfig, ProjectConfigHandle};
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1,
+        initial_scene: "scenes/t.ron".to_string(),
+        ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene: GameSceneV2 = ron::de::from_str("(schema_version: 2, entities: [], ui: [])").unwrap();
+    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..3 {
+        new_frame(app);
+        app.update();
+    }
+}
+
+#[test]
+fn a_replace_load_drops_a_key_latched_in_the_old_scene() {
+    // A Retry key that is also jump: pressed on a frame with no tick, the latch outlives that frame's `Update`. The load that the key triggers
+    // spawns the new world in a later frame that also runs no tick (1000 Hz: a tick every ~15 frames), so without the clear the new player's first
+    // step would find the press and jump.
+    let mut app = app_at(1000.0, None);
+    step_to_just_after_a_tick(&mut app);
+    let before_ticks = ticks(&app);
+    press_jump_key(&mut app);
+    app.update();
+    assert!(!app.world().resource::<SimInput>().is_empty(), "the press is latched on a frame with no tick");
+    drive_replace_load(&mut app);
+    assert_eq!(ticks(&app), before_ticks, "no tick ran during the load frames, so only the load can have dropped the press");
+    assert!(app.world().resource::<SimInput>().is_empty(), "a Replace-mode load starts with no pending input edge");
 }

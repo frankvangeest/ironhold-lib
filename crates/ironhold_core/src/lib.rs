@@ -292,7 +292,7 @@ impl Plugin for GamePlugin {
                 // SceneHandleV2, triggering a spurious spawn and resetting load_mode to
                 // Replace before the correct handle is ever visible.
                 // It is also the Replace-load auto-resume writer of SimClock and rewrites the key/gamepad bindings, so it
-                // runs before every input system of the frame (Scene -> {Ui, Game}).
+                // runs before every input system of the frame (Scene -> Game; the UI systems run even earlier, in the capture layer).
                 spawn_scene_v2,
             ).chain_ignore_deferred().in_set(crate::runtime::schedule::EmitSet::Scene))
             // Scene + UI + input
@@ -311,12 +311,13 @@ impl Plugin for GamePlugin {
                 resolve_pending_behaviors_system,
                 despawn_timer_system,
             ).chain_ignore_deferred().in_set(crate::runtime::schedule::EmitSet::DirectActions))
-            // UI stream (EmitSet::Ui), in this order: global key input (ESC, etc.) → UI messages, then the gamepad triggers
-            // (claimed-pad bindings and the unclaimed join trigger, the gamepad equivalent of global_input_system) — all of
-            // which must run before the interpreter (GameplaySet::Emit comes before Interpret) so Action::JoinPlayer sees
-            // this frame's PendingJoinGamepad value, not a stale one from last frame — then the UI buttons.
-            // load-bearing: Action::JoinPlayer reads PendingJoinGamepad; Emit -> Interpret keeps it current.
-            .add_systems(Update, (
+            // The capture layer's UI stream (CaptureSet::Ui, `RunFixedMainLoop`, before the tick and so before all of `Update`), in this
+            // order: global key input (ESC, etc.) → UI messages, then the gamepad triggers (claimed-pad bindings and the unclaimed join
+            // trigger, the gamepad equivalent of global_input_system) — all of which run before the interpreters, so Action::JoinPlayer
+            // sees this frame's PendingJoinGamepad value, not a stale one from last frame — then the UI buttons. The `SimInput` capture
+            // (CaptureSet::Latch) runs first: the join trigger consumes its press from the latch.
+            // load-bearing: Action::JoinPlayer reads PendingJoinGamepad; capture -> Interpret keeps it current.
+            .add_systems(RunFixedMainLoop, (
                 global_input_system,
                 unclaimed_gamepad_trigger_system,
                 button_system,
@@ -325,7 +326,7 @@ impl Plugin for GamePlugin {
                 crate::capabilities::panel_defaults::inventory_slot_click_system,
                 // The bar-slot click owner while the bag is open or assign mode is on (item system S6); the action bar input runs after it.
                 crate::capabilities::bar_assign::bar_assign_click_system,
-            ).chain().in_set(crate::runtime::schedule::EmitSet::Ui))
+            ).chain().in_set(crate::runtime::schedule::CaptureSet::Ui))
             // The stat pipeline (modifier ticks → regen → effective value) and the delayed-event and cooldown timers moved to the
             // `FixedUpdate` chain below (fixed-tick plan, Phase 1); `GameStreamSet::DelayedEvents` and `::Stats` stay configured
             // in `Update` (empty) so edges against them keep resolving. Threshold CROSSINGS are NOT visible in the same frame: they
@@ -460,11 +461,10 @@ impl Plugin for GamePlugin {
             // Keeps Bevy's message buffers flowing while the sim is held (a paused clock runs zero fixed ticks, which is what normally flips them).
             .add_systems(Last, crate::runtime::sim_clock::keep_messages_flowing_while_held)
             // Dialogue tick: auto-wires entity.interacted→StartDialogue and manages panel UI.
-            // Runs after button_system and interactable_system so all events are in the buffer.
-            // load-bearing: dialogue_tick_system after button + interactable and before the interpreters.
+            // Runs after interactable_system so all events are in the buffer (the button events are written before the tick, in the capture layer).
+            // load-bearing: dialogue_tick_system after interactable and before the interpreters.
             .add_systems(Update, dialogue_tick_system
                 .in_set(crate::runtime::schedule::EmitSet::Dialogue)
-                .after(button_system)
                 .after(interactable_system))
             // Visual/animation pipeline stays in Update (rendering cadence, not physics)
             // load-bearing: the order inside this .chain() is the camera pipeline: animation_resolver_system first and

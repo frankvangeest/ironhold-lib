@@ -7,11 +7,16 @@
 //! ```text
 //! Update:  Emit  ->  Interpret  ->  Execute  ->  PostExecute
 //!
-//! Emit:    Scene  -> { Ui, Game } -> DirectActions -> Dialogue
-//!          Ui   = global_input -> unclaimed/claimed gamepad -> button -> icon_button
+//! Emit:    Scene  -> Game -> DirectActions -> Dialogue
 //!          Game = Targeting -> ActionBar -> Interact -> DelayedEvents -> Backend -> Stats   (GameStreamSet, chained)
 //!          (`DelayedEvents` and `Stats` are empty in `Update` since the fixed-tick plan's Phase 1: the delayed events, the stat
 //!          pipeline and the cooldowns run in the `FixedUpdate` chain in `lib.rs`; the sets stay configured so edges pass through.)
+//!
+//! Before the tick, once per frame (`RunFixedMainLoop`, `BeforeFixedMainLoop`), the capture layer (fixed-tick plan, Phase 3):
+//!          CaptureSet::Latch (`sim_input_capture_system`) -> CaptureSet::Ui
+//!          Ui = global_input -> unclaimed/claimed gamepad -> button -> icon_button -> inventory_slot_click -> bar_assign_click
+//!          The UI systems write `UiEvent`s and payloads that the `Update` interpreters read in the same frame; they read the sim
+//!          state as of the last tick (the clock, the open panels, the bindings of the previous frame's load).
 //! ```
 //!
 //! # Why
@@ -54,8 +59,8 @@
 //!   tick), (3) `EmitSet::Game` in its chain order (targeting, action bar, interact, backend). Stat thresholds and the pause
 //!   events are always interpreted one frame after the action that caused them.
 //! - Accepted consequences: the action-bar cost gate sees this frame's regen (`.current`, counted by the fixed tick); a behaviour that
-//!   finishes loading reacts to this frame's events; on a Replace-load frame every input system sees the new scene's
-//!   bindings and the released clock, while **time resumes the frame after** (`Time<Virtual>` is unpaused in `Execute`).
+//!   finishes loading reacts to this frame's events; on a Replace-load frame the capture layer still sees the old scene's
+//!   bindings and nothing fires (`InGame` starts the frame after), while the interpreters see the released clock and **time resumes the frame after** (`Time<Virtual>` is unpaused in `Execute`).
 //!
 //! # Observation points for a two-`App` determinism test (D5)
 //! A recorder reading `MessageReader<UiEvent|GameEvent|SceneEvent>` placed `.in_set(GameplaySet::Interpret)
@@ -84,14 +89,21 @@ pub enum GameplaySet {
 pub enum EmitSet {
     /// `check_project_loaded` -> `spawn_scene_v2`: runs first so input on a load frame sees one consistent world.
     Scene,
-    /// `UiEvent` writers.
-    Ui,
     /// `GameEvent` writers, ordered by [`GameStreamSet`].
     Game,
     /// Direct `ActionQueue` pushers that are not interpreters: behaviour activation, despawn timers.
     DirectActions,
     /// `dialogue_tick_system`: reads both streams and pushes actions, so it runs last in `Emit`.
     Dialogue,
+}
+
+/// The capture layer: what reads input once per frame, before the fixed tick, in `RunFixedMainLoop`'s `BeforeFixedMainLoop`.
+/// `Latch` (the `SimInput` edge latch) runs first: the unclaimed-pad join trigger consumes its press from the latch, which only works when
+/// the latch already holds it. Then `Ui`: the six UI/input systems that write `UiEvent`s.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CaptureSet {
+    Latch,
+    Ui,
 }
 
 /// The chained sub-streams of [`EmitSet::Game`].
@@ -129,22 +141,26 @@ impl Plugin for GameplaySchedulePlugin {
                 .chain(),
         );
 
-        // Inside `Emit`: `Scene` first (normal edges: one sync so Ui/Game see the new scene's bindings and the released
-        // clock); `Ui` and `Game` share no message resource so stay independent; the rest use `*_ignore_deferred` so the
-        // intra-`Emit` command visibility is unchanged (their commands still flush at the next normal edge).
+        // The capture layer runs before the fixed loop: the latch first, then the UI systems (see `CaptureSet`). Configured in this
+        // schedule only: the same set is never configured in two schedules (a set's configuration is per schedule).
+        app.configure_sets(
+            RunFixedMainLoop,
+            (CaptureSet::Latch, CaptureSet::Ui).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        );
+
+        // Inside `Emit`: `Scene` first (normal edges: one sync so Game sees the new scene's bindings and the released
+        // clock); the rest use `*_ignore_deferred` so the intra-`Emit` command visibility is unchanged (their commands still
+        // flush at the next normal edge).
         app.configure_sets(
             Update,
             (
                 EmitSet::Scene.in_set(GameplaySet::Emit),
-                EmitSet::Ui.in_set(GameplaySet::Emit).after(EmitSet::Scene),
                 EmitSet::Game.in_set(GameplaySet::Emit).after(EmitSet::Scene),
                 EmitSet::DirectActions
                     .in_set(GameplaySet::Emit)
-                    .after_ignore_deferred(EmitSet::Ui)
                     .after_ignore_deferred(EmitSet::Game),
                 EmitSet::Dialogue
                     .in_set(GameplaySet::Emit)
-                    .after_ignore_deferred(EmitSet::Ui)
                     .after_ignore_deferred(EmitSet::Game)
                     .after_ignore_deferred(EmitSet::DirectActions),
             ),

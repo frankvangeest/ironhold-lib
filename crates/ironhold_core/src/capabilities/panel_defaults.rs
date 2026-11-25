@@ -193,12 +193,19 @@ pub fn inventory_slot_click_system(
     touches: Option<Res<Touches>>,
     real_time: Option<Res<Time<Real>>>,
     sim: Res<crate::runtime::sim_clock::SimClock>,
+    state: Res<State<crate::schema::AppState>>,
     mut inventory_ui: ResMut<LoadedInventoryUi>,
     assignable: Query<(&AssignableSlot, Option<&ActionSlotItem>)>,
     mut ui_events: MessageWriter<UiEvent>,
     #[cfg(feature = "inspector")] inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
     if !sim.is_running() {
+        return;
+    }
+    // Only in game: a click on the old scene's UI while a scene loads must do nothing. The loader resets `LoadedInventoryUi` (dropping a
+    // `menu_action`) later in the frame the new scene spawns, so a Destroy/Sell "Yes" pressed on that frame would reach
+    // `default_panel_actions_system` with no quantity and act on every unit. The system keeps running, so the `Interaction` baselines advance.
+    if *state.get() != crate::schema::AppState::InGame {
         return;
     }
     #[cfg(feature = "inspector")]

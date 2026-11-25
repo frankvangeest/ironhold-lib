@@ -25,9 +25,9 @@ gamepad entity for the player's lifetime. Gamepad and keyboard are read additive
 - Pending players are visited in **ascending `PlayerIndex` order**, so which player wins a duplicated seed is
   deterministic, not an accident of query order. A displaced player stays pending (no auto-rebind this session) and
   gets one `warn!` after `GAMEPAD_DIAGNOSTIC_WARN_SECS` (3.0).
-- `unclaimed_gamepad_trigger_system` (`Update`) must also reserve the pad a still-pending live player's seed is about
-  to resolve to: `FixedUpdate` can tick zero times in a frame, so on the frame a pad first appears
-  `gamepad_bind_system` may not have run and the pad would look unclaimed for one frame.
+- `unclaimed_gamepad_trigger_system` (the capture layer, `RunFixedMainLoop`) must also reserve the pad a still-pending live player's seed is about
+  to resolve to: the capture layer runs before the tick, so on the frame a pad first appears `gamepad_bind_system` has not run yet (it
+  runs in the tick, which may also run zero times) and the pad would look unclaimed for one frame.
 
 Consumers of the pad (`input_translator_system` here, and the gamepad readers in `capabilities/`) take `Option<&BoundGamepad>`,
 **never a required `&BoundGamepad`** (a required one silently drops any test-built player missing it from the whole query tuple,
@@ -36,7 +36,7 @@ not just gamepad logic), and look the pad up with `bound.and_then(|b| b.0).and_t
 <!-- b:1606.rule -->
 ## Gamepad-triggered hot join (`input.rs`)
 
-`unclaimed_gamepad_trigger_system` (`EmitSet::Ui`, before the interpreters) checks the global unclaimed-gamepad bindings
+`unclaimed_gamepad_trigger_system` (`CaptureSet::Ui`, in `RunFixedMainLoop` after `sim_input_capture_system`, so before the interpreters) checks the global unclaimed-gamepad bindings
 only against pads **not** claimed by a live player's `BoundGamepad`, by an undrained `is_hot_join` entry's captured
 `bound_gamepad`, or by a pending player's seed resolving this frame. On a `just_pressed` match it emits the usual
 `UiEvent::ButtonPressed` and writes the pad's `Entity` into `PendingJoinGamepad(Option<Entity>)`.

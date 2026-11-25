@@ -18,9 +18,9 @@
 //!   (today they are dropped). This is engine plumbing, an allowed exception to "gameplay never reads `Time<Virtual>::is_paused()`".
 //! - Gamepad edges are captured **per pad `Entity`** and resolved to the owning player in the tick (through `BoundGamepad`): a pad that
 //!   binds in this very tick keeps its press, because `gamepad_bind_system` runs after capture.
-//! - A press an `Update` system already **used as a trigger for an unclaimed pad** (the hot-join) is removed from the latch
-//!   ([`SimInput::consume_pad_button`]), so the player it spawns does not also jump on it. Phase 3 moves those trigger systems into
-//!   capture, where the same rule applies to every trigger whose consumer can spawn or replace players (`JoinPlayer`, `LoadScene`).
+//! - A press the capture layer already **used as a trigger for an unclaimed pad** (the hot-join) is removed from the latch
+//!   ([`SimInput::consume_pad_button`]), so the player it spawns does not also jump on it; a Replace-mode scene load clears the whole latch
+//!   (`spawn_scene_v2`). Keyboard edges are not consumed: a key bound to both a trigger and jump keeps both effects.
 //!
 //! Fixed-tick systems read edges through [`SimInputRead`], which (in debug builds, so in tests) panics when read outside `FixedMain`:
 //! an `Update` reader would see an empty latch on every frame that had a tick (the clear ran in `FixedLast`). Only readers that already
@@ -43,18 +43,20 @@ pub struct SimInput {
 }
 
 impl SimInput {
-    fn is_empty(&self) -> bool {
+    /// `true` when no edge is latched.
+    pub fn is_empty(&self) -> bool {
         self.keys.is_empty() && self.pad_buttons.is_empty()
     }
 
-    fn clear(&mut self) {
+    /// Drops every latched edge. Also used by a Replace-mode scene load (the keys of the old scene must not reach the new world's first step).
+    pub(crate) fn clear(&mut self) {
         self.keys.clear();
         self.pad_buttons.clear();
     }
 
-    /// Removes a latched pad edge because an `Update` system already used it as a trigger. The case: on a frame with no tick the latch is
+    /// Removes a latched pad edge because the capture layer's join trigger (`unclaimed_gamepad_trigger_system`, which runs right after the capture) already used it. The case: on a frame with no tick the latch is
     /// not cleared before `Update`, so the press that made an unclaimed pad join would otherwise still be latched when the new player's
-    /// first tick runs, and the joiner would jump the moment it spawned (`South` is both the join and the default jump button).
+    /// first tick runs (the join spawns the player in `Update`, after the trigger), and the joiner would jump the moment it spawned (`South` is both the join and the default jump button).
     /// Only for edges of a pad **no player owns** (an unclaimed pad): an owned pad's edge is meant for its player.
     pub fn consume_pad_button(&mut self, pad: Entity, button: GamepadButton) {
         self.pad_buttons.retain(|edge| *edge != (pad, button));
@@ -159,7 +161,7 @@ impl Plugin for SimInputPlugin {
             .init_resource::<InFixedMain>()
             .add_systems(
                 RunFixedMainLoop,
-                sim_input_capture_system.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+                sim_input_capture_system.in_set(crate::runtime::schedule::CaptureSet::Latch),
             )
             .add_systems(FixedLast, clear_sim_input_edges);
         // The guard exists to catch an `Update` reader in tests and dev builds; a release build pays nothing for it. The two clears are

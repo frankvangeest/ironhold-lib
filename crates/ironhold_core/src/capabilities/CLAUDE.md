@@ -72,7 +72,7 @@ A slot with `assignable: true` carries `AssignableSlot { bar, key, default }`; w
 (`apply_bar_assignments_system`, `PostExecute`, `.before(action_bar_item_slot_system)`): the `ActionBarAssignments` entry (`Assigned` / `Cleared`) if there is one, else the
 authored default. The resource is `init_resource`'d by `ActionBarPlugin` and **never reset by `LoadScene`**; the loader reads it (through `SceneV2Params`) so a rebuilt
 bar starts from it. **Assign mode lives in `LoadedInventoryUi`** (a Replace load resets it whole). **One owner of bar-slot clicks:** `bar_assign_click_system`
-(`EmitSet::Ui`, after `inventory_slot_click_system`; `action_bar_input_system` is ordered `.after` it) only *writes* the mode, `assign_handoff` and `assign_end` in Emit;
+(`CaptureSet::Ui`, after `inventory_slot_click_system`; it runs before all of `Update`, so before `action_bar_input_system`) only *writes* the mode, `assign_handoff` and `assign_end` in Emit;
 `default_panel_actions_system` (Execute) turns the handoff into `AssignBarSlot` / `ClearBarSlot` and ends the mode, even when a rule owns `assign_slot:` /
 `clear_slot:`. **Never end the mode during Emit** (a click in the mode must still look consumed to the action bar: it folds `assign_mode.is_some()` into `click_fired`).
 State-dependent cancels (bag hidden, pause, no assignable slot, the item left the bag) are derived every frame in `bar_assign_sync_system`, never from a list of
@@ -194,7 +194,7 @@ silently un-freeze a frozen pose (a corpse) on the web.
 
 `DialoguePath(String)` is inserted by the scene loader on entities whose `PrefabDef.dialogue` is set;
 `dialogue_tick_system` matches `entity.interacted:{id}` against them and fires `Action::StartDialogue`. It is in
-`EmitSet::Dialogue` (last in `Emit`) and `.after(button_system).after(interactable_system)`. `ActiveDialogue` tracks the current
+`EmitSet::Dialogue` (last in `Emit`) and `.after(interactable_system)` (the button events are written before `Update`, in the capture layer). `ActiveDialogue` tracks the current
 conversation and is cleared on `EndDialogue` and `LoadScene`. `advance_delay_secs` applies only when
 `node.choices.is_empty()`. `{self}` in a choice's `do_actions` is replaced with `active.npc_id` by
 `substitute_self_in_action()` before queueing. Events: `dialogue.started:{npc_id}`, `dialogue.ended:{dialogue_path}`.

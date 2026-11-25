@@ -81,8 +81,8 @@ impl ActiveDialogue {
 /// 4. **Choice clicks** — reads `UiEvent::ButtonPressed("dialogue_choice:{n}")` and
 ///    navigates to the next node, a named jump target, or closes the dialogue.
 ///
-/// Ordering: `EmitSet::Dialogue` (last in `GameplaySet::Emit`, after the UI and game streams and the direct pushers), and
-/// `.after(button_system).after(interactable_system)`.
+/// Ordering: `EmitSet::Dialogue` (last in `GameplaySet::Emit`, after the game stream and the direct pushers), and
+/// `.after(interactable_system)`; the button events are written before `Update`, in the capture layer.
 pub fn dialogue_tick_system(
     mut active: ResMut<ActiveDialogue>,
     dialogue_assets: Res<Assets<DialogueDef>>,

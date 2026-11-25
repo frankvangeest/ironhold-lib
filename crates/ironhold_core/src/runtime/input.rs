@@ -32,8 +32,8 @@ const GAMEPAD_DIAGNOSTIC_WARN_SECS: f32 = 3.0;
 const GAMEPAD_STABLE_CONNECT_SECS: f32 = 0.5;
 
 /// Translates global key presses into UI messages using the project's `global_key_bindings`.
-/// Only fires in `InGame` state. Runs in `Update` (not `FixedUpdate`) so it
-/// responds every rendered frame regardless of physics tick rate.
+/// Only fires in `InGame` state. Runs in the capture layer (`CaptureSet::Ui`, `RunFixedMainLoop`: once per rendered frame, before the
+/// tick), not in `FixedUpdate`, so it responds every rendered frame regardless of physics tick rate.
 ///
 /// `LoadedKeyBindings` is a `BTreeMap`, so when two bound keys are pressed in the same frame their
 /// `UiEvent`s are written in **key-name order** (e.g. `"Escape"` before `"KeyI"`) on every run and
@@ -63,7 +63,7 @@ pub fn global_input_system(
 /// `scene_unclaimed_gamepad_bindings` trigger) on an **unclaimed** gamepad and, for the specific
 /// purpose of `Action::JoinPlayer` binding the right physical pad to a freshly-joined player,
 /// records which pad triggered it in `PendingJoinGamepad`. Only fires in `InGame` state. Must run
-/// `EmitSet::Ui` (before the interpreters) so `Action::JoinPlayer`'s executor sees this frame's
+/// `CaptureSet::Ui` (before the tick and the interpreters, after `sim_input_capture_system`) so `Action::JoinPlayer`'s executor sees this frame's
 /// value, not last frame's.
 ///
 /// No separate "live signal" prefilter is needed: a phantom/dead duplicate gamepad entry (the

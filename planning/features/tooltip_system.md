@@ -111,7 +111,7 @@ A single `tooltip_hover_system` queries both source types:
 
 On `Interaction::Hovered`: resolve content (inventory → `PlayerInventory` slot → `ItemDef`; action bar → `ActionSlotUi` + the slot's `SlotTooltipDef`), rebuild the overlay text, set `active_source`, make visible. On `Interaction::None` for the `active_source` entity: hide the overlay and clear `active_source`. An empty inventory slot produces no tooltip (hover on `None` content → stay hidden).
 
-System ordering: run `.after(button_system)` in `Update` (UI hover state is settled by then), pipeline-free.
+System ordering: run in `Update` (UI hover state is settled by then: `button_system` runs before `Update`, in the capture layer, so an `.after(button_system)` edge would be dead and the dead-edge test fails on it), pipeline-free.
 
 ### Positioning + edge-clamping
 
