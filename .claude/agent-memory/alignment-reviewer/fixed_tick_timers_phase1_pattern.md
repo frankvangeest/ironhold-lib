@@ -24,6 +24,16 @@ from `FIXED_TICK_RATE` (engine constant, no RON knob is correct, see [[fixed-tim
 comments ("this frame", "runs before the interpreter chain"), `scene_manager/mod.rs` DelayedEventQueue "each frame",
 `schema/stats.rs` "Computed each frame".
 
+**Phase 4a (reviewed 2026-11-25, `feature/fixed_tick_4a`): RON-neutral, ALIGNED.** `SimActive` latch is always true in a real tick
+because every `SimClock` writer (executor, `spawn_scene_v2`) runs before `apply_sim_clock` in the same `Update`, and `?static=1`
+never ticks (zero first-frame delta). So the latch/Rapier-set gating is inert until 4b's control tick. Real (tiny) deltas:
+`update_player_speed` now per-tick before movement (same or 1 tick sooner; only `player_movement` reads `SpeedMultiplier`);
+`collectible_system`'s panel-block early-return now DROPS a Started pair (queue cleared each tick) instead of leaving it unread
+for ~2 updates, so a pickup entered while a shop/container is open no longer fires if the panel closes within ~2 frames (matches
+docs/20 "Panels, interact and pickup"). A collision in the last tick before a pause is still lost in 4a (no tick drains while
+held; fixed only by 4b control ticks). Stale after 4a: `player.rs` `update_player_speed_system` doc ("once per rendered frame
+(Update) ... out of FixedUpdate"), `schedule.rs` rule "run conditions stay on their systems" (now has FixedUpdate set conditions).
+
 **Plan items left out at first review:** all docs (docs/20, docs/30, STATUS.md JSON example), the interim-inversion
 test, the `ironhold validate` info note for `delay_secs`/`cooldown_secs` in (0, 1/64). Check these at every later phase:
 the plan lists exact doc line numbers per phase.
