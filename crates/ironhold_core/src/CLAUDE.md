@@ -55,37 +55,33 @@ loop silently misses every nested `ui:` node. Detail in `schema/CLAUDE.md`.
 
 ## `lib.rs` ordering edges are load-bearing
 
-Many system-ordering edges in `lib.rs` exist only to prevent scheduling races, and `lib.rs` loads only this file.
-Each group of them is marked with a `// load-bearing:` comment in `lib.rs`: **never remove, reorder or "simplify" an edge
-that sits under one**, and give any new system that touches the same state an explicit edge against them (a passing test run does not prove
-an ordering). **The message → interpreter → executor order is declared in `runtime/schedule.rs`** (`GameplaySet`: Emit → Interpret →
+Many ordering edges in `lib.rs` only prevent scheduling races, and `lib.rs` loads only this file. Each group is marked
+`// load-bearing:` in `lib.rs`: **never remove, reorder or "simplify" an edge under one**, and give a new system touching the
+same state an explicit edge (a passing test run does not prove an ordering). **The message → interpreter → executor order is declared in `runtime/schedule.rs`** (`GameplaySet`: Emit → Interpret →
 Execute → PostExecute, with the `EmitSet`/`GameStreamSet` streams inside Emit): a system that writes `UiEvent`/`GameEvent`/`SceneEvent`,
 pushes `ActionQueue` or writes `SimClock` (or reads those messages) joins the right set with `.in_set(...)`, never a bare
 `.before(fsm_interpreter_system)`; `tests/schedule_order_tests.rs` fails if it is in no set or leaves an unordered conflict on those
-resources. **Never write `.before/.after(stat_effective_value_system)`:** it is registered twice (the fixed-tick stat chain in `lib.rs`, and Execute in `Update`), so order against
-`GameplaySet::Execute` or the neighbours in the fixed chain (`GameStreamSet::Stats` is empty in `Update` now). The other edges that cross folders: `gamepad_bind_system` before `input_translator_system`;
-`camera_blend_system` last of the camera systems and `world_label_screen_pos_system` after it; `nameplate_visibility_system`
-after `world_label_screen_pos_system`; `target_hud_update_system` after `split_screen_viewport_system`; the audio-volume
-mirror after `action_executor_system` and before `update_dynamic_labels_system`.
+resources. **Never write `.before/.after(stat_effective_value_system)`:** it is registered twice (the fixed-tick stat chain, and Execute in `Update`), so order against
+`GameplaySet::Execute` or the neighbours in the fixed chain. Other cross-folder edges: `gamepad_bind_system` before
+`input_translator_system`; `camera_blend_system` last of the camera systems, `world_label_screen_pos_system` after it,
+`nameplate_visibility_system` after that; `target_hud_update_system` after `split_screen_viewport_system`; the audio-volume
+mirror after `action_executor_system`, before `update_dynamic_labels_system`.
 
 <!-- b:1406 -->
 `world_label_screen_pos_system` (`lib.rs`) picks, per `WorldLabel`, the `WorldLabelRank`-th active camera whose viewport contains
-the projected point, and stashes that camera's distance in `NameplateCameraDistance`; **`nameplate_visibility_system` must read
-that stash and never re-select a camera**. Rank-duplication rules for new widgets: `capabilities/CLAUDE.md`.
+the projected point and stashes its distance in `NameplateCameraDistance`; **`nameplate_visibility_system` reads that stash and
+never re-selects a camera**. New-widget rank rules: `capabilities/CLAUDE.md`.
 
 <!-- b:575.rule -->
-`tick_delayed_events_system` (`lib.rs`, in the `FixedUpdate` chain with the stat pipeline and `cooldown_tick_system`; fixed-tick plan Phase 1) counts `Time<Fixed>` ticks, so a real pause (zero ticks) freezes it, but a delayed event (a
-monster respawn timer) can still fire while the FSM is in any non-`"playing"` state; RON rules that must catch such an event
-belong in the top-level `global_on:`, never in a state-scoped `on:` list.
+`tick_delayed_events_system` (`lib.rs`, `FixedUpdate` chain) counts `Time<Fixed>` ticks, so a real pause freezes it, but a delayed
+event (a monster respawn timer) can still fire in any non-`"playing"` FSM state; RON rules that must catch it belong in the
+top-level `global_on:`, never in a state-scoped `on:` list.
 
 **Pause goes through `SimClock` (`runtime/sim_clock.rs`) and nowhere else.** Its holds (`Menu`/`Static`/`FocusLoss`/`Session`) are
 an idempotent `BTreeSet`, never a counter; `apply_sim_clock_system` is the **only** caller of `Time<Virtual>::pause()`/`unpause()`
-and the only emitter of `game.paused`/`game.resumed`, which follow the *announcing* holds only (`PauseHold::announces`: `Menu`; the harness `Static` hold, taken from boot by `start_app_with` for `RunMode::Static`, never announces, so a project that opens its pause menu from `game.paused` never opens it in a static screenshot). Gameplay reads `sim_running`/`SimClock::is_running`, never
+and the only emitter of `game.paused`/`game.resumed`, which follow the *announcing* holds only (`PauseHold::announces`: `Menu`; the harness `Static` hold never announces, so a static screenshot never opens a pause menu driven by `game.paused`). Gameplay reads `sim_running`/`SimClock::is_running`, never
 `Time<Virtual>::is_paused()`. A paused clock runs zero `FixedUpdate` ticks and freezes every `Res<Time>` system, but an
-*edge-triggered input* system (interact, targeting, the action bar, first-person/flycam mouse look, dialogue choices) does not
-follow the clock and needs its own gate. Keep the open-panel check (`LoadedInventoryUi::world_input_blocked`, true only for a modal panel: shop or container) a **separate** condition (the action bar is not gated by panel state and must keep working under any panel, and a real pause must not
-change which panel blocks the world). `PauseGame`/`ResumeGame`/`TogglePause` touch only the `Menu` hold; a Replace-mode load releases
-only `Menu` (in `spawn_scene_v2`, never in the executor's `LoadScene` arm and never for an overlay).
+*edge-triggered input* system (interact, targeting, action bar, mouse look, dialogue choices) needs its own gate. Keep the open-panel check (`LoadedInventoryUi::world_input_blocked`, true only for a modal panel: shop or container) a **separate** condition (the action bar works under any panel, and a pause must not change which panel blocks the world). `PauseGame`/`ResumeGame`/`TogglePause` touch only the `Menu` hold; a Replace-mode load releases only `Menu` (in `spawn_scene_v2`, never for an overlay).
 
 <!-- b:706 -->
 ## WebGPU 16-byte alignment
@@ -99,16 +95,15 @@ them that way. Check that `AsBindGroup` mappings distinguish Uniform from Storag
 **Engine-internal shaders must be embedded at build time, not runtime-loaded.** Capabilities that own a `Material`/
 `UiMaterial` (`FoliageMaterial`, `FlameParticleMaterial`, `PoolFlameMaterial`, `RadarMaterial`, `TerrainMaterial`) embed their
 shader with `include_str!()` in a `Startup` system, register it at a stable `Handle<Shader>` via `uuid_handle!()`, and return
-`ShaderRef::Handle(HANDLE)`, **never** a `"shared/shaders/..."` path string (that is a runtime file dependency that breaks
-projects without `assets/shared/`); see `terrain.rs` + `terrain_material.rs`. Path-based `ShaderRef` is acceptable only in
-`CustomMaterial`, where the designer authors the path in `assets.ron`.
+`ShaderRef::Handle(HANDLE)`, **never** a `"shared/shaders/..."` path string (a runtime file dependency); see `terrain.rs` +
+`terrain_material.rs`. A path `ShaderRef` is acceptable only in `CustomMaterial` (designer-authored in `assets.ron`).
 
 <!-- b:729 -->
-See `docs/25_custom_shaders.md` for the full shader authoring guide (the WGSL rules are in `assets/CLAUDE.md`).
+Shader authoring guide: `docs/25_custom_shaders.md` (WGSL rules: `assets/CLAUDE.md`).
 
 ## Input capture layer (`RunFixedMainLoop`)
 
-**The capture layer: input that becomes a `UiEvent` is read once per frame in `RunFixedMainLoop` (`runtime/schedule.rs`, `CaptureSet`), never in `Update` and never in `FixedUpdate`. Capture reads the sim state as of the last tick and writes only messages and payloads; it queues no `Commands`.**
+**Input that becomes a `UiEvent` is read once per frame in `RunFixedMainLoop` (`runtime/schedule.rs`, `CaptureSet`), never in `Update` or `FixedUpdate`; capture reads the sim state as of the last tick, writes only messages and payloads, and queues no `Commands`.**
 
 <!-- b:731 -->
 ## Physics & movement must use `FixedUpdate`
@@ -132,7 +127,7 @@ second tick reads one-tick-stale `GlobalTransform` inside `FixedUpdate` itself (
 **An `Update`-scheduled system must never read `&GlobalTransform` of a physics-driven or camera-driven entity: use
 `crate::utils::fresh_global_transform`.** `GlobalTransform` is one tick stale relative to the `Transform` an `Update` system
 just wrote, and a fixed-tick body and a per-frame camera no longer lag at the same rate, so a multi-tick frame visibly pops
-(world labels, nameplates, target rings, `fixed_camera_system`'s `look_at_entity`, tracked decals).
+(world labels, nameplates, target rings, `look_at_entity`, tracked decals).
 
 <!-- b:1023 -->
 ## Deterministic iteration order on gameplay paths
