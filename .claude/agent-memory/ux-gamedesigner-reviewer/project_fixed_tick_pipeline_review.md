@@ -83,5 +83,14 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
   surface. 4c text is neutral on Q13 (event read order, not action order) but docs/30:416-422 action list must be
   re-checked once Q13 is decided. "one-frame flash" is not eyeball-checkable at 60 Hz (16 ms).
 
+- Round 9 (2026-11-25, rev 9, after Phase 3 merged on integration): 4b + 4c Ready. All docs/30 + docs/20 cites
+  verified on integration EXCEPT Q13/4c-task "docs/30:410-412" (today's action order) = really :418-420 (410-412 is
+  the "Fixed (input, scene load)" callout). Watch at impl: (a) docs must say scene.ready-first is a LOAD-STEP rule,
+  not a reorder of the :416-422 list; add it to :338-340; (b) old-scene authored Buttons still fire on the load
+  frame (button_system ungated) and are read BEFORE scene.ready in the old state - docs/30:405-406 never says so;
+  (c) "drawn once (two at 144 Hz)" is up to 3 frames at 144 Hz, say "for about 1/60 s"; (d) 7 links to
+  #same-frame-event-order (3 in docs/20, 4 in docs/30) - keep heading or update all; (e) Q15 wording should cover
+  slot click / gamepad_key too; (f) between 4b and 4c the load-step order is scene.ready-first with no docs note.
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].
