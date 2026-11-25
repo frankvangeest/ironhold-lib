@@ -2,6 +2,8 @@ Run a full pre-commit review of the current feature's code changes (implementati
 
 Feature or context: $ARGUMENTS
 
+Brief every agent with the **design priorities** from root `CLAUDE.md` (0.x, one active user: prefer the long-term better design and a good designer workflow over avoiding a RON change; a redesign too big for this feature is a backlog candidate, listed separately).
+
 Launch the following agents **in parallel** (single message, multiple tool calls), passing the feature name/context and the feature worktree path to each, and telling each to Read the `CLAUDE.md` in every directory it reviews (directory files do not load for an agent launched from the primary checkout). `alignment-reviewer`, `system-architect`, and `debug-detective` always run; the rest are conditional — run each only when its trigger applies, and note in the summary which ones you skipped and why.
 
 1. **alignment-reviewer** _(always)_ — Verify data-driven design compliance. Can a game designer use this feature entirely from RON without recompiling? Check for hardcoded asset paths, unreachable schema types, and pipeline violations.
@@ -19,6 +21,7 @@ Once the agents complete, evaluate every finding individually: recommend fixing 
 - **Ready to ship** — if all invoked agents give no blocking issues
 - **Needs fixes** — list all blocking issues across the reviews, grouped by severity
 - **Warnings** — list all warnings, noting which agent flagged each
+- **Decisions for Frank** — when reviewers disagree or a finding needs Frank's call, one numbered list (root `CLAUDE.md`, "Reviewer disagreement and decisions for Frank"): options with pros, cons and impact, what each reviewer wants and why, and a recommendation that favours the long-term better design
 - **Skipped** — list any conditional agents not run and the reason (e.g. "wasm-perf-reviewer skipped — no runtime/perf surface")
 
 If there are blocking issues, recommend which ones to fix before proceeding to WASM build and which can be deferred to a follow-up.

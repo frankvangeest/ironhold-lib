@@ -187,6 +187,10 @@ After implementing any feature, capability, or schema change, always invoke thes
 
 **Evaluate each finding individually** once the reviews come back: either fix it now (loop back to the Code changes step) or, if it's non-blocking, log it as its own item in `planning/backlog.md` or a `planning/claude_suggestions.md` entry for later triage — don't let a minor observation stall the feature it wasn't blocking.
 
+**Design priorities (0.x, one active user; Frank, 2026-11-25).** Ironhold is a 0.x engine library and Frank is the only active user, so a breaking RON or schema change costs little as long as every project under `assets/projects/` is migrated and tested. When options differ, weigh the **long-term better design and a good designer workflow** above minimising the impact on current users, authors or designers; never recommend a compatibility shim or a weaker design only to avoid a RON change. If the better design would blow up the feature's scope, ship the smaller step and log the redesign as its own `planning/backlog.md` item instead of dropping it. Put this paragraph's content in every review agent's brief, and ask them to list redesign candidates separately.
+
+**Reviewer disagreement and decisions for Frank: present an analysis, not a bare question.** Whenever reviewers disagree, or an open question needs Frank, write one numbered list of decisions. Each decision gives: the options; for each option the **pros, cons and impact** (designers, engineering effort and risk, long-term architecture, and determinism/WASM where relevant); what each reviewer wants and why, when they disagree; and a **recommendation** that follows the design priorities above. Frank answers by number; record each answer, with the date, in the plan's Open questions. Do not fold a contested decision into the plan before Frank has answered.
+
 ---
 
 ## Shell tool preference
