@@ -76,5 +76,12 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
   interact into the tick => docs/30:387-396 "Changed (interim)" goes stale AT 4b, but only 4c has a docs bullet.
   despawn_timer listed in 4b table+task but the boundary note defaults it to 4c (contradiction).
 
+- Round 8 (2026-11-25, rev 8, 4b/4c confirmation): all docs/30 + docs/20 cites verified against the
+  ironhold-lib-capture-layer worktree. 4b miss: docs/30:424-426 ("skill key + pause same frame still fires the skill")
+  turns FALSE at 4b on >64 Hz screens (slot press latched on a 0-tick frame, Esc pauses in Update, capture clears the
+  latch while held => skill dropped); plan only lists :424-426 at 4c. Also docs/20:1164 slot "same frame" order is a 4b
+  surface. 4c text is neutral on Q13 (event read order, not action order) but docs/30:416-422 action list must be
+  re-checked once Q13 is decided. "one-frame flash" is not eyeball-checkable at 60 Hz (16 ms).
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].
