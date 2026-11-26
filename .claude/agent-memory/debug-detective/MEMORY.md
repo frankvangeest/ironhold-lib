@@ -120,3 +120,4 @@
 - [SimInput latch outlives Update consumer](project_siminput_latch_outlives_update_consumer.md) — zero-tick-frame edge replays into N+1 tick after Update used it; hot-join South = jump South
 - [SimActive latch facts](project_simactive_latch_facts.md) — only false today when a hold is written before the tick in an unpaused frame (tests); rapier sync_removals also in PostUpdate
 - [Capture layer: load-frame payload wipe](project_capture_layer_load_frame_payload_wipe.md) — UI capture before spawn_scene_v2: old bag menu Yes on the load frame loses menu_action -> DestroyItem all
+- [Bevy LogPlugin DEFAULT_FILTER contents](project_bevy_log_default_filter_contents.md) — also mutes symphonia demuxers + calloop; a hand-written "wgpu=error,naga=warn" drops them; RUST_LOG replaces all

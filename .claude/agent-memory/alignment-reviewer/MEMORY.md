@@ -63,3 +63,4 @@
 - [Fixed-tick timers Phase 1 + 4a](fixed_tick_timers_phase1_pattern.md) — timers/SimTick on FixedUpdate: order inversion, 1/64 rounding, stale doc sites; 4a SimActive inert-until-4b proof + pickup-drop delta
 - [SimInput edge latch (fixed tick Phase 2+3)](sim_input_latch_pattern.md) — RON-neutral latch; Phase 3 capture layer + Replace-load clear; button_system has no AppState gate (load-frame window)
 - [Restriction-lift doc sweep](restriction_lift_doc_sweep.md) — a fix that lifts a "don't combine X+Y" rule must purge every copy; docs/20 field row is the usual miss (trigger_zone mass)
+- [Action trace log level](action_trace_log_level_pattern.md) — per-action logs are debug! behind ?log=debug/RUST_LOG; nothing automated reads log text; designer-doc gap
