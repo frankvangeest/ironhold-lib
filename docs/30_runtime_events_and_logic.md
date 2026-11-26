@@ -54,7 +54,7 @@ This section is factual and reflects what exists right now.
   - `PlaySound(key: k)` / `PlayMusicLoop(key: k)` / `StopMusic` control audio; optional `volume: f32` multiplies the per-entry catalog volume.
   - `SetVolume(pct)` sets global volume (0–100).
   - `PreloadScene(path)` / `PreloadPrefab(key)` warm the asset cache for scenes and prefab GLBs respectively.
-  - `Log(msg)` emits an `info!` log line.
+  - `Log(msg)` emits an `info!` log line. The frequent per-action lines log only at debug level to keep the console readable: add `&log=debug` to the page address (`play.html?project=<name>&log=debug`) to see each action as it runs.
 - ✅ `LogicState` resource tracks the current named state (default `""`). A state's own `on:` bindings only fire while `LogicState` matches that state's name; `global_on` bindings fire regardless. FSM transitions update `LogicState` directly in the interpreter — there is no separate action to force a state change; see `docs/20_data_formats.md`'s "Removed: rules.ron" callout for why and what to use instead (`EmitEvent` + a transition).
 - ✅ `DebugState` resource exposes `last_action`, `app_state`, `scene`, `frame`, `logic_state`, `score`, `window_size`, `ui_scale`, and `sim_tick` (the number of 1/64 s steps the simulation has run) for observability and browser-based testing.
 

@@ -58,7 +58,7 @@ pub fn fsm_interpreter_system(
         for binding in &fsm.global_on {
             if binding.event == *event_name {
                 for action in &binding.do_actions {
-                    info!("FSM global_on: {} -> {:?}", event_name, action);
+                    crate::action_trace!("FSM global_on: {} -> {:?}", event_name, action);
                     action_queue.push(rewrite_target(action.clone(), target_id));
                 }
                 intent_matched = true;
@@ -74,7 +74,7 @@ pub fn fsm_interpreter_system(
             for binding in &state_def.on {
                 if binding.event == *event_name {
                     for action in &binding.do_actions {
-                        info!("FSM in-state on [{}]: {} -> {:?}", logic_state.0, event_name, action);
+                        crate::action_trace!("FSM in-state on [{}]: {} -> {:?}", logic_state.0, event_name, action);
                         action_queue.push(rewrite_target(action.clone(), target_id));
                     }
                     intent_matched = true;
@@ -105,14 +105,14 @@ pub fn fsm_interpreter_system(
             // ActionQueue is FIFO — push in desired execution order: exit first, then entry.
             if let Some(from_def) = fsm.states.iter().find(|s| s.name == from_name) {
                 for action in &from_def.exit_actions {
-                    info!("FSM exit [{}]: {:?}", from_name, action);
+                    crate::action_trace!("FSM exit [{}]: {:?}", from_name, action);
                     action_queue.push(rewrite_target(action.clone(), target_id));
                 }
             }
 
             if let Some(to_def) = fsm.states.iter().find(|s| s.name == to_name) {
                 for action in &to_def.entry_actions {
-                    info!("FSM entry [{}]: {:?}", to_name, action);
+                    crate::action_trace!("FSM entry [{}]: {:?}", to_name, action);
                     action_queue.push(rewrite_target(action.clone(), target_id));
                 }
             }

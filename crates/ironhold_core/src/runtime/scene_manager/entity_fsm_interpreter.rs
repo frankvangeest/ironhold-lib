@@ -53,7 +53,7 @@ pub fn entity_fsm_interpreter_system(
                 let pattern = binding.event.replace("{self}", id);
                 if pattern == *event_name {
                     for action in &binding.do_actions {
-                        info!("Entity FSM [{}] global_on: {} -> {:?}", id, event_name, action);
+                        crate::action_trace!("Entity FSM [{}] global_on: {} -> {:?}", id, event_name, action);
                         action_queue.push(rewrite_target(rewrite_self(action.clone(), id), target_id));
                     }
                     intent_matched = true;
@@ -67,7 +67,7 @@ pub fn entity_fsm_interpreter_system(
                     let pattern = binding.event.replace("{self}", id);
                     if pattern == *event_name {
                         for action in &binding.do_actions {
-                            info!("Entity FSM [{}] in-state on [{}]: {} -> {:?}",
+                            crate::action_trace!("Entity FSM [{}] in-state on [{}]: {} -> {:?}",
                                 id, current, event_name, action);
                             action_queue.push(rewrite_target(rewrite_self(action.clone(), id), target_id));
                         }
@@ -94,13 +94,13 @@ pub fn entity_fsm_interpreter_system(
 
                 if let Some(from_def) = fsm.states.iter().find(|s| s.name == from_name) {
                     for action in &from_def.exit_actions {
-                        info!("Entity FSM [{}] exit [{}]: {:?}", id, from_name, action);
+                        crate::action_trace!("Entity FSM [{}] exit [{}]: {:?}", id, from_name, action);
                         action_queue.push(rewrite_target(rewrite_self(action.clone(), id), target_id));
                     }
                 }
                 if let Some(to_def) = fsm.states.iter().find(|s| s.name == to_name) {
                     for action in &to_def.entry_actions {
-                        info!("Entity FSM [{}] entry [{}]: {:?}", id, to_name, action);
+                        crate::action_trace!("Entity FSM [{}] entry [{}]: {:?}", id, to_name, action);
                         action_queue.push(rewrite_target(rewrite_self(action.clone(), id), target_id));
                     }
                 }

@@ -85,6 +85,12 @@ Written by `sync_debug_state_to_dom` (WASM-only, `PostUpdate`) in `ironhold_core
 
 The WASM build reads `?project=<name>` from the URL (e.g. `?project=terrain_demo`) and passes it to `start_app_with` (an `AppOptions`). Implemented in `ironhold_web/src/lib.rs`.
 
+## Seeing the action trace (`?log=debug`)
+
+The browser console shows `info!` and above. The per-action trace (each action the logic binds and each action the executor runs: `SpawnEffect`, `SetVariable`, `ModifyStat`, `PlaySound`, `EmitEvent`, ...) logs at `debug!` on the `ironhold::action` target, so a self-requeueing behaviour such as the campfire in `primitive_world` does not flood it. Add `?log=debug` to the page URL (`play.html?project=primitive_world&log=debug`) to see the trace without rebuilding. Any other value is a list of log filter directives added to the default, e.g. `&log=ironhold::action=debug,wgpu=warn`. State transitions, lifecycle actions (`LoadScene`, `Quit`, `Log`, music and volume) and every warning always show. Native: `cargo run -p ironhold_native -- --project <name> --log debug` (`RUST_LOG` replaces the engine's filter instead of adding to it, so with it use `RUST_LOG=info,wgpu=error,naga=warn,ironhold::action=debug`).
+
+Notes: the web logger prints every level with `console.log` (DevTools' level filter cannot isolate warnings), and it records each printed line as a browser performance mark, so leaving `?log=debug` on for a long session grows memory. Use it for a short debugging session, not a soak test. Implemented through `AppOptions.log_filter` and `ironhold_core::resolve_log_filter`.
+
 ## Static baselines (`?static=1`)
 
 Single-scene baseline shots are captured in **static mode**: `play.html?project=..&scene=..&testing=1&static=1`. The engine holds the simulation from the very first frame (`PauseHold::Static` on `SimClock`, seeded by `start_app_with` for `RunMode::Static`), so virtual time stays exactly 0 and a screenshot is pixel-identical across runs (verified: two consecutive `--real-gpu` runs diff 0.00%). Shader `globals.time` is virtual time, so animated shaders (`custom_pulse`, water) are frozen at 0 too. `?static=1` is honoured **only together with `testing=1`** (`open_project` always sends it); on its own it logs a console warning and is ignored, so a shared link can never leave a player in a frozen-looking game. Native builds always run `Live`.

@@ -281,4 +281,4 @@ ironhold query bindings assets/projects/first_person_starter/
 - anything the browser does differently from your machine (autoplay audio, GPU limits).
 
 When something misbehaves with a clean report, open the browser console first — the engine logs a warning for most
-of what the tool cannot see.
+of what the tool cannot see. To see every action as it runs (which event fired, which variable changed), add `&log=debug` to the page address, for example `play.html?project=<name>&log=debug`.
