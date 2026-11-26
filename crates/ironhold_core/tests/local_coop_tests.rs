@@ -494,6 +494,8 @@ fn test_trigger_zone_fires_entity_entered_for_a_single_player() {
         .resource_mut::<Messages<CollisionEvent>>()
         .write(CollisionEvent::Started(p1, zone, CollisionEventFlags::SENSOR));
 
+    // The tick's `Begin` moves the pending Rapier messages into the queue the world readers read (fixed-tick plan, Phase 4a).
+    app.world_mut().run_system_once(ironhold_core::capabilities::physics::drain_collision_events_system).unwrap();
     app.world_mut().run_system_once(trigger_zone_system).unwrap();
 
     let fired = app.world()
@@ -522,6 +524,8 @@ fn test_trigger_zone_fires_once_per_player_when_both_enter_same_tick() {
         collisions.write(CollisionEvent::Started(p2, zone, CollisionEventFlags::SENSOR));
     }
 
+    // The tick's `Begin` moves the pending Rapier messages into the queue the world readers read (fixed-tick plan, Phase 4a).
+    app.world_mut().run_system_once(ironhold_core::capabilities::physics::drain_collision_events_system).unwrap();
     app.world_mut().run_system_once(trigger_zone_system).unwrap();
 
     let entered_count = app.world()
@@ -534,6 +538,50 @@ fn test_trigger_zone_fires_once_per_player_when_both_enter_same_tick() {
         "both players entering the same tick must fire entity.entered twice, not once or zero \
          — this is the documented double-fire quirk rules.ron's LoadScene action tolerates"
     );
+}
+
+/// The readers must run before the queue is cleared *in the real tick*: every test above calls `trigger_zone_system` directly, which would stay green
+/// if `clear_collision_events_system` moved to the front of the `World` group (fixed-tick Phase 4a).
+#[test]
+fn a_collision_reaches_the_trigger_zone_reader_through_the_real_fixed_tick() {
+    let mut app = setup_test_app();
+    app.update();
+    let p1 = app.world_mut().spawn(test_character_controller()).id();
+    let zone = app.world_mut().spawn((TriggerZone, TriggerZoneId("portal_to_room2".to_string()))).id();
+    app.world_mut()
+        .resource_mut::<Messages<CollisionEvent>>()
+        .write(CollisionEvent::Started(p1, zone, CollisionEventFlags::SENSOR));
+    // One pinned tick per update: the first tick drains the message and runs the world readers.
+    let mut fired = false;
+    for _ in 0..3 {
+        app.update();
+        fired |= app.world()
+            .resource::<Messages<GameEvent>>()
+            .iter_current_update_messages()
+            .any(|e| matches!(e, GameEvent::Trigger(name) if name == "entity.entered:portal_to_room2"));
+    }
+    assert!(fired, "the tick's drain, then the zone reader, then the clear: entity.entered must be emitted");
+}
+
+#[test]
+fn a_collision_reaches_the_collectible_reader_through_the_real_fixed_tick() {
+    use ironhold_core::capabilities::collectible::Collectable;
+    let mut app = setup_test_app();
+    app.update();
+    let p1 = app.world_mut().spawn(test_character_controller()).id();
+    let coin = app.world_mut().spawn((Collectable, SpawnId("coin_1".to_string()))).id();
+    app.world_mut()
+        .resource_mut::<Messages<CollisionEvent>>()
+        .write(CollisionEvent::Started(p1, coin, CollisionEventFlags::empty()));
+    let mut fired = false;
+    for _ in 0..3 {
+        app.update();
+        fired |= app.world()
+            .resource::<Messages<GameEvent>>()
+            .iter_current_update_messages()
+            .any(|e| matches!(e, GameEvent::Trigger(name) if name == "entity.collected:coin_1"));
+    }
+    assert!(fired, "entity.collected must be emitted through the real tick");
 }
 
 #[test]
@@ -552,6 +600,8 @@ fn test_trigger_zone_ignores_non_player_entities() {
         .resource_mut::<Messages<CollisionEvent>>()
         .write(CollisionEvent::Started(non_player, zone, CollisionEventFlags::SENSOR));
 
+    // The tick's `Begin` moves the pending Rapier messages into the queue the world readers read (fixed-tick plan, Phase 4a).
+    app.world_mut().run_system_once(ironhold_core::capabilities::physics::drain_collision_events_system).unwrap();
     app.world_mut().run_system_once(trigger_zone_system).unwrap();
 
     let fired = app.world()

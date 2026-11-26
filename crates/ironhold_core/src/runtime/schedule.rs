@@ -8,9 +8,16 @@
 //! Update:  Emit  ->  Interpret  ->  Execute  ->  PostExecute
 //!
 //! Emit:    Scene  -> Game -> DirectActions -> Dialogue
-//!          Game = Targeting -> ActionBar -> Interact -> DelayedEvents -> Backend -> Stats   (GameStreamSet, chained)
-//!          (`DelayedEvents` and `Stats` are empty in `Update` since the fixed-tick plan's Phase 1: the delayed events, the stat
-//!          pipeline and the cooldowns run in the `FixedUpdate` chain in `lib.rs`; the sets stay configured so edges pass through.)
+//!          Game = World -> Targeting -> ActionBar -> Interact -> DelayedEvents -> Backend -> Stats   (GameStreamSet, chained)
+//!          (`World`, `DelayedEvents` and `Stats` are empty in `Update` since the fixed-tick plan's Phases 1 and 4a: the world events
+//!          (collectible, trigger zones, NPCs), the delayed events, the stat pipeline and the cooldowns run in `FixedUpdate`; the sets
+//!          stay configured so edges pass through.)
+//!
+//! FixedUpdate (Phase 4a): the same four `GameplaySet`s and `EmitSet::{Game, DirectActions, Dialogue}`, `GameStreamSet` chained, are configured
+//!          here too (a set's configuration is per schedule). `World`, `DelayedEvents` and `Stats` (and the movement and `motion` chains) carry
+//!          the `SimActive` latch, so a tick with the latch off moves nothing. One tick: movement chain -> `Emit` (`World` first, then `DelayedEvents`,
+//!          `Stats`) -> `Interpret`/`Execute`/`PostExecute` (empty until Phase 4c) -> `motion` -> `mark_dirty_trees` -> Rapier. The
+//!          edges there are normal ones (sync points as before), not `*_ignore_deferred`.
 //!
 //! Before the tick, once per frame (`RunFixedMainLoop`, `BeforeFixedMainLoop`), the capture layer (fixed-tick plan, Phase 3):
 //!          CaptureSet::Latch (`sim_input_capture_system`) -> CaptureSet::Ui
@@ -35,8 +42,10 @@
 //!   orders against a function that has two instances (`SystemTypeSetAmbiguity`). Order against `GameplaySet::Execute`, or
 //!   against the neighbours in the fixed chain, instead (`GameStreamSet::Stats` is empty in `Update`: an edge on it would only
 //!   order after `Backend`).
-//! - Run conditions (`sim_running`, `any_action_slots`, `resource_changed::<SimClock>`) stay on their systems: Bevy
-//!   evaluates a *set* condition once, at the first member's turn, and skips every member, which would change behaviour.
+//! - In `Update`, run conditions (`sim_running`, `any_action_slots`, `resource_changed::<SimClock>`) stay on their systems: Bevy
+//!   evaluates a *set* condition once, at the first member's turn, and skips every member, which would change behaviour. In
+//!   `FixedUpdate` the `SimActive` latch is a *set* condition on exactly the groups with no always-run member (`World`,
+//!   `DelayedEvents`, `Stats`); a mixed group (`Targeting`, `DirectActions`, `Dialogue`) gets per-system conditions.
 //! - `keep_messages_flowing_while_held` stays in `Last`, outside every gameplay set: it must run after every `Update`
 //!   reader and before `First`'s message update, touches only `MessageRegistry` and is not a writer. When these sets move
 //!   to `FixedUpdate` (the fixed-tick plan) it must stay in `Last`.
@@ -109,6 +118,9 @@ pub enum CaptureSet {
 /// The chained sub-streams of [`EmitSet::Game`].
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GameStreamSet {
+    /// Physics-tick events: `collectible_system`, `trigger_zone_system`, `npc_behavior_system`. First in `Emit` because they were read before
+    /// targeting, the action bar and interact when `FixedUpdate` simply ran before `Update` (docs/30, "Same-frame event order").
+    World,
     Targeting,
     ActionBar,
     Interact,
@@ -170,6 +182,7 @@ impl Plugin for GameplaySchedulePlugin {
         app.configure_sets(
             Update,
             (
+                GameStreamSet::World,
                 GameStreamSet::Targeting,
                 GameStreamSet::ActionBar,
                 GameStreamSet::Interact,
@@ -179,6 +192,53 @@ impl Plugin for GameplaySchedulePlugin {
             )
                 .chain_ignore_deferred()
                 .in_set(EmitSet::Game),
+        );
+
+        // The same sets in `FixedUpdate` (fixed-tick plan, Phase 4a): the world events, the delayed events and the stats live there today,
+        // and the rest of `Emit` and the interpreters follow in Phases 4b and 4c. Normal edges, so the sync points of the old single chain
+        // (a despawn or an inserted component from one system visible to the next) stay exactly as they were.
+        app.configure_sets(
+            FixedUpdate,
+            (
+                GameplaySet::Emit,
+                GameplaySet::Interpret,
+                GameplaySet::Execute,
+                GameplaySet::PostExecute,
+            )
+                .chain(),
+        );
+        app.configure_sets(
+            FixedUpdate,
+            (
+                EmitSet::Game.in_set(GameplaySet::Emit),
+                EmitSet::DirectActions.in_set(GameplaySet::Emit).after(EmitSet::Game),
+                EmitSet::Dialogue
+                    .in_set(GameplaySet::Emit)
+                    .after(EmitSet::Game)
+                    .after(EmitSet::DirectActions),
+            ),
+        );
+        app.configure_sets(
+            FixedUpdate,
+            (
+                GameStreamSet::World,
+                GameStreamSet::Targeting,
+                GameStreamSet::ActionBar,
+                GameStreamSet::Interact,
+                GameStreamSet::DelayedEvents,
+                GameStreamSet::Backend,
+                GameStreamSet::Stats,
+            )
+                .chain()
+                .in_set(EmitSet::Game),
+        );
+        // The whitelist (plan, Approach 6): a tick that runs while the clock is held (the control tick of Phase 4b) moves nothing that is not
+        // on the always-run list, so the groups with no always-run member carry the `SimActive` latch as a *set* condition (Bevy evaluates it
+        // once per schedule run, at the first member's turn, which is exactly one tick). `Targeting`, `DirectActions` and `Dialogue` are mixed
+        // groups: they get per-system conditions in Phase 4b, never a set condition. A held clock runs zero ticks today, so this changes nothing yet.
+        app.configure_sets(
+            FixedUpdate,
+            (GameStreamSet::World, GameStreamSet::DelayedEvents, GameStreamSet::Stats).run_if(crate::runtime::sim_tick::sim_active),
         );
     }
 }

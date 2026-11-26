@@ -60,6 +60,19 @@ resolved to the owner in the tick (`BoundGamepad`). `SimInputRead` panics in deb
 see an empty latch, so an `Update` system keeps reading `ButtonInput` until its schedule moves into the tick. A test that runs `input_translator_system`
 with `run_system_once` goes through `support::run_input_translator_once`. Detail: `docs/dev/40_determinism_and_networking.md`.
 
+## The per-tick latch: `SimActive` (`sim_tick.rs`)
+
+`SimActive` is `SimClock::is_running() && !Time<Virtual>::is_paused()`, **latched once per tick in `FixedFirst`**, before `advance_sim_tick` (which
+only runs when it is `true`). Gate fixed-tick work with `run_if(sim_active)` (the latch), **never a live read of the clock**: a Resume in the middle of
+a tick must run no physics step that tick (Rapier ignores `Time`, so `PhysicsSet::{SyncBackend, StepSimulation, Writeback}` carry the condition
+too). A held clock runs zero ticks today, so the latch is `true` in every real tick; the control tick of fixed-tick Phase 4b is the first tick that
+runs with it off. The movement chain, `World`, `DelayedEvents`, `Stats` and the `motion`/`mark_dirty_trees` tail carry it (set conditions only on groups with no
+always-run member). **A system under `sim_active` must not own a `MessageReader`** (it would replay or lose its skip window): use a persistent queue
+drained ungated (`CollisionEventQueue`, `NpcHitQueue`) or an in-body gate; the one named exception is `player_movement_system`, whose single
+`InputActionMessage` writer is in the same gated chain.
+Rapier's `CollisionEvent`s go through `CollisionEventQueue` (`capabilities/physics.rs`): drained ungated at the head of every tick, read by
+`collectible`/`trigger_zone`, cleared only after an active tick, dropped by a Replace-mode load.
+
 ## Online backend (`backend.rs`)
 
 - The contract lives here (`Backend` poll trait, `BackendRequest`/`BackendEvent`, `FakeBackend`); adapters live in their own crate and

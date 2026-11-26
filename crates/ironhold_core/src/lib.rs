@@ -378,7 +378,6 @@ impl Plugin for GamePlugin {
             // SceneEvent::Unloading reader: after the pool systems (and every SceneEvent writer) so particles spawned in the
             // LoadScene frame are always wiped.
             .add_systems(Update, clear_pool_on_scene_unload_system.in_set(crate::runtime::schedule::GameplaySet::PostExecute))
-            .add_systems(Update, capabilities::player::update_player_speed_system)
             // Relay: reads GameEvent messages written by action_executor_system in the same
             // Update tick and populates NpcHitQueue for npc_behavior_system (FixedUpdate).
             // Staying in Update avoids all cross-schedule double-buffer timing complexity.
@@ -416,33 +415,47 @@ impl Plugin for GamePlugin {
             // system here reads/writes state that was last resolved by the *previous* tick's
             // physics step, not this tick's (see `planning/features/
             // deterministic_fixed_timestep.md`'s Approach section).
-            // load-bearing: order inside this FixedUpdate group matters: gamepad_bind_system before input_translator_system,
-            // player_view_box_clamp_system after player_movement_system, the world events (collectible, trigger_zone, npc_behavior)
-            // before the timers (delayed events, then stats, then cooldowns), mark_dirty_trees last, all before Rapier's SyncBackend.
+            // Phase 4a split of that one chain into the D3 shape, in the same order: movement chain (`update_player_speed_system` moved in from
+            // `Update`, before `player_movement_system`, so the first tick after a Resume uses the current speed) -> `Emit`
+            // (`World`, then `DelayedEvents`, then `Stats`) -> `motion` -> `mark_dirty_trees` -> Rapier. The Rapier sets carry the `SimActive`
+            // latch (`PhysicsPlugin`); the collision queue is drained at the head of every tick and cleared after the world readers of an
+            // active one (a gated tick of Phase 4b keeps its events).
+            // load-bearing: gamepad_bind_system before input_translator_system, update_player_speed_system before player_movement_system,
+            // player_view_box_clamp_system after player_movement_system, the world events (collectible, trigger_zone, npc_behavior) before
+            // the timers (delayed events, then stats, then cooldowns), mark_dirty_trees last, all before Rapier's SyncBackend.
             .add_systems(FixedUpdate, (
                 gamepad_bind_system,
+                capabilities::player::update_player_speed_system,
                 input_translator_system,
                 player_movement_system,
                 player_view_box_clamp_system,
+            ).chain().run_if(crate::runtime::sim_tick::sim_active).before(crate::runtime::schedule::GameplaySet::Emit))
+            .add_systems(FixedUpdate, capabilities::physics::drain_collision_events_system.before(crate::runtime::schedule::GameplaySet::Emit))
+            .add_systems(FixedUpdate, (
                 collectible_system,
                 trigger_zone_system,
                 npc_behavior_system,
-                // Timers (fixed-tick plan, Phase 1), in D3's stream order: world events (`collectible`, `trigger_zone`,
-                // `npc_behavior`), then delayed events, then the stat pipeline. `Res<Time>` is `Time<Fixed>` here, so every one
-                // counts a constant 1/64 s per tick whatever the frame rate. A held clock runs zero ticks, which freezes them
-                // exactly as before. They fire in any non-`playing` FSM state, so rules that must catch a delayed event or a
-                // modifier expiry live in `global_on`. None of them reads a `MessageReader` (no gated-reader hazard).
-                // Delayed events and stat events now reach the interpreters *ahead of* same-frame `Update` input events
-                // (targeting, action bar, interact) until the interpreters move into the tick (Phase 4): see the plan.
-                tick_delayed_events_system,
+                capabilities::physics::clear_collision_events_system,
+            ).chain().in_set(crate::runtime::schedule::GameStreamSet::World))
+            // Timers (fixed-tick plan, Phase 1), in D3's stream order: world events, then delayed events, then the stat pipeline.
+            // `Res<Time>` is `Time<Fixed>` here, so every one counts a constant 1/64 s per tick whatever the frame rate. A held clock runs
+            // zero ticks, which freezes them exactly as before. They fire in any non-`playing` FSM state, so rules that must catch a delayed
+            // event or a modifier expiry live in `global_on`. None of them reads a `MessageReader` (no gated-reader hazard). Delayed events
+            // and stat events reach the interpreters *ahead of* same-frame `Update` input events (targeting, action bar, interact) until
+            // the interpreters move into the tick (Phase 4c): see the plan. `cooldown_tick_system` joins `Stats` here to keep its place; it
+            // moves to the `ActionBar` stream in Phase 4b.
+            .add_systems(FixedUpdate, tick_delayed_events_system.in_set(crate::runtime::schedule::GameStreamSet::DelayedEvents))
+            .add_systems(FixedUpdate, (
                 stat_modifier_system,
                 stat_regen_system,
                 stat_effective_value_system,
                 crate::capabilities::action_bar::cooldown_tick_system
                     .run_if(|c: Res<crate::capabilities::action_bar::CooldownMap>| !c.0.is_empty()),
+            ).chain().in_set(crate::runtime::schedule::GameStreamSet::Stats))
+            .add_systems(FixedUpdate, (
                 motion_system,
                 bevy::transform::systems::mark_dirty_trees,
-            ).chain().before(PhysicsSet::SyncBackend))
+            ).chain().run_if(crate::runtime::sim_tick::sim_active).after(crate::runtime::schedule::GameplaySet::PostExecute).before(PhysicsSet::SyncBackend))
             // load-bearing: interactable_system must stay before the interpreters (see the next comment).
             // Interactable input runs before all interpreters so both readers
             // see the emitted GameEvent in the same frame.

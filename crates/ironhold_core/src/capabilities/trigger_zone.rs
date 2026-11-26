@@ -30,12 +30,12 @@ pub struct TriggerZoneId(pub String);
 /// `TriggerZone` entity overlapped by the player. Runs in `FixedUpdate` alongside
 /// other physics-driven capability systems.
 pub fn trigger_zone_system(
-    mut collision_events: MessageReader<CollisionEvent>,
+    collision_events: Res<crate::capabilities::physics::CollisionEventQueue>,
     players: Query<(), With<CharacterController>>,
     zones: Query<&TriggerZoneId, With<TriggerZone>>,
     mut game_events: MessageWriter<GameEvent>,
 ) {
-    for event in collision_events.read() {
+    for event in collision_events.0.iter() {
         let (e1, e2, started) = match event {
             CollisionEvent::Started(a, b, _) => (*a, *b, true),
             CollisionEvent::Stopped(a, b, _) => (*a, *b, false),

@@ -682,6 +682,10 @@ pub struct SceneV2Params<'w> {
     pub sim_clock: ResMut<'w, crate::runtime::sim_clock::SimClock>,
     /// A Replace-mode scene load drops the latched `FixedUpdate` input edges (see `runtime/sim_input.rs`). Same 16-param ceiling reason as above.
     pub sim_input: ResMut<'w, crate::runtime::sim_input::SimInput>,
+    /// A Replace-mode load drops the queued Rapier collisions of the old scene (fixed-tick plan, Phase 4a). Same 16-param ceiling reason.
+    pub collision_queue: ResMut<'w, crate::capabilities::physics::CollisionEventQueue>,
+    /// ... and the ones Rapier wrote in the last tick but the next tick's drain has not moved yet.
+    pub collision_messages: ResMut<'w, Messages<bevy_rapier3d::prelude::CollisionEvent>>,
 }
 
 /// Bundles scene-load state resources to keep `action_executor_system` under Bevy's 16-param limit.
