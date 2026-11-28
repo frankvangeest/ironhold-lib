@@ -1,6 +1,6 @@
 # Feature: Quiet the per-action logs, with a web log switch
 
-_Status: Ready (small, S; design decided with Frank 2026-11-26)_
+_Status: Done 2026-11-28 (`e8687cb`, `3a5ea7a`; dev playtest passed)_
 _Planned at: `af62113` (2026-11-26)_
 
 Backlog item: Queued > Engine / Runtime > **"Quiet the per-action `info!` logs"**.
