@@ -40,8 +40,8 @@ fn install_pointer_lock_reporting() {
     on_error.forget();
 }
 
-/// Reads `?project=<name>`, `?scene=<path>`, `?nakama_key=<server key>` (the online backend adapter; only used when `backend.ron` has no `server_key`, and without either a real endpoint runs offline), `?backend=fake://...` (replaces `backend.ron`'s endpoint with a test backend)
-/// and `?static=1` from the page URL.
+/// Reads `?project=<name>`, `?scene=<path>`, `?nakama_key=<server key>` (the online backend adapter; only used when `backend.ron` has no `server_key`, and without either a real endpoint runs offline), `?backend=fake://...` (replaces `backend.ron`'s endpoint with a test backend),
+/// `?log=<debug|directives>` and `?static=1` from the page URL.
 /// - `project` is converted to a project-config asset path.
 /// - `scene`   is passed through as-is and used as an `InitialSceneOverride`.
 /// - `static=1` holds the simulation from the first frame (browser-test harness) and is honoured **only together with
@@ -68,6 +68,8 @@ fn read_url_params() -> AppOptions {
         }
         ok
     });
+    // `?log=debug` shows the per-action trace; any other value is a list of log filter directives (see `ironhold_core::resolve_log_filter`).
+    options.log_filter = params.get("log").filter(|s| !s.trim().is_empty());
     if params.get("static").as_deref() == Some("1") {
         if params.get("testing").as_deref() == Some("1") {
             options.run_mode = RunMode::Static;

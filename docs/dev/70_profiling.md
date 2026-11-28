@@ -144,6 +144,8 @@ milestones. Run with `RUST_LOG=info` to see them:
 RUST_LOG=info cargo run -p ironhold_native -- --project terrain_demo
 ```
 
+The per-action trace (`Action::SetVariable`, `Action::SpawnEffect`, ...) logs at `debug!`: native `--log debug`, web `?log=debug` (target `ironhold::action`) (see `docs/dev/browser_tests.md`).
+
 Key log lines to watch:
 - `Scene V2 Loaded! name=..., N entities` — scene RON parse complete.
 - `Heightmap loaded (...). Starting async generation...` — heightmap decode complete.

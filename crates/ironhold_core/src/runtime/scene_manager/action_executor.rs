@@ -317,7 +317,7 @@ pub fn action_executor_system(
                     .find(|(_, sid)| sid.0 == target_id)
                     .map(|(e, _)| e);
                 if let Some(entity) = found {
-                    info!("Action::Despawn: removing '{}' (entity {:?})", target_id, entity);
+                    crate::action_trace!("Action::Despawn: removing '{}' (entity {:?})", target_id, entity);
                     // try_despawn: two Action::Despawn(same_id) in one executor run both read
                     // the same `spawned` query snapshot, so the second still finds the entity
                     // (its removal is deferred, not yet applied) and would double-despawn it.
@@ -350,7 +350,7 @@ pub fn action_executor_system(
                     .find(|(_, sid)| sid.0 == target_id)
                     .map(|(e, _)| e);
                 if let Some(entity) = found {
-                    info!(
+                    crate::action_trace!(
                         "Action::SetDespawnTimer: '{}' (entity {:?}) despawns in {:.1}s",
                         target_id, entity, delay_secs
                     );
@@ -362,13 +362,13 @@ pub fn action_executor_system(
                 }
             }
             Action::PlayAnimation(anim) => {
-                info!("Executing Action::PlayAnimation: {}", anim);
+                crate::action_trace!("Executing Action::PlayAnimation: {}", anim);
                 for (mut req, _) in &mut animation_requests {
                     req.queue.push_back(anim.clone().into());
                 }
             }
             Action::PlayAnimationOn { target, clip, start_at_fraction, freeze } => {
-                info!(
+                crate::action_trace!(
                     "Executing Action::PlayAnimationOn: target={} clip={} start_at_fraction={:?} freeze={}",
                     target, clip, start_at_fraction, freeze
                 );
@@ -388,7 +388,7 @@ pub fn action_executor_system(
                 }
             }
             Action::EmitEvent(event) => {
-                info!("Executing Action::EmitEvent: {}", event);
+                crate::action_trace!("Executing Action::EmitEvent: {}", event);
                 game_events.write(GameEvent::Trigger(event));
             }
             Action::StopMusic => {
@@ -534,7 +534,7 @@ pub fn action_executor_system(
                         );
                     } else {
                         let combined = (entry.volume * action_volume).clamp(0.0, 1.0);
-                        info!("Executing Action::PlaySound: {} -> {} (volume {:.2})", key, entry.path, combined);
+                        crate::action_trace!("Executing Action::PlaySound: {} -> {} (volume {:.2})", key, entry.path, combined);
                         let handle: Handle<bevy::audio::AudioSource> =
                             asset_server.load(entry.path.clone());
                         commands.spawn((
@@ -550,7 +550,7 @@ pub fn action_executor_system(
                 }
             }
             Action::SetVariable(key, value) => {
-                info!("Action::SetVariable: \"{}\" = \"{}\"", key, value);
+                crate::action_trace!("Action::SetVariable: \"{}\" = \"{}\"", key, value);
                 scene_state.game_vars.0.insert(key, value);
             }
             Action::IncrementVariable(key, delta) => {
@@ -566,7 +566,7 @@ pub fn action_executor_system(
                     }
                 };
                 let next = current + delta;
-                info!("Action::IncrementVariable: \"{}\" {} -> {}", key, delta, next);
+                crate::action_trace!("Action::IncrementVariable: \"{}\" {} -> {}", key, delta, next);
                 scene_state.game_vars.0.insert(key, next.to_string());
             }
             Action::ModifyStat { key, delta } => {
@@ -577,7 +577,7 @@ pub fn action_executor_system(
                         if let Ok((_, mut stat_map)) = scene_state.stat_map_query.get_mut(e) {
                             if let Some(stat) = stat_map.0.get_mut(stat_name) {
                                 let new_val = stat.apply_delta(delta);
-                                info!("Action::ModifyStat: \"{}.{}\" {:+.2} -> {:.2}", entity_id, stat_name, delta, new_val);
+                                crate::action_trace!("Action::ModifyStat: \"{}.{}\" {:+.2} -> {:.2}", entity_id, stat_name, delta, new_val);
                             } else {
                                 warn!("Action::ModifyStat: stat {:?} not found in StatMap of entity {:?}", stat_name, entity_id);
                             }
@@ -591,7 +591,7 @@ pub fn action_executor_system(
                     // Global stat — LoadedStats resource.
                     if let Some(stat) = scene_state.loaded_stats.0.get_mut(&key) {
                         let new_val = stat.apply_delta(delta);
-                        info!("Action::ModifyStat: \"{}\" {:+.2} -> {:.2}", key, delta, new_val);
+                        crate::action_trace!("Action::ModifyStat: \"{}\" {:+.2} -> {:.2}", key, delta, new_val);
                     } else {
                         warn!("Action::ModifyStat: stat {:?} not found in stats catalog", key);
                     }
@@ -605,7 +605,7 @@ pub fn action_executor_system(
                         if let Ok((_, mut stat_map)) = scene_state.stat_map_query.get_mut(e) {
                             if let Some(stat) = stat_map.0.get_mut(stat_name) {
                                 let new_val = stat.set_value(value);
-                                info!("Action::SetStat: \"{}.{}\" = {:.2}", entity_id, stat_name, new_val);
+                                crate::action_trace!("Action::SetStat: \"{}.{}\" = {:.2}", entity_id, stat_name, new_val);
                             } else {
                                 warn!("Action::SetStat: stat {:?} not found in StatMap of entity {:?}", stat_name, entity_id);
                             }
@@ -619,7 +619,7 @@ pub fn action_executor_system(
                     // Global stat — LoadedStats resource.
                     if let Some(stat) = scene_state.loaded_stats.0.get_mut(&key) {
                         let new_val = stat.set_value(value);
-                        info!("Action::SetStat: \"{}\" = {:.2}", key, new_val);
+                        crate::action_trace!("Action::SetStat: \"{}\" = {:.2}", key, new_val);
                     } else {
                         warn!("Action::SetStat: stat {:?} not found in stats catalog", key);
                     }
@@ -647,7 +647,7 @@ pub fn action_executor_system(
                         }
                         _ => stat.active_modifiers.push(modifier),
                     }
-                    info!("Action::ApplyModifier: \"{}\" applied to stat \"{}\"", modifier_key, stat_key);
+                    crate::action_trace!("Action::ApplyModifier: \"{}\" applied to stat \"{}\"", modifier_key, stat_key);
                 } else {
                     warn!("Action::ApplyModifier: stat {:?} not found for modifier {:?}", stat_key, modifier_key);
                 }
@@ -662,10 +662,10 @@ pub fn action_executor_system(
                         stat.active_modifiers.retain(|am| am.key != modifier_key);
                         if stat.active_modifiers.len() < before {
                             let event = format!("stat.modifier.removed:{}", modifier_key);
-                            info!("Action::RemoveModifier: \"{}\" removed from stat \"{}\" -> emitting \"{}\"", modifier_key, stat_key, event);
+                            crate::action_trace!("Action::RemoveModifier: \"{}\" removed from stat \"{}\" -> emitting \"{}\"", modifier_key, stat_key, event);
                             game_events.write(GameEvent::Trigger(event));
                         } else {
-                            info!("Action::RemoveModifier: \"{}\" was not active (no-op)", modifier_key);
+                            crate::action_trace!("Action::RemoveModifier: \"{}\" was not active (no-op)", modifier_key);
                         }
                     } else {
                         warn!("Action::RemoveModifier: stat {:?} not found for modifier {:?}", stat_key, modifier_key);
@@ -689,7 +689,7 @@ pub fn action_executor_system(
                             format!("{:.0}", amount)
                         };
                         let (r, g, b, a) = if amount >= 0.0 { style.heal_color } else { style.damage_color };
-                        info!(
+                        crate::action_trace!(
                             "Action::ShowDamagePopup: '{}' ({}) at {:?}",
                             entity_id, text, gtf.translation()
                         );
@@ -761,7 +761,7 @@ pub fn action_executor_system(
                             .unwrap_or(&default_style);
                         let (ox, oy, oz) = offset_override.unwrap_or(style.spawn_offset);
                         let popup_offset = Vec3::new(ox, oy, oz);
-                        info!("Action::ShowFloatingText: '{}' \"{}\" at {:?}", entity_id, text, gtf.translation());
+                        crate::action_trace!("Action::ShowFloatingText: '{}' \"{}\" at {:?}", entity_id, text, gtf.translation());
                         // Same split-screen rank-duplication gate as Action::ShowDamagePopup above
                         // — see planning/features/per_player_split_screen_targeting.md Phase 2.
                         let is_split_screen = scene_state.active_split.0.is_some() || scene_state.dynamic_split.0.is_some();
@@ -820,7 +820,7 @@ pub fn action_executor_system(
                     // The designer's explicit visibility is the last writer: it clears the marker the engine
                     // uses for `hide_own_body`, so a later camera switch does not undo it.
                     commands.entity(e).insert(vis).remove::<crate::capabilities::camera::OwnBodyHidden>();
-                    info!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
+                    crate::action_trace!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
                 } else {
                     warn!("Action::SetEntityVisible: entity '{}' not found in spawn registry", entity_id);
                 }
@@ -850,7 +850,7 @@ pub fn action_executor_system(
                 }
             }
             Action::EmitEventAfterDelay { event, delay_secs } => {
-                info!("Action::EmitEventAfterDelay: '{}' in {:.1}s", event, delay_secs);
+                crate::action_trace!("Action::EmitEventAfterDelay: '{}' in {:.1}s", event, delay_secs);
                 scene_state.delayed_events.0.push((delay_secs, event));
             }
             Action::SpawnEffect { key, position, entity } => {
@@ -876,7 +876,7 @@ pub fn action_executor_system(
                     continue;
                 };
 
-                info!(
+                crate::action_trace!(
                     "Action::SpawnEffect: queued {:?} at ({:.1}, {:.1}, {:.1}) ({} particles)",
                     key, origin.x, origin.y, origin.z, def.particle_count
                 );
@@ -908,7 +908,7 @@ pub fn action_executor_system(
                     .and_then(|id| spawn_params.registry.entities.get(id))
                     .copied();
 
-                info!(
+                crate::action_trace!(
                     "Action::ProjectDecal: queued {:?} at ({:.1}, {:.1}, {:.1}) r={:.1} dur={:.1}s",
                     key, origin.x, origin.y, origin.z, radius, duration_secs
                 );
@@ -945,7 +945,7 @@ pub fn action_executor_system(
                 }
             }
             Action::SetTarget(id) => {
-                info!("Action::SetTarget: {:?}", id);
+                crate::action_trace!("Action::SetTarget: {:?}", id);
                 // Update the target UI variables so a rule-driven SetTarget updates a bound
                 // label identically to click/Tab selection (resolve the prefab key via the
                 // spawn registry, falling back to id-only display if it isn't found).
@@ -979,7 +979,7 @@ pub fn action_executor_system(
                 }
             }
             Action::ClearTarget => {
-                info!("Action::ClearTarget");
+                crate::action_trace!("Action::ClearTarget");
                 let primary = scene_state.player_targets.iter()
                     .find(|(_, _, idx)| crate::capabilities::targeting::is_primary_player(*idx))
                     .map(|(e, _, _)| e);

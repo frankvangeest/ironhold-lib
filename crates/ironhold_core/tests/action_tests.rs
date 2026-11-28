@@ -24,6 +24,19 @@ fn test_log_action_updates_debug_last_action() {
     assert_eq!(debug.last_action, "Log(\"hello_world\")");
 }
 
+/// The console shows info and above by default and keeps Bevy's own quieting (audio decoders, renderer); `?log=debug` adds exactly the per-action trace
+/// target, and a custom directive list is passed through after the default.
+#[test]
+fn test_log_filter_adds_the_action_trace_only_when_asked() {
+    use ironhold_core::resolve_log_filter;
+    let default = bevy::log::DEFAULT_FILTER;
+    assert_eq!(resolve_log_filter(None), default, "no request = Bevy's default console, nothing dropped");
+    assert_eq!(resolve_log_filter(Some("  ")), default, "an empty value is the default too");
+    assert_eq!(resolve_log_filter(Some("debug")), format!("{default}ironhold::action=debug"));
+    assert!(!resolve_log_filter(Some("debug")).contains("ironhold_core"), "`debug` must not turn on every debug! line of the engine");
+    assert_eq!(resolve_log_filter(Some("ironhold::action=debug,wgpu=warn")), format!("{default}ironhold::action=debug,wgpu=warn"));
+}
+
 /// `#debug-state` is read with a real JSON parser by `test_web.py`; one unparseable frame makes every
 /// `wait_for_debug_state` poll time out with no hint. The strings in it come from authored content (a `Log`/`SetVariable`
 /// argument becomes `last_action` through `{:?}`, scene paths and state names are authored), so quotes, backslashes,

@@ -10,6 +10,13 @@ use bevy_rapier3d::prelude::PhysicsSet;
 #[cfg(not(target_arch = "wasm32"))]
 use bevy_framepace::{FramepacePlugin, FramepaceSettings, Limiter};
 
+/// One line of the per-action trace (an action bound by the logic, then run by the executor), logged at `debug!` on the `ironhold::action` target so the
+/// default console stays readable and `?log=debug` (web) / `--log debug` (native) turns exactly this trace on. See `resolve_log_filter`.
+#[macro_export]
+macro_rules! action_trace {
+    ($($arg:tt)*) => { ::bevy::log::debug!(target: "ironhold::action", $($arg)*) };
+}
+
 pub mod schema;
 pub mod runtime;
 pub mod capabilities;
@@ -89,6 +96,10 @@ pub struct AppOptions {
     pub backend_factory: Option<crate::runtime::backend::BackendFactory>,
     /// Replaces `backend.ron`'s `endpoint` (`--backend` / `?backend=`); `None` = use the file's.
     pub backend_endpoint: Option<String>,
+    /// Extra log filter directives (`?log=` on the web, `--log` on native), appended to Bevy's default filter; `None` = the default console.
+    /// `debug` is shorthand for the per-action trace. See `resolve_log_filter` and `docs/dev/browser_tests.md`, "Seeing the action trace".
+    /// A `RUST_LOG` environment variable replaces the whole filter (Bevy's `LogPlugin` reads it first).
+    pub log_filter: Option<String>,
 }
 
 /// Live game state exposed to the DOM (WASM) and available to tests.
@@ -920,7 +931,8 @@ fn tick_delayed_events_system(
     queue.0.retain_mut(|(remaining, event)| {
         *remaining -= dt;
         if *remaining <= 0.0 {
-            info!("DelayedEvent fired: '{}'", event);
+            // A self-requeueing behaviour (the campfire) fires this every few hundred ms, so it is part of the debug trace.
+            action_trace!("DelayedEvent fired: '{}'", event);
             game_events.write(GameEvent::Trigger(event.clone()));
             false
         } else {
@@ -1015,12 +1027,24 @@ fn sync_debug_state_to_dom(debug: Res<DebugState>) {
     el.set_text_content(Some(&debug_state_json(&debug)));
 }
 
+/// The `LogPlugin` filter: Bevy's own default (`DEFAULT_FILTER`, which also quiets the audio decoders), plus the requested directives. `debug` is shorthand
+/// for the per-action trace (`ironhold::action=debug`); anything else is a list of `EnvFilter` directives, e.g. `ironhold::action=debug,wgpu=warn`
+/// (an invalid directive is ignored, so a bad link can only change how much the console shows). The level stays `INFO`.
+pub fn resolve_log_filter(spec: Option<&str>) -> String {
+    let extra = match spec.map(str::trim).filter(|s| !s.is_empty()) {
+        None => return bevy::log::DEFAULT_FILTER.to_string(),
+        Some("debug") => "ironhold::action=debug",
+        Some(other) => other,
+    };
+    format!("{}{}", bevy::log::DEFAULT_FILTER, extra)
+}
+
 pub fn start_app(project_path: Option<String>, scene_override: Option<String>) {
-    start_app_with(AppOptions { project_path, scene_override, run_mode: RunMode::Live, backend_factory: None, backend_endpoint: None });
+    start_app_with(AppOptions { project_path, scene_override, run_mode: RunMode::Live, backend_factory: None, backend_endpoint: None, log_filter: None });
 }
 
 pub fn start_app_with(options: AppOptions) {
-    let AppOptions { project_path, scene_override, run_mode, backend_factory, backend_endpoint } = options;
+    let AppOptions { project_path, scene_override, run_mode, backend_factory, backend_endpoint, log_filter } = options;
     let asset_path = if cfg!(target_arch = "wasm32") {
         "assets".to_string()
     } else {
@@ -1045,6 +1069,7 @@ pub fn start_app_with(options: AppOptions) {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
+            .set(bevy::log::LogPlugin { filter: resolve_log_filter(log_filter.as_deref()), ..default() })
             .set(AssetPlugin {
                 file_path: asset_path,
                 meta_check: bevy::asset::AssetMetaCheck::Never,
