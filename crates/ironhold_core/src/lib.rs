@@ -931,7 +931,8 @@ fn tick_delayed_events_system(
     queue.0.retain_mut(|(remaining, event)| {
         *remaining -= dt;
         if *remaining <= 0.0 {
-            info!("DelayedEvent fired: '{}'", event);
+            // A self-requeueing behaviour (the campfire) fires this every few hundred ms, so it is part of the debug trace.
+            action_trace!("DelayedEvent fired: '{}'", event);
             game_events.write(GameEvent::Trigger(event.clone()));
             false
         } else {
