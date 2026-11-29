@@ -1,8 +1,6 @@
-// Gates the actual gameplay scene behind a click — the click is a real user gesture, which is
-// what lets the browser's WebAudio AudioContext start correctly. Without this, PlaySound/
-// PlayMusicLoop calls that fire before any click/keypress (e.g. this project's score-zone and
-// respawning-gem sounds) hit the browser's autoplay-restriction warning ("The AudioContext was
-// not allowed to start...") and silently produce no audio. Same pattern as
+// A simple start screen that gates the gameplay scene behind a click. It is purely a menu: the
+// engine's page (play.html) already starts browser audio on the player's first click, tap or key
+// press, so a project does not need a start menu just to make sound work. Same pattern as
 // 3rd_person_game_demo's start_menu.scene.ron.
 (
   schema_version: 2,

@@ -4850,6 +4850,8 @@ Optional block in `{name}.project.ron` that controls project-level audio volume.
 
 **`GameVariables` written by the audio system:** `audio_volume_percent` (the chosen preset as an integer string, `"100"` at start) — see "GameVariables auto-written by capabilities" under `Label`. It does not follow mute or `max_volume`, so a `mute_on_start: true` project correctly reads `Volume: 100%` next to a bridged `Audio: Muted` label; show both with two `Label`s (a `Label` binds one key). Mute is not auto-written: bridge the events above to a variable yourself.
 
+**Sound in the browser.** Browsers keep a page silent until the player clicks, taps or presses a key in it once. The engine's page (`play.html`) starts audio on that first input, so you do not need a start menu just to unlock sound. Sound requested before that moment (for example `PlayMusicLoop` on the first scene's `scene.ready`) is heard late, from the first input. A gamepad button does not count as that first input: a player using only a gamepad hears nothing until they click or press a key once. The console warning "The AudioContext was not allowed to start" can still appear once on load; you can ignore it.
+
 ---
 
 ## Responsive UI: `ui_scale`

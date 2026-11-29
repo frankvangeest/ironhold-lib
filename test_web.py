@@ -595,6 +595,49 @@ async def test_pause_menu_navigation(
 # Runner
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Test 6 -- Web Audio unlock: the first click resumes the engine's AudioContext
+# ---------------------------------------------------------------------------
+
+async def test_audio_unlock(browser: Browser, project: str = "entity_logic_demo") -> str:
+    """play.html records the engine's AudioContext and resumes it on the first gesture.
+
+    Uses a FRESH BrowserContext (an earlier navigation or click in a shared one could already grant audio) and asserts
+    the context is `suspended` BEFORE the click: if it is not, the check proves nothing and fails loudly as a
+    precondition failure instead of passing. See planning/features/done/web_audio_unlock.md.
+    """
+    context = await browser.new_context(viewport={"width": 1280, "height": 720})
+    try:
+        page, errors = await open_project(context, project)
+        try:
+            await wait_for_debug_state(page, lambda s: s.get("app_state") is not None, timeout_s=CANVAS_TIMEOUT)
+            # The engine creates its context after wasm init; wait for the recorded list to fill.
+            deadline = time.time() + CANVAS_TIMEOUT
+            states: list[str] = []
+            while time.time() < deadline:
+                states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
+                if states:
+                    break
+                await asyncio.sleep(0.25)
+            if not states:
+                raise TestFailure("no AudioContext recorded by play.html (window.__ironholdAudioContexts is empty): "
+                                  "is the unlock script above the module script, and is pkg/ built?")
+            if any(s != "suspended" for s in states):
+                raise TestFailure(f"PRECONDITION FAILED: AudioContext state before any gesture is {states}, expected only "
+                                  "'suspended'; this browser profile already allows audio, so the check would prove nothing")
+            await page.click("#ironhold-canvas")
+            for _ in range(40):
+                states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
+                if states and all(s == "running" for s in states):
+                    return f"{len(states)} context(s) suspended -> running after one click"
+                await asyncio.sleep(0.25)
+            raise TestFailure(f"AudioContext did not reach 'running' after a canvas click: {states}")
+        finally:
+            await page.close()
+    finally:
+        await context.close()
+
+
 async def run_all(
     screenshot_dir: Path,
     update_baselines: bool,
@@ -678,6 +721,18 @@ async def run_all(
                 await test_pause_menu_navigation(context, screenshot_dir, update_nav)
                 results.append((label, True, ""))
                 print(f"    PASS")
+            except Exception as e:
+                results.append((label, False, str(e)))
+                print(f"    FAIL: {e}")
+
+        # --- Web Audio unlock (fresh browser context, entity_logic_demo) ---
+        if not filter_projects or "entity_logic_demo" in filter_projects:
+            label = "audio:unlock_on_first_click"
+            print(f"  [{label}]")
+            try:
+                detail = await test_audio_unlock(browser)
+                results.append((label, True, ""))
+                print(f"    PASS  ({detail})")
             except Exception as e:
                 results.append((label, False, str(e)))
                 print(f"    FAIL: {e}")
