@@ -1,6 +1,6 @@
 # Feature: Resume the Web Audio context on the first user gesture (`play.html`)
 
-_Status: Ready (plan reviewed 2026-11-28 by system-architect and ux-gamedesigner-reviewer; decisions answered by Frank 2026-11-29)_
+_Status: Done 2026-11-30 (`cbbf531`, `815d903`; reviews and dev playtest passed)_
 _Planned at: `030cb82` (2026-11-28)_
 
 Backlog items: Queued > UI > **"`play.html`: resume the Web Audio `AudioContext` on the first user gesture"**; also addresses the symptom in **"WASM AudioContext autoplay-unlock is unreliable"** (Bugs).
