@@ -319,6 +319,8 @@
         // gesture and is deliberately not wrapped. See planning/features/done/web_audio_unlock.md.
         (function () {
             const contexts = new Set();
+            // Whether the page already had user activation when each context was created (test_web.py reads it to explain a context that starts running).
+            const createdWithActivation = [];
 
             const track = (Ctor) => {
                 if (typeof Ctor !== 'function') return Ctor;
@@ -326,6 +328,7 @@
                     construct(target, args, newTarget) {
                         const ctx = Reflect.construct(target, args, newTarget);
                         contexts.add(ctx);
+                        createdWithActivation.push(!!(navigator.userActivation && navigator.userActivation.hasBeenActive));
                         // cpal resumes in play(); this covers a context created while the page already had activation.
                         if (navigator.userActivation && navigator.userActivation.hasBeenActive) resume(ctx);
                         return ctx;
@@ -362,6 +365,11 @@
             // Read-only test hook (test_web.py, devtools): window.__ironholdAudioContexts.map(c => c.state)
             Object.defineProperty(window, '__ironholdAudioContexts', {
                 get: () => Array.from(contexts),
+                enumerable: false,
+                configurable: false,
+            });
+            Object.defineProperty(window, '__ironholdAudioCreatedWithActivation', {
+                get: () => createdWithActivation.slice(),
                 enumerable: false,
                 configurable: false,
             });

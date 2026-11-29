@@ -1,11 +1,12 @@
 """Browser test suite for the Ironhold WASM / WebGPU build.
 
-Runs five test categories against a locally served build:
+Runs six test categories against a locally served build:
   1. Smoke      — every project loads to InGame with no errors
   2. Action     — clicking a UI button fires the expected Action
   3. Transition — a LoadScene action transitions the scene correctly
   4. Scene      — per-scene screenshots are diffed against stored baselines
   5. Navigation — multi-step menu flows with per-step screenshots
+  6. Audio      — the first click resumes the engine's AudioContext (play.html unlock)
 
 Usage:
     python test_web.py [--skip-build] [--update-baselines] [--project NAME] [--screenshot-dir DIR]
@@ -133,6 +134,7 @@ BASELINE_DIFF_THRESHOLD = 0.04   # 4 %
 PIXEL_TOLERANCE = 15
 
 CHROMIUM_ARGS_GL = [
+    "--autoplay-policy=document-user-activation-required",
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan",
     "--no-sandbox",
@@ -140,6 +142,7 @@ CHROMIUM_ARGS_GL = [
 ]
 
 CHROMIUM_ARGS_WEBGPU = [
+    "--autoplay-policy=document-user-activation-required",
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan,UseSkiaRenderer",
     "--use-vulkan=swiftshader",
@@ -149,6 +152,7 @@ CHROMIUM_ARGS_WEBGPU = [
 ]
 
 CHROMIUM_ARGS_REAL_GPU = [
+    "--autoplay-policy=document-user-activation-required",
     "--enable-unsafe-webgpu",
     "--no-sandbox",
     "--disable-setuid-sandbox",
@@ -592,10 +596,6 @@ async def test_pause_menu_navigation(
 
 
 # ---------------------------------------------------------------------------
-# Runner
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # Test 6 -- Web Audio unlock: the first click resumes the engine's AudioContext
 # ---------------------------------------------------------------------------
 
@@ -604,39 +604,58 @@ async def test_audio_unlock(browser: Browser, project: str = "entity_logic_demo"
 
     Uses a FRESH BrowserContext (an earlier navigation or click in a shared one could already grant audio) and asserts
     the context is `suspended` BEFORE the click: if it is not, the check proves nothing and fails loudly as a
-    precondition failure instead of passing. See planning/features/done/web_audio_unlock.md.
+    precondition failure instead of passing. The Chromium argument lists set `--autoplay-policy=
+    document-user-activation-required`, so every mode has the policy real users get. Playwright queries
+    (`evaluate`, `wait_for_selector`) count as user activation, so if the engine created its context after one of them
+    (a slow load) the context legitimately starts `running`; play.html records that, and the step retries once on a
+    fresh page. See planning/features/done/web_audio_unlock.md.
     """
-    context = await browser.new_context(viewport={"width": 1280, "height": 720})
-    try:
-        page, errors = await open_project(context, project)
+    last_error = ""
+    for attempt in (1, 2):
+        context = await browser.new_context(viewport={"width": 1280, "height": 720})
         try:
-            await wait_for_debug_state(page, lambda s: s.get("app_state") is not None, timeout_s=CANVAS_TIMEOUT)
-            # The engine creates its context after wasm init; wait for the recorded list to fill.
-            deadline = time.time() + CANVAS_TIMEOUT
-            states: list[str] = []
-            while time.time() < deadline:
-                states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
-                if states:
-                    break
-                await asyncio.sleep(0.25)
-            if not states:
-                raise TestFailure("no AudioContext recorded by play.html (window.__ironholdAudioContexts is empty): "
-                                  "is the unlock script above the module script, and is pkg/ built?")
-            if any(s != "suspended" for s in states):
-                raise TestFailure(f"PRECONDITION FAILED: AudioContext state before any gesture is {states}, expected only "
-                                  "'suspended'; this browser profile already allows audio, so the check would prove nothing")
-            await page.click("#ironhold-canvas")
-            for _ in range(40):
-                states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
-                if states and all(s == "running" for s in states):
-                    return f"{len(states)} context(s) suspended -> running after one click"
-                await asyncio.sleep(0.25)
-            raise TestFailure(f"AudioContext did not reach 'running' after a canvas click: {states}")
+            page, errors = await open_project(context, project)
+            try:
+                await wait_for_debug_state(page, lambda s: s.get("app_state") is not None, timeout_s=CANVAS_TIMEOUT)
+                # The engine creates its context after wasm init; wait for the recorded list to fill.
+                deadline = time.time() + CANVAS_TIMEOUT
+                states: list[str] = []
+                while time.time() < deadline:
+                    states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
+                    if states:
+                        break
+                    await asyncio.sleep(0.25)
+                if not states:
+                    raise TestFailure("no AudioContext recorded by play.html (window.__ironholdAudioContexts is empty): "
+                                      "is the unlock script above the module script, and is pkg/ built?")
+                if any(s != "suspended" for s in states):
+                    active = await page.evaluate("() => window.__ironholdAudioCreatedWithActivation || []")
+                    if any(active) and attempt == 1:
+                        last_error = f"context created after the page already had user activation ({states}); retrying on a fresh page"
+                        continue
+                    why = ("the page had user activation before the engine created its context (a Playwright query during a slow load)"
+                           if any(active) else "this browser profile already allows audio without a gesture")
+                    raise TestFailure(f"PRECONDITION FAILED: AudioContext state before any gesture is {states}, expected only "
+                                      f"'suspended'; {why}, so the check would prove nothing")
+                await page.click("#ironhold-canvas")
+                for _ in range(40):
+                    states = await page.evaluate("() => (window.__ironholdAudioContexts || []).map(c => c.state)")
+                    if states and all(s == "running" for s in states):
+                        if errors:
+                            raise TestFailure("Browser errors detected:" + chr(10) + chr(10).join(f"  - {e}" for e in errors))
+                        return f"{len(states)} context(s) suspended -> running after one click"
+                    await asyncio.sleep(0.25)
+                raise TestFailure(f"AudioContext did not reach 'running' after a canvas click: {states}")
+            finally:
+                await page.close()
         finally:
-            await page.close()
-    finally:
-        await context.close()
+            await context.close()
+    raise TestFailure(last_error or "audio unlock check did not run")
 
+
+# ---------------------------------------------------------------------------
+# Runner
+# ---------------------------------------------------------------------------
 
 async def run_all(
     screenshot_dir: Path,
