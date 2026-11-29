@@ -25,6 +25,12 @@ Verified 2026-11-28 (web_audio_unlock plan review, at 030cb82):
   unlock must assert `suspended` BEFORE the click, or it proves nothing.
 - Only play.html imports ironhold_web.js (index.html/assets.html do not host the engine).
 
+Code review 2026-11-29 (cbbf531, feature/web_audio_unlock): play.html Proxy (Reflect.construct with
+newTarget, Map dedupe of aliased ctors) is correct. Open risk: the test's `suspended` precondition depends
+on the browser's autoplay policy, which may differ headless vs headed; the test FAILS (not skips) if
+already running. Deterministic fix: pass `--autoplay-policy=document-user-activation-required` in the
+CHROMIUM_ARGS lists so every mode has the real-user policy.
+
 **How to apply:** any future engine-owned audio feature (pause-suspend, AudioWorklet, mixer decoupling)
 must coexist with a host-level "resume when not running" listener — see [[time-and-animation-advance]]
 and the audio stutter backlog item.

@@ -54,7 +54,7 @@
 - [Dev-tooling feature review scope](dev_tooling_feature_review.md) — narrow checklist for tools/.opencode/CLAUDE.md-maintenance changes: docs/README dev-row rule, root budget, paste-able-cell trap
 - [Dev-doc split designer-leak audit](dev_doc_split_designer_leak_audit.md) — use moved-sections-index as checklist; {self}-in-dialogue 3-way doc contradiction; particle `additive` doc staleness; corpse-only caveats
 - [SetUiVisible / UiNodeId pattern](ui_set_visible_pattern.md) — UI-id Display::None action; empty-id guard now in; overlay no-scene.ready + ActionBar-unhideable gaps; wildcard arms left
-- [Web host-page contract](web_host_page_contract.md) — canvas selector/fit/data-ready/DebugState test fields need no RON; flag missing-id embeds + designer note on non-fixed play area
+- [Web host-page contract](web_host_page_contract.md) — canvas selector/fit/data-ready/DebugState test fields need no RON; flag missing-id embeds + designer note on non-fixed play area; audio-unlock script is 2nd host requirement
 - [Real pause pattern](real_pause_pattern.md) — SimClock/auto-resume-in-spawn_scene_v2 ([LoadScene,PauseGame] is NOT paused); validate has no engine-event allowlist; stale "timers tick while paused" doc sites
 - [Scene ambient light](scene_ambient_light_pattern.md) — AmbientLight entity -> GlobalAmbientLight; per-scene luminance-ratio table; global_environment EnvironmentMapLight is ALSO a dead bare entity; cd/m^2; invalid_lighting + cascade-builder PANIC fields
 - [FPS control scheme + cursor capture](fps_control_scheme_cursor_capture_pattern.md) — InputMapDef serde(from) layering, live-camera stick owner, web-only cursor.lock_lost; Escape double-bind + hide_own_body widget traps

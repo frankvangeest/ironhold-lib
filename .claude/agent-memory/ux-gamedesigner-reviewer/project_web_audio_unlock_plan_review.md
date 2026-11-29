@@ -1,16 +1,14 @@
 ---
 name: web-audio-unlock-plan-review
-description: web_audio_unlock plan review (2026-11-28) - start-menu "audio gate" RON comments become false; gamepad is not a user gesture; real sound content per project
+description: web_audio_unlock plan (2026-11-28) + impl review cbbf531 (2026-11-29) - all plan points addressed; "heard late" wording unverified; note is a bold para, not a linkable heading
 metadata:
   type: project
 ---
 
-Plan `planning/features/web_audio_unlock.md` (play.html wraps AudioContext, resumes on pointerdown/keydown/touchend). Reviewed 2026-11-28, verdict Needs work (small).
+Plan `planning/features/web_audio_unlock.md` (play.html Proxy-wraps AudioContext, resumes on pointerdown/pointerup/keydown/touchend). Plan review 2026-11-28: Needs work (small). Impl review of cbbf531 2026-11-29: Ready, pending playtest of the pre-gesture wording.
 
-- entity_logic_demo's `scenes/start_menu.scene.ron` + `logic/state_machine.ron` comments claim the Start click "lets the AudioContext start" - false today (backlog bug says the click did NOT unlock) and redundant after the fix. That menu exists ONLY for audio. 3rd_person_game_demo's menu has no such comment.
-- Real audio content: primitive_world = bg_music PlayMusicLoop on scene.ready:main (after menu Start), jump, coin collect, NPC greets; campfire is particles only (NO sound). entity_logic_demo = PlaySound zone_enter (score zone) + score (gem/box), no music. No shipped project plays music before a gesture (all music projects start on a menu).
-- Gamepad buttons are not browser user activation: a pad-only player gets silence until a click/key. Relevant for local_coop_demo.
-- Suspended context likely means one-shot sounds queue and play late at the first gesture, and music starts at the gesture (needs verification).
-- Designer note belongs after the audio table in docs/20 (~4851), with cross-ref from docs/15 blind-spot line (~281).
-
-**How to apply:** on the implementation review, check those comments were rewritten, the docs/20 note exists, and the playtest uses real content above. Related: [[pkg-rebuild-required]].
+- Plan points all landed: entity_logic_demo start_menu + state_machine comments rewritten (menu = cosmetic, not an audio gate); docs/20 "Sound in the browser" bold paragraph after AudioConfig events (~4853); docs/15 ~280 blind-spot bullet links it + `window.__ironholdAudioContexts.map(c => c.state)` tip; gamepad caveat in docs. No other AudioContext/autoplay claims anywhere in assets/.
+- Open at impl time: docs/20 says pre-gesture sound "is heard late, from the first input" - plausible (rodio pulls samples only when cpal callback runs, clock frozen) but unverified; also unmentioned that several pre-gesture one-shots all burst together at the first input.
+- Polish left: note is not a heading (no anchor; docs/15 cites it by quoted name); PlaySound/PlayMusicLoop rows (~4034) don't link it; console tip doesn't say F12 or what `[]` / `["suspended"]` means.
+- Deferred by Frank 2026-11-29: click-to-start overlay (Beta 0.7a), unlock as ironhold_web snippet (R1), audio.unlocked event (R2), entity_logic_demo menu removal, iOS silent switch.
+- Real audio content for playtests: primitive_world bg_music on scene.ready:main, jump, coins; entity_logic_demo zone_enter + score. Campfire has no sound. Related: [[pkg-rebuild-required]].

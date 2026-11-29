@@ -8,7 +8,7 @@
 - [Container paging plan review](project_container_panel_paging_plan_review.md) — take must empty clicked slot; page_count basis unstated; footer height; wheel vs zoom
 - [Panel world-blocking](project_panel_world_blocking.md) — shop/container block interact/pickup/Tab, inventory not; rule only in docs/30 corpse notes; ui.panel_* unnamed+undocumented
 
-- [web_audio_unlock plan review](project_web_audio_unlock_plan_review.md) — start-menu "audio gate" comments false; gamepad not a gesture; campfire has no sound
+- [web_audio_unlock plan+impl review](project_web_audio_unlock_plan_review.md) — all plan points landed; "heard late" wording unverified; note not a linkable heading
 
 - [backend_abstraction plan+v1+v2 review](project_backend_abstraction_plan_review.md) — v2 Nakama: no-key says "no adapter", config regen drops games, no key source/troubleshooting
 - [backend v3/v3a lobby plan+impl review](project_backend_v3_lobby_plan_review.md) — v3a-2 impl: retention is lazy (list/create only); same-PC = same account; host_left/reload wording
