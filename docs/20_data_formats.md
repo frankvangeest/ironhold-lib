@@ -4032,7 +4032,7 @@ column.
 | `PlayAnimation("id")` | Broadcast an animation to **all** animated entities. Use for global emotes (dance). Resolves via AnimationPolicy — see override `id` / `clips:` alias / raw clip name order above |
 | `PlayAnimationOn(target: "id", clip: "name", start_at_fraction: f32, freeze: bool)` | Play an animation on a **specific** spawned entity by spawn ID. Use this from skill-bar `do_actions`, FSM rules, and behavior files whenever you want to target one entity. `{self}` / `{target}` substitution applies in `target`. Clip resolves via the entity's AnimationPolicy (override `id` → `clips:` alias → raw glTF name). `start_at_fraction` (optional, `0.0`–`1.0`) seeks into the clip's duration before playback starts — `1.0` starts at the final frame; omit for the pre-existing "start at 0.0" behavior. `freeze` (optional, default `false`) pauses the clip exactly at `start_at_fraction` instead of letting it continue playing. Only available on `PlayAnimationOn`, not the broadcast `PlayAnimation` below (a tuple-form action — adding fields would break every existing call site) — target the player explicitly if you need to seek/freeze there |
 | `PlaySound(key: "key")` | Play a sound by audio catalog key (`.wav`, `.ogg`, `.mp3`); warns on missing key or unsupported format; optional `volume: f32` (0.0–1.0, default 1.0) multiplies the per-entry catalog volume |
-| `PlayMusicLoop(key: "key")` | Start a looping background track by audio catalog key; stops any currently playing music; optional `volume: f32` multiplies the per-entry catalog volume |
+| `PlayMusicLoop(key: "key")` | Start a looping background track by audio catalog key; stops any currently playing music; optional `volume: f32` multiplies the per-entry catalog volume (in a browser it starts at the player's first click or key press, see [Sound in the browser](#sound-in-the-browser)) |
 | `Log("message")` | Emit an `info!` log line |
 | `Quit` | Exit the application |
 | `PreloadScene("path")` | Warm the asset cache for a `.scene.ron` before it is needed |
@@ -4849,6 +4849,10 @@ Optional block in `{name}.project.ron` that controls project-level audio volume.
 | `audio.volume_changed` | `SetVolume` changes the active fraction |
 
 **`GameVariables` written by the audio system:** `audio_volume_percent` (the chosen preset as an integer string, `"100"` at start) — see "GameVariables auto-written by capabilities" under `Label`. It does not follow mute or `max_volume`, so a `mute_on_start: true` project correctly reads `Volume: 100%` next to a bridged `Audio: Muted` label; show both with two `Label`s (a `Label` binds one key). Mute is not auto-written: bridge the events above to a variable yourself.
+
+### Sound in the browser
+
+Browsers keep a page silent until the player clicks, taps or presses a letter or space key in it once (Escape and other keys the browser reserves do not count). The engine's page (`play.html`) starts audio on that first input, so you do not need a start menu just to unlock sound. Sound requested before that moment (for example `PlayMusicLoop` on the first scene's `scene.ready`) is expected to start at the first input rather than being lost. A gamepad button does not count as that first input: a player using only a gamepad hears nothing until they click or press a key once. The console warning "The AudioContext was not allowed to start" can still appear once on load; you can ignore it.
 
 ---
 

@@ -91,6 +91,12 @@ The browser console shows `info!` and above. The per-action trace (each action t
 
 Notes: the web logger prints every level with `console.log` (DevTools' level filter cannot isolate warnings), and it records each printed line as a browser performance mark, so leaving `?log=debug` on for a long session grows memory. Use it for a short debugging session, not a soak test. Implemented through `AppOptions.log_filter` and `ironhold_core::resolve_log_filter`.
 
+## Web Audio unlock (`window.__ironholdAudioContexts`)
+
+Browsers create an `AudioContext` suspended until a user gesture, and the engine's audio backend (cpal webaudio) resumes it only once at startup, so on a direct visit or reload it stayed silent after a click. `play.html` wraps the `AudioContext` constructor (a `Proxy`) in an inline classic script placed **above** the module script, records each context, and calls `resume()` on `pointerdown`, `pointerup`, `keydown` and `touchend`. The order is load-bearing: the wasm-bindgen glue captures the constructor when `ironhold_web.js` is evaluated, so the wrapper must run first (never `async`/`defer`, never moved below the module, never installed from wasm). `window.__ironholdAudioContexts` (read-only getter, copy of the list) exposes the contexts: `.map(c => c.state)` should read `["running"]` after the first click. `test_web.py` step `audio:unlock_on_first_click` uses a fresh `BrowserContext`, asserts `suspended` before the click (a precondition failure otherwise, never a pass) and `running` after it.
+
+**Contract for engine work:** the page-level listener resumes anything that is not running, so game semantics (pause, mute) must use `GlobalVolume`, never `AudioContext.suspend()`.
+
 ## Static baselines (`?static=1`)
 
 Single-scene baseline shots are captured in **static mode**: `play.html?project=..&scene=..&testing=1&static=1`. The engine holds the simulation from the very first frame (`PauseHold::Static` on `SimClock`, seeded by `start_app_with` for `RunMode::Static`), so virtual time stays exactly 0 and a screenshot is pixel-identical across runs (verified: two consecutive `--real-gpu` runs diff 0.00%). Shader `globals.time` is virtual time, so animated shaders (`custom_pulse`, water) are frozen at 0 too. `?static=1` is honoured **only together with `testing=1`** (`open_project` always sends it); on its own it logs a console warning and is ignored, so a shared link can never leave a player in a frozen-looking game. Native builds always run `Live`.

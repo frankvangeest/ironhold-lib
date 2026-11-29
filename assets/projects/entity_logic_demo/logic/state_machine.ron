@@ -3,8 +3,8 @@
 (
   schema_version: 1,
   global_on: [
-    // Start-menu gate: the click is a real user gesture, which is what lets the browser's
-    // WebAudio AudioContext start correctly for every PlaySound/PlayMusicLoop that follows.
+    // Start-menu gate: the Start click loads the gameplay scene. (It is not needed for audio: the
+    // engine's page starts browser audio on the first click, tap or key press.)
     (
       event: "ui.button_pressed:start_game",
       do_actions: [ LoadScene("scenes/main.scene.ron") ],

@@ -289,6 +289,94 @@
     </script>
 
     <script>
+        // ─── Web Audio unlock ─────────────────────────────────────────────────
+        // Browsers create an AudioContext suspended until the page has had a user
+        // gesture. The engine's audio backend (cpal webaudio, via rodio) creates the
+        // context and calls resume() exactly once at startup, before any gesture.
+        // Its playback is a chain of AudioBufferSourceNodes, each `onended` scheduling
+        // the next; while the context is suspended its clock is frozen, so the chain
+        // stops and nothing ever restarts it. Result: on a direct visit or a Ctrl+F5
+        // reload (not when arriving from the gallery, whose click carries user
+        // activation into this page) the console warns "The AudioContext was not
+        // allowed to start" and stays silent even after the player clicks the canvas.
+        //
+        // Fix: record every AudioContext the page creates and resume() them on the
+        // first gesture (and on every later one, which also covers contexts created
+        // after the first click and Safari's `interrupted` state).
+        //
+        // ⚠️ Load order is load-bearing. The wasm-bindgen glue captures the
+        // AudioContext constructor ONCE, when ./pkg/ironhold_web.js is evaluated, so
+        // this must stay a plain inline classic script ABOVE the module script (not
+        // async/defer, not moved below it, not installed from Rust/wasm at runtime).
+        // The GitHub Pages fallback import loads the same glue and behaves the same.
+        //
+        // ⚠️ Contract for engine work: this resumes anything that is not running, so
+        // game semantics (pause, mute) must use GlobalVolume, never
+        // AudioContext.suspend(), or the next key press would undo it.
+        //
+        // A gamepad button is not a browser user gesture: a pad-only player hears
+        // nothing until one click or key press. OfflineAudioContext never needs a
+        // gesture and is deliberately not wrapped. See planning/features/done/web_audio_unlock.md.
+        (function () {
+            const contexts = new Set();
+            // Whether the page already had user activation when each context was created (test_web.py reads it to explain a context that starts running).
+            const createdWithActivation = [];
+
+            const track = (Ctor) => {
+                if (typeof Ctor !== 'function') return Ctor;
+                return new Proxy(Ctor, {
+                    construct(target, args, newTarget) {
+                        const ctx = Reflect.construct(target, args, newTarget);
+                        contexts.add(ctx);
+                        createdWithActivation.push(!!(navigator.userActivation && navigator.userActivation.hasBeenActive));
+                        // cpal resumes in play(); this covers a context created while the page already had activation.
+                        if (navigator.userActivation && navigator.userActivation.hasBeenActive) resume(ctx);
+                        return ctx;
+                    },
+                });
+            };
+
+            function resume(ctx) {
+                if (ctx.state === 'closed') { contexts.delete(ctx); return; }
+                if (ctx.state === 'running') return;
+                try {
+                    const p = ctx.resume();
+                    // A gesture the browser does not accept rejects; the next gesture retries.
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (e) { /* ignored: retried on the next gesture */ }
+            }
+
+            // Wrap each distinct constructor once (webkitAudioContext may alias AudioContext).
+            const wrapped = new Map();
+            for (const name of ['AudioContext', 'webkitAudioContext']) {
+                const Ctor = window[name];
+                if (typeof Ctor !== 'function') continue;
+                if (!wrapped.has(Ctor)) wrapped.set(Ctor, track(Ctor));
+                window[name] = wrapped.get(Ctor);
+            }
+
+            // Mouse activation comes from pointerdown, touch from pointerup/touchend; Escape and other
+            // browser-reserved keys do not count, which is harmless because the listeners are permanent.
+            const onGesture = () => { for (const ctx of Array.from(contexts)) resume(ctx); };
+            for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchend']) {
+                window.addEventListener(type, onGesture, { capture: true, passive: true });
+            }
+
+            // Read-only test hook (test_web.py, devtools): window.__ironholdAudioContexts.map(c => c.state)
+            Object.defineProperty(window, '__ironholdAudioContexts', {
+                get: () => Array.from(contexts),
+                enumerable: false,
+                configurable: false,
+            });
+            Object.defineProperty(window, '__ironholdAudioCreatedWithActivation', {
+                get: () => createdWithActivation.slice(),
+                enumerable: false,
+                configurable: false,
+            });
+        })();
+    </script>
+
+    <script>
         (function () {
             const params = new URLSearchParams(window.location.search);
 

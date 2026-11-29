@@ -278,7 +278,7 @@ ironhold query bindings assets/projects/first_person_starter/
 - values that depend on runtime state (an enemy's behaviour, physics feel) are not checked at all;
 - a button's **label text** is checked only for non-ASCII characters (and only with `--strict`), not for fit — text longer than its `size:` box
   overflows visibly (see the sizing note under `Button` in [20_data_formats.md](20_data_formats.md));
-- anything the browser does differently from your machine (autoplay audio, GPU limits).
+- anything the browser does differently from your machine (autoplay audio, GPU limits). Sound not playing? Click in the game once (browsers stay silent until then; see [Sound in the browser](20_data_formats.md#sound-in-the-browser)), then open the browser console (F12, Console tab) and run `window.__ironholdAudioContexts.map(c => c.state)`: `["running"]` means audio is on, `["suspended"]` means click or press a letter key in the game again, and `[]` means the page is not `play.html` or the engine has not started yet.
 
 When something misbehaves with a clean report, open the browser console first — the engine logs a warning for most
 of what the tool cannot see. To see every action as it runs (which event fired, which variable changed), add `&log=debug` to the page address, for example `play.html?project=<name>&log=debug`.
