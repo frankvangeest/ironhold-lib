@@ -315,12 +315,13 @@ impl Plugin for GamePlugin {
                 animation_policy_loader_system,
                 apply_material_overrides,
             ))
-            // Direct ActionQueue pushers that are not interpreters (EmitSet::DirectActions): behaviour activation, then
-            // despawn timers. They run after the UI/game streams and before the dialogue and the interpreters, so their
-            // actions are first in the frame's push order.
-            .add_systems(Update, (
+            // Direct ActionQueue pushers that are not interpreters (EmitSet::DirectActions), in the fixed tick since Phase 4b: behaviour
+            // activation (always-run: it also runs in the control tick, so a behaviour that finishes loading while paused starts), then despawn
+            // timers (`run_if(sim_active)`: a per-system condition, never a set condition, because the group has an always-run member). They run
+            // after the game stream and before the dialogue and the interpreters (`Update`), so their actions are first in the frame's push order.
+            .add_systems(FixedUpdate, (
                 resolve_pending_behaviors_system,
-                despawn_timer_system,
+                despawn_timer_system.run_if(crate::runtime::sim_tick::sim_active),
             ).chain_ignore_deferred().in_set(crate::runtime::schedule::EmitSet::DirectActions))
             // The capture layer's UI stream (CaptureSet::Ui, `RunFixedMainLoop`, before the tick and so before all of `Update`), in this
             // order: global key input (ESC, etc.) → UI messages, then the gamepad triggers (claimed-pad bindings and the unclaimed join
@@ -448,48 +449,46 @@ impl Plugin for GamePlugin {
                 npc_behavior_system,
                 capabilities::physics::clear_collision_events_system,
             ).chain().in_set(crate::runtime::schedule::GameStreamSet::World))
-            // Timers (fixed-tick plan, Phase 1), in D3's stream order: world events, then delayed events, then the stat pipeline.
-            // `Res<Time>` is `Time<Fixed>` here, so every one counts a constant 1/64 s per tick whatever the frame rate. A held clock runs
-            // zero ticks, which freezes them exactly as before. They fire in any non-`playing` FSM state, so rules that must catch a delayed
-            // event or a modifier expiry live in `global_on`. None of them reads a `MessageReader` (no gated-reader hazard). Delayed events
-            // and stat events reach the interpreters *ahead of* same-frame `Update` input events (targeting, action bar, interact) until
-            // the interpreters move into the tick (Phase 4c): see the plan. `cooldown_tick_system` joins `Stats` here to keep its place; it
-            // moves to the `ActionBar` stream in Phase 4b.
+            // Timers (fixed-tick plan, Phase 1), in D3's stream order: world events, targeting, action bar, interact (Phase 4b), then delayed
+            // events, then the stat pipeline. `Res<Time>` is `Time<Fixed>` here, so every one counts a constant 1/64 s per tick whatever the
+            // frame rate. A held clock runs no normal tick, and the control tick's `SimActive` latch is off, which freezes them. They fire in any
+            // non-`playing` FSM state, so rules that must catch a delayed event or a modifier expiry live in `global_on`. None of them reads a
+            // `MessageReader` (no gated-reader hazard). `cooldown_tick_system` lives in the `ActionBar` group (`action_bar.rs`).
             .add_systems(FixedUpdate, tick_delayed_events_system.in_set(crate::runtime::schedule::GameStreamSet::DelayedEvents))
             .add_systems(FixedUpdate, (
                 stat_modifier_system,
                 stat_regen_system,
                 stat_effective_value_system,
-                crate::capabilities::action_bar::cooldown_tick_system
-                    .run_if(|c: Res<crate::capabilities::action_bar::CooldownMap>| !c.0.is_empty()),
             ).chain().in_set(crate::runtime::schedule::GameStreamSet::Stats))
             .add_systems(FixedUpdate, (
                 motion_system,
                 bevy::transform::systems::mark_dirty_trees,
             ).chain().run_if(crate::runtime::sim_tick::sim_active).after(crate::runtime::schedule::GameplaySet::PostExecute).before(PhysicsSet::SyncBackend))
             // load-bearing: interactable_system must stay before the interpreters (see the next comment).
-            // Interactable input runs before all interpreters so both readers
-            // see the emitted GameEvent in the same frame.
-            // Real pause: edge-triggered input gate (`sim_running`); the open-panel (`world_input_blocked`) early-return inside stays separate on purpose.
-            .add_systems(Update, interactable_system
-                .in_set(crate::runtime::schedule::GameStreamSet::Interact)
-                .run_if(crate::runtime::sim_clock::sim_running))
+            // Interactable input runs before all interpreters so both readers see the emitted GameEvent in the same frame. It is a tick
+            // system (Phase 4b): the `GameStreamSet::Interact` group carries the `SimActive` latch as a set condition (real pause: an
+            // edge-triggered input system must not act while the clock is held); the open-panel (`world_input_blocked`) early-return inside
+            // stays separate on purpose. Its key and button edges come from the `SimInput` latch.
+            .add_systems(FixedUpdate, interactable_system
+                .in_set(crate::runtime::schedule::GameStreamSet::Interact))
             // Cursor capture for first-person cameras (`capture_cursor`): reads the click and the lock state the runner
-            // reports, writes `CursorOptions`, and emits `cursor.lock_lost` (a `GameEvent`), so it sits in the game stream.
-            // It must also run while paused (it releases the cursor then), so no `sim_running` condition.
-            // load-bearing: after `interactable_system`; both write `GameEvent` inside `GameStreamSet::Interact`, so they need an
-            // explicit edge (`schedule_order_tests` fails on an unordered writer pair).
-            .add_systems(Update, crate::capabilities::cursor_capture::cursor_capture_system
-                .in_set(crate::runtime::schedule::GameStreamSet::Interact)
-                .after(interactable_system))
+            // reports, writes `CursorOptions`, and emits `cursor.lock_lost` (a `GameEvent`). It is a capture-layer system since Phase 4b
+            // (`CaptureSet::Cursor`, after the `SimInput` capture and the UI capture, before the control tick): the `SimInput` capture records
+            // `CursorLockState::locked` as it was *before* this system runs, so the click that captures the cursor never also fires a
+            // mouse-button slot. It must also run while paused (it releases the cursor then), so it has no pause condition.
+            .add_systems(RunFixedMainLoop, crate::capabilities::cursor_capture::cursor_capture_system
+                .in_set(crate::runtime::schedule::CaptureSet::Cursor))
             // Keeps Bevy's message buffers flowing while the sim is held (a paused clock runs zero fixed ticks, which is what normally flips them).
             .add_systems(Last, crate::runtime::sim_clock::keep_messages_flowing_while_held)
-            // Dialogue tick: auto-wires entity.interacted→StartDialogue and manages panel UI.
-            // Runs after interactable_system so all events are in the buffer (the button events are written before the tick, in the capture layer).
-            // load-bearing: dialogue_tick_system after interactable and before the interpreters.
-            .add_systems(Update, dialogue_tick_system
-                .in_set(crate::runtime::schedule::EmitSet::Dialogue)
-                .after(interactable_system))
+            // Dialogue (Phase 4b split): the sim half (`dialogue_tick_system`: auto-wires entity.interacted→StartDialogue, choice clicks,
+            // auto-advance, the node it is on) is the always-run `EmitSet::Dialogue` member of the fixed tick; it runs after `DirectActions` and before
+            // the interpreters, and drains its message readers in every tick (its in-body gate is the `SimActive` latch). The panel projection
+            // (`dialogue_panel_system`: visibility, text, choice buttons) is render-rate and lives in `Update`.
+            // load-bearing: dialogue_tick_system after interactable (the `Game` stream) and before the interpreters.
+            .add_systems(FixedUpdate, dialogue_tick_system
+                .in_set(crate::runtime::schedule::EmitSet::Dialogue))
+            .add_systems(Update, crate::capabilities::dialogue::dialogue_panel_system
+                .after(crate::runtime::schedule::GameplaySet::Execute))
             // Visual/animation pipeline stays in Update (rendering cadence, not physics)
             // load-bearing: the order inside this .chain() is the camera pipeline: animation_resolver_system first and
             // animation_playback_system last; dynamic_split_screen_system after party_camera_follow_system and before
@@ -513,7 +512,7 @@ impl Plugin for GamePlugin {
                 // `TargetingPlugin`/`capabilities/targeting.rs`) so the readout never shows a
                 // target that was already cleared this same frame — both already conflict (both
                 // touch `PlayerTarget`-derived state), so this costs zero parallelism.
-                target_hud_update_system.after(crate::capabilities::targeting::target_auto_clear_system),
+                target_hud_update_system,
                 camera_shake_system,
                 fly_camera_system,
                 // Blends a switched camera's rendered pose/FOV toward whatever the newly-active

@@ -2237,6 +2237,7 @@ fn test_gamepad_action_bar_slot_fires_only_from_owning_players_own_pad() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     // Player 1 is bound to gamepad B directly — not A's. `BoundGamepad` (not the seed-only
@@ -2298,6 +2299,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -2308,6 +2310,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     let mut controller0 = test_character_controller();
@@ -2379,6 +2382,7 @@ fn test_gamepad_action_bar_slot_with_both_key_and_gamepad_key_fires_from_either_
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     let mut controller = test_character_controller();
     controller.inputs.gamepad_index = Some(0);
@@ -2453,6 +2457,7 @@ fn test_action_bar_slot_with_unresolved_gamepad_button_never_fires_from_gamepad_
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     let mut controller = test_character_controller();
     controller.inputs.gamepad_index = Some(0);
@@ -2500,6 +2505,7 @@ fn test_keyboard_only_action_bar_slot_on_cooldown_emits_event_without_gamepad_bi
         cooldown_secs: Some(5.0),
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().resource_mut::<CooldownMap>().0.insert("1".to_string(), (3.0, 5.0));
 
@@ -2540,6 +2546,7 @@ fn test_gamepad_only_action_bar_slot_on_cooldown_emits_event_and_does_not_fire()
         cooldown_secs: Some(5.0),
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().resource_mut::<CooldownMap>().0.insert("1".to_string(), (3.0, 5.0));
 
@@ -3720,7 +3727,7 @@ fn test_click_select_resolves_against_the_viewport_the_cursor_is_actually_over()
     // a naive "first active camera in query iteration order" pick (the old bug's
     // `.find(|c| c.is_active)`) would choose the wrong one regardless of where the cursor
     // actually is — proving the fix picks by viewport-contains-cursor, not iteration order.
-    let right_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default())).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -3728,7 +3735,7 @@ fn test_click_select_resolves_against_the_viewport_the_cursor_is_actually_over()
     );
     app.world_mut().spawn((Camera3d::default(), cam1, t1, g1, SplitViewportSlot(1), test_orbit_camera(right_player)));
 
-    let left_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default())).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3775,7 +3782,7 @@ fn test_click_select_resolves_against_the_other_viewport_when_cursor_moves_there
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let left_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default())).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3783,7 +3790,7 @@ fn test_click_select_resolves_against_the_other_viewport_when_cursor_moves_there
     );
     app.world_mut().spawn((Camera3d::default(), cam0, t0, g0, SplitViewportSlot(0), test_orbit_camera(left_player)));
 
-    let right_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default())).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -3822,7 +3829,7 @@ fn test_click_select_single_camera_regression_unaffected_by_viewport_fix() {
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let player = app.world_mut().spawn((SpawnId("only_player".to_string()), PlayerTarget::default())).id();
     let (t, g, camera) = ortho_camera_bundle(
         Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 10.0, true, 0, None, UVec2::new(1280, 720),
     );
@@ -3877,7 +3884,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let left_player = app.world_mut().spawn((PlayerTarget::default(), PlayerIndex(0))).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default(), PlayerIndex(0))).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3885,7 +3892,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     );
     app.world_mut().spawn((Camera3d::default(), cam0, t0, g0, SplitViewportSlot(0), test_orbit_camera(left_player)));
 
-    let right_player = app.world_mut().spawn((PlayerTarget::default(), PlayerIndex(1))).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default(), PlayerIndex(1))).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -5223,6 +5230,7 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -5233,6 +5241,7 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     let p1_entity = app.world_mut().spawn((
@@ -5290,6 +5299,7 @@ fn test_action_bar_cost_falls_back_to_global_pool_when_player_has_no_stat_map() 
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 15.0 }),
         owner_player: None,
+            bar_id: String::new(),
     });
     // No StatMap component at all — matches every existing single-player project (and any player
     // prefab that doesn't declare `stat_templates`).
@@ -5334,6 +5344,7 @@ fn test_action_bar_cost_check_uses_own_pool_even_when_global_pool_would_cover_it
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     let p1_entity = app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -5391,6 +5402,7 @@ fn test_action_bar_visual_dim_reflects_owning_players_own_pool_independently() {
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     }).id();
     let overlay1 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "1".to_string() },
@@ -5407,6 +5419,7 @@ fn test_action_bar_visual_dim_reflects_owning_players_own_pool_independently() {
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     }).id();
     let overlay2 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "2".to_string() },
@@ -5463,6 +5476,7 @@ fn test_action_bar_cost_regen_on_one_players_pool_does_not_affect_the_others_dim
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     }).id();
     let overlay1 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "1".to_string() },
@@ -5479,6 +5493,7 @@ fn test_action_bar_cost_regen_on_one_players_pool_does_not_affect_the_others_dim
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     }).id();
     let overlay2 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "2".to_string() },

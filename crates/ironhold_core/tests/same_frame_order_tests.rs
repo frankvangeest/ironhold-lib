@@ -90,6 +90,7 @@ fn slot(key: &str, keycode: KeyCode, delta: f32) -> ActionSlotUi {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+        bar_id: String::new(),
     }
 }
 

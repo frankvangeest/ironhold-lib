@@ -3,7 +3,6 @@ use bevy::prelude::*;
 use crate::runtime::scene_manager::{LevelEntity, LoadedPrefabCatalog, LoadedTargetIndicator, PrefabKey, ResolvedTargetIndicator, SpawnRegistry, TargetRingVisibilityMode};
 use crate::capabilities::player::{CharacterController, PlayerIndex, PlayerTarget};
 use crate::capabilities::camera::PLAYER_LABEL_COLORS;
-use crate::capabilities::targeting::target_auto_clear_system;
 use bevy::camera::visibility::RenderLayers;
 
 /// Marks an active target-indicator ring: which world entity it tracks, and which player entity
@@ -19,18 +18,9 @@ pub struct TargetIndicatorPlugin;
 
 impl Plugin for TargetIndicatorPlugin {
     fn build(&self, app: &mut App) {
-        // Ordered after the targeting chain's `target_auto_clear_system` (see
-        // `TargetingPlugin`/`capabilities/targeting.rs`) so a ring never renders for one extra
-        // frame against a target that was already cleared this same frame — both already
-        // conflict (both touch `PlayerTarget`-derived state), so this costs zero parallelism.
-        // ... and after `aim_target_system`, the chain's last `PlayerTarget` writer (a crosshair target changes
-        // here too), or the ring would lag the crosshair by a frame depending on the scheduler.
-        app.add_systems(
-            Update,
-            target_indicator_system
-                .after(target_auto_clear_system)
-                .after(crate::capabilities::targeting::aim_target_system),
-        );
+        // The targeting chain (`TargetingPlugin`) runs in the fixed tick, before `Update` in every frame, so the ring (a projection, render
+        // rate) always sees the frame's final `PlayerTarget`: no ordering edge is needed or possible (the schedules are different).
+        app.add_systems(Update, target_indicator_system);
     }
 }
 

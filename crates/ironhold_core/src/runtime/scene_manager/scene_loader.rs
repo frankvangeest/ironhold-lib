@@ -2456,6 +2456,7 @@ fn spawn_ui_element_node(
                                 BackgroundColor(Color::srgba(0.18, 0.18, 0.22, 0.95)),
                                 BorderColor::from(crate::capabilities::action_bar::ACTION_SLOT_BORDER),
                                 ActionSlotUi {
+                                    bar_id: bar.id.clone(),
                                     slot_key: key.clone(),
                                     resolved_key,
                                     resolved_gamepad_button,

@@ -307,6 +307,7 @@ fn slot_app(capture_cursor: bool, do_actions: Vec<Action>) -> (App, Entity) {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.update();
     (app, window)
@@ -409,3 +410,36 @@ fn a_mouse_slot_with_no_target_emits_no_target_and_does_not_run_its_actions() {
     assert_eq!(shots(&app), 0, "the slot's actions did not run without a target");
 }
 
+
+/// Fixed-tick plan, Phase 4b: the capture layer records each mouse edge with the cursor-lock state *at capture time*, so the click that grabs the
+/// cursor stays an uncaptured one even when the frame it was pressed in ran no tick (144 Hz) and the tick that reads it runs after
+/// `cursor_capture_system` already set `locked`. Read live, the tick would see `locked == true` and the capturing click would also shoot.
+#[test]
+fn the_capturing_click_on_a_frame_with_no_tick_does_not_fire_a_mouse_slot_at_144_hz() {
+    use bevy::time::TimeUpdateStrategy;
+    use ironhold_core::runtime::sim_tick::SimTick;
+    let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    reset_pointer_lock_report();
+    let (mut app, _window) = slot_app(true, count_shots());
+    let hz = 144.0;
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / hz)));
+    for _ in 0..4 {
+        app.update();
+    }
+    // Play frames until the next one runs no tick.
+    for _ in 0..20 {
+        let fixed = app.world().resource::<Time<Fixed>>();
+        if fixed.overstep() + std::time::Duration::from_secs_f64(1.0 / hz) < fixed.timestep() {
+            break;
+        }
+        app.update();
+    }
+    let before = app.world().resource::<SimTick>().0;
+    click(&mut app); // press + update + release
+    assert_eq!(app.world().resource::<SimTick>().0, before, "precondition: the capturing click's frame ran no tick");
+    assert!(locked(&app), "precondition: `cursor_capture_system` captured the cursor in that frame");
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(shots(&app), 0, "the capturing click is still swallowed when a later tick reads it");
+}

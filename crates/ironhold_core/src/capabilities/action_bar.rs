@@ -9,6 +9,8 @@ use crate::runtime::actions::ActionQueue;
 use crate::runtime::messages::GameEvent;
 use crate::runtime::scene_manager::action_substitution::rewrite_target;
 use crate::runtime::scene_manager::SpawnId;
+use crate::runtime::sim_clock::SimClock;
+use crate::runtime::sim_input::{SimInput, SimInputRead};
 use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerIndex, PlayerTarget};
 use crate::capabilities::targeting::is_primary_player;
 
@@ -55,6 +57,8 @@ pub struct HandledIntentSlots(pub HashSet<String>); // det: lookup-only
 /// Attached to each slot button entity by the scene loader.
 #[derive(Component, Clone)]
 pub struct ActionSlotUi {
+    /// The owning bar's `id` (`ActionBarDef.id`). With `slot_key` it names the slot in a recorded click (`SimInput`), never an `Entity`.
+    pub bar_id: String,
     pub slot_key: String,
     /// `InputMap::parse_key(&slot_key)`, resolved once at scene load. `None` if `slot_key` isn't
     /// a recognised key name (the scene loader already `warn!`s about this at spawn time) — such
@@ -143,22 +147,29 @@ impl Plugin for ActionBarPlugin {
             .init_resource::<CurrentTarget>()
             .init_resource::<PendingIntentActions>()
             .init_resource::<HandledIntentSlots>()
+            // Fixed-tick plan, Phase 4b: the cooldown timer and the slot input run in the tick (`GameStreamSet::ActionBar`, after `Targeting`,
+            // before `Interact`), gated as a set by the `SimActive` latch (`runtime/schedule.rs`). What a slot reads is recorded before the tick:
+            // key, gamepad and mouse edges in `SimInput`, and a slot click by `action_bar_click_capture_system` (the capture layer, below).
+            // `cooldown_tick_system` runs first so a cooldown started this frame by the flush (in `Update`) first ticks on the next tick, as before.
             .add_systems(
-                Update,
-                // `cooldown_tick_system` is not here any more: it runs in the `FixedUpdate` chain (`lib.rs`, fixed-tick plan Phase 1),
-                // ahead of this chain in every frame that has a tick.
+                FixedUpdate,
                 (
+                    cooldown_tick_system.run_if(|c: Res<CooldownMap>| !c.0.is_empty()),
                     action_bar_input_system.run_if(any_action_slots),
-                    action_bar_visual_system.run_if(any_action_slots),
                 )
                     .chain()
-                    // The bar-slot click owner (item system S6) runs in the capture layer, before all of `Update`: a click consumed by
-                    // assign mode already looks consumed here.
-                    // GameStreamSet::ActionBar (inside EmitSet::Game, after Targeting): this is what orders the action bar
-                    // before the interpreters, and the targeting chain before it, explicitly (D3; it used to hold only
-                    // transitively through this one edge).
                     .in_set(crate::runtime::schedule::GameStreamSet::ActionBar),
             )
+            // The slot click capture: after the bar-slot click owner (item system S6), so a click consumed by assign mode already looks consumed
+            // here; before the targeting capture (both write `SimInput`).
+            .add_systems(
+                RunFixedMainLoop,
+                action_bar_click_capture_system
+                    .after(crate::capabilities::bar_assign::bar_assign_click_system)
+                    .in_set(crate::runtime::schedule::CaptureSet::Ui),
+            )
+            // The projection (cooldown overlays, cost dimming) is render-rate and mirrors sim state; it lost its place in the game stream.
+            .add_systems(Update, action_bar_visual_system.run_if(any_action_slots))
             // Item slots (S5): icon and bag count are refreshed after the executor, like the bag itself, so the label never lags a use.
             // Assignable slots (S6): reconcile what each holds (before the refresh that draws it), and derive the assign mode's cancels.
             .add_systems(
@@ -223,16 +234,14 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// per-frame per-slot player lookup in this system.
 ///
 /// A slot can also be **clicked**: each slot is a `Button`, so Bevy tracks an `Interaction` on it,
-/// and the press edge (`Interaction` changed to `Pressed` since this system last ran — detected with
-/// `Ref::is_changed`, so it fires once per press, never while held and never on release) counts as
-/// a third fire source alongside keyboard and gamepad
-/// (`planning/features/done/action_bar_mouse_click.md`). The mouse is shared hardware like the keyboard,
-/// so a click acts for the slot's own `owner_player` regardless of which split-screen viewport the
-/// cursor is in. `Interaction` is `Option`al so a bare `ActionSlotUi` (no `Button`, as in tests)
-/// still matches the query. Clicks — not key presses — are ignored while the inspector is enabled,
-/// since egui and Bevy UI both receive every click with no arbitration (same gate as
-/// `button_system`). Click, key and button collapse into
-/// one "fired" decision per slot, so simultaneous sources activate it exactly once.
+/// and the press edge counts as a third fire source alongside keyboard and gamepad
+/// (`planning/features/done/action_bar_mouse_click.md`). Since fixed-tick Phase 4b the edge is detected in the capture layer
+/// (`action_bar_click_capture_system`: `Interaction` changed to `Pressed`, via `Ref::is_changed`, so once per press, never while held and
+/// never on release) and recorded in `SimInput` as `(bar id, slot key)`; this system reads it with `SimInputRead::slot_clicked`. The capture
+/// also decides what used to be decided here: no click while the inspector is enabled (egui and Bevy UI both receive every click with no
+/// arbitration, same gate as `button_system`), none in assign mode, none for a slot with a `mouse_button`. The mouse is shared hardware like
+/// the keyboard, so a click acts for the slot's own `owner_player` regardless of which split-screen viewport the cursor is in. Click, key
+/// and button collapse into one "fired" decision per slot, so simultaneous sources activate it exactly once.
 ///
 /// Each fired slot resolves its **owning player** — `owner_player: Some(n)` matches whichever
 /// player entity carries `PlayerIndex(n)`; `None` (or `Some(0)`) matches the primary player
@@ -244,11 +253,8 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// match any player entity present in the scene never fires (nothing to resolve a target or an
 /// acting player id against).
 pub fn action_bar_input_system(
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    cursor_lock: Res<crate::capabilities::cursor_capture::CursorLockState>,
-    slots: Query<(&ActionSlotUi, Option<Ref<Interaction>>, Option<&ActionSlotItem>, Option<&crate::capabilities::bar_assign::AssignableSlot>)>,
-    inventory_ui: Option<Res<crate::capabilities::inventory::LoadedInventoryUi>>,
+    input: SimInputRead,
+    slots: Query<(&ActionSlotUi, Option<&ActionSlotItem>, Option<&crate::capabilities::bar_assign::AssignableSlot>)>,
     mut game_events: MessageWriter<GameEvent>,
     cooldowns: Res<CooldownMap>,
     player_inv: Option<Res<crate::capabilities::inventory::PlayerInventory>>,
@@ -257,42 +263,27 @@ pub fn action_bar_input_system(
     mut pending: ResMut<PendingIntentActions>,
     players: Query<(&SpawnId, &PlayerTarget, Option<&PlayerIndex>, Option<&StatMap>, &CharacterController, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
-    sim: Res<crate::runtime::sim_clock::SimClock>,
-    #[cfg(feature = "inspector")]
-    inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
-    // Real pause: gated in the body, not with `run_if`, so this system keeps running and its `Ref<Interaction>`
-    // change baseline keeps advancing: a slot still `Pressed` on the first frame after resume must not fire.
-    if !sim.is_running() { return; }
-    #[cfg(feature = "inspector")]
-    let clicks_enabled = !inspector_enabled.is_some_and(|e| e.0);
-    #[cfg(not(feature = "inspector"))]
-    let clicks_enabled = true;
-
+    // Fixed-tick plan, Phase 4b: this is a tick system, gated by the `SimActive` latch (a set condition on `GameStreamSet::ActionBar`), so a
+    // held clock never gets here, and every edge it reads was recorded before the tick (`SimInput`): a key or pad edge, a mouse edge together
+    // with whether the cursor was captured when it was pressed, a slot click (with the inspector and assign-mode checks already applied at capture).
     let mut events: Vec<(&str, GameEvent)> = Vec::new();
 
-    // Assign mode (item system S6) consumes a bar-slot click: `bar_assign_click_system` ran just before (ordered), so a click in the mode
-    // neither uses a slot nor reaches the cooldown check. Key and gamepad presses still fire.
-    let assign_active = inventory_ui.as_ref().is_some_and(|u| u.assign_mode.is_some());
-
-    for (slot, interaction, item, assignable) in slots.iter() {
+    for (slot, item, assignable) in slots.iter() {
         // Keyboard and mouse are shared hardware: both are "device-independent" fires, gated
         // before the owning player is resolved (the same ordering the keyboard-only path always
         // had, preserved byte-for-byte). Distinct from the gamepad, which needs its owning
         // player's own controller and is therefore resolved after the player lookup.
-        let key_pressed = slot.resolved_key.is_some_and(|kc| keys.just_pressed(kc));
+        let key_pressed = slot.resolved_key.is_some_and(|kc| input.key_just_pressed(kc));
         // A slot with a `mouse_button` is fired by that button while the mouse is captured; a click on its own
         // on-screen box must not fire it as well (the click that captures the mouse could land on the box, and
-        // with a free cursor a click on the HUD would shoot), so such a slot ignores UI clicks entirely.
-        let click_fired = clicks_enabled
-            && !assign_active
-            && slot.resolved_mouse_button.is_none()
-            && interaction.is_some_and(|i| i.is_changed() && *i == Interaction::Pressed);
+        // with a free cursor a click on the HUD would shoot), so such a slot ignores UI clicks entirely (decided at capture).
+        let click_fired = input.slot_clicked(&slot.bar_id, &slot.slot_key);
         // A mouse-button slot fires only while the cursor is captured: with a free cursor a click is aimed at
-        // the page or an in-game panel, and the click that captures the cursor must not also shoot (the
-        // capture system runs after this one in the frame, so that click still sees `locked == false`).
-        let mouse_pressed = cursor_lock.locked
-            && slot.resolved_mouse_button.is_some_and(|b| mouse.just_pressed(b));
+        // the page or an in-game panel, and the click that captures the cursor must not also shoot. The capture layer recorded
+        // whether the cursor was captured *when the button went down* (before `cursor_capture_system` ran), so a later frame's lock
+        // state cannot turn the capturing click into a shot.
+        let mouse_pressed = slot.resolved_mouse_button.is_some_and(|b| input.mouse_just_pressed_captured(b));
         let direct_fired = key_pressed || click_fired || mouse_pressed;
         // Fast path: unchanged perf profile for the common case (no gamepad binding, not pressed).
         if !direct_fired && slot.resolved_gamepad_button.is_none() { continue; }
@@ -317,8 +308,8 @@ pub fn action_bar_input_system(
         else { continue };
 
         let gamepad_fired = slot.resolved_gamepad_button.is_some_and(|btn| {
-            bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok())
-                .is_some_and(|gp| gp.just_pressed(btn))
+            bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok())
+                .is_some_and(|pad| input.gamepad_just_pressed(pad, btn))
         });
         if !direct_fired && !gamepad_fired { continue; }
 
@@ -434,6 +425,42 @@ pub fn action_bar_input_system(
     events.sort_by(|a, b| a.0.cmp(b.0));
     for (_, event) in events {
         game_events.write(event);
+    }
+}
+
+/// Records a left click on an action bar slot button for the tick (`action_bar_input_system` reads it from `SimInput`).
+///
+/// A capture system (`CaptureSet::Ui`, once per frame before the tick; fixed-tick plan, Phase 4b). The press edge is the slot button's
+/// `Interaction` changing to `Pressed`, detected with `Ref::is_changed` (once per press, never while held and never on release). It decides
+/// **at capture time** what the input system used to decide at tick time, because the slot's `Interaction` is a UI fact that only exists
+/// this frame: no click while the inspector is enabled (egui and Bevy UI both receive every click), none while assign mode is on (the
+/// bar-slot click owner already consumed it, `bar_assign_click_system` runs just before), none for a slot with a `mouse_button` (it is fired by
+/// that button, and a click on its own box must not fire it as well). **While the clock is held it records nothing but keeps running**, so the
+/// `Ref<Interaction>` baseline keeps advancing: a slot still `Pressed` on the first frame after Resume does not fire.
+pub fn action_bar_click_capture_system(
+    slots: Query<(&ActionSlotUi, Ref<Interaction>)>,
+    inventory_ui: Option<Res<crate::capabilities::inventory::LoadedInventoryUi>>,
+    clock: Res<SimClock>,
+    virtual_time: Res<Time<Virtual>>,
+    mut sim_input: ResMut<SimInput>,
+    #[cfg(feature = "inspector")]
+    inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
+) {
+    if !clock.is_running() || virtual_time.is_paused() {
+        return;
+    }
+    #[cfg(feature = "inspector")]
+    if inspector_enabled.is_some_and(|e| e.0) {
+        return;
+    }
+    let assign_active = inventory_ui.as_ref().is_some_and(|u| u.assign_mode.is_some());
+    if assign_active {
+        return;
+    }
+    for (slot, interaction) in &slots {
+        if slot.resolved_mouse_button.is_none() && interaction.is_changed() && *interaction == Interaction::Pressed {
+            sim_input.push_slot_click(&slot.bar_id, &slot.slot_key);
+        }
     }
 }
 

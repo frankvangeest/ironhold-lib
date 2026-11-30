@@ -7,14 +7,14 @@
 //!
 //! It advances in `FixedFirst`, the first thing of every tick, so every system of tick `n` sees `SimTick(n)`; the first tick
 //! of a run is tick 1. A frame with no tick leaves it unchanged, a frame with two ticks advances it by two, and a held clock
-//! (which runs zero ticks) freezes it. The pause control tick of a later phase advances it only when the tick is active.
+//! freezes it: the control tick (Phase 4b) runs a tick that is not active and advances nothing.
 //!
 //! [`SimActive`] is the per-tick latch of "the simulation is running" (Phase 4a): written once in `FixedFirst`, before
-//! `advance_sim_tick`, and read through [`sim_active`] / `resource_equals`, never live. A held clock runs zero ticks today, so the
-//! latch is always `true` in a real tick; it exists so the control tick of Phase 4b (a tick that runs while the clock is held)
-//! can gate everything that must not move.
+//! `advance_sim_tick`, and read through [`sim_active`] / `resource_equals`, never live. A held clock runs zero normal ticks, so the
+//! latch is `true` in every normal tick and `false` in the control tick ([`control_tick_system`], Phase 4b), which gates everything that must not move.
 
 use bevy::prelude::*;
+use bevy::app::FixedMain;
 
 use crate::runtime::sim_clock::SimClock;
 
@@ -56,13 +56,35 @@ pub fn advance_sim_tick(mut tick: ResMut<SimTick>) {
     tick.0 += 1;
 }
 
-/// Inserts [`SimTick`] and advances it in `FixedFirst`.
+/// The clock is held: `SimClock` says stopped, or `Time<Virtual>` is paused. A **live** read, the control tick's trigger (never the latch, which is
+/// written inside the tick). Engine plumbing: an allowed exception to "gameplay never reads `Time<Virtual>::is_paused()`". A missing clock or
+/// time resource reads as running (a minimal test app).
+pub fn sim_held(world: &World) -> bool {
+    let stopped = world.get_resource::<SimClock>().is_some_and(|c| !c.is_running());
+    let paused = world.get_resource::<Time<Virtual>>().is_some_and(|t| t.is_paused());
+    stopped || paused
+}
+
+/// The control tick (fixed-tick plan, Phase 4b): **one `FixedMain` run per rendered frame while the clock is held**, so the always-run row
+/// (`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half) keeps working while the normal loop runs no tick. Runs in
+/// `BeforeFixedMainLoop`, last of the capture layer (`CaptureSet::Control`), so a Resume click captured this frame is processed this frame.
+/// `run_schedule(FixedMain)` runs the same systems the loop does, with the generic `Time` still `Time<Virtual>` (delta 0 while paused);
+/// every sim-only group sits behind the `SimActive` latch, which is `false` here, and `SimTick` does not advance. A frame where the hold was just
+/// taken (clock stopped, `Time<Virtual>` not yet paused) runs this **and** the normal ticks: correct, each tick latches on its own.
+pub fn control_tick_system(world: &mut World) {
+    if sim_held(world) {
+        world.run_schedule(FixedMain);
+    }
+}
+
+/// Inserts [`SimTick`] and advances it in `FixedFirst`, and runs the control tick.
 pub struct SimTickPlugin;
 
 impl Plugin for SimTickPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SimTick>()
             .init_resource::<SimActive>()
-            .add_systems(FixedFirst, (latch_sim_active, advance_sim_tick.run_if(resource_equals(SimActive(true)))).chain());
+            .add_systems(FixedFirst, (latch_sim_active, advance_sim_tick.run_if(resource_equals(SimActive(true)))).chain())
+            .add_systems(RunFixedMainLoop, control_tick_system.in_set(crate::runtime::schedule::CaptureSet::Control));
     }
 }

@@ -13,8 +13,8 @@
 //! **No race between the bag and the bar.** [`bar_assign_click_system`] (`CaptureSet::Ui`, right after `inventory_slot_click_system`, before all of `Update`) is the one
 //! owner of bar-slot clicks while the mode is on; it only *writes* a handoff (`assign_handoff`, `assign_end`) before `Update` (the capture layer).
 //! `default_panel_actions_system` (Execute) turns the handoff into `AssignBarSlot` / `ClearBarSlot` and ends the mode, even when a rule owns
-//! the event. `action_bar_input_system` runs later in the frame and treats a click as consumed while the mode is on, so a click in the mode never
-//! uses a slot nor emits `on_cooldown`. Cancels that depend on state (the bag closed, a pause, the item left the bag) are derived every
+//! the event. `action_bar_click_capture_system` runs right after it (same capture layer) and records no slot click while the mode is on, so a click
+//! in the mode never uses a slot nor emits `on_cooldown`. Cancels that depend on state (the bag closed, a pause, the item left the bag) are derived every
 //! frame by [`bar_assign_sync_system`] (`PostExecute`), never from a list of actions.
 
 use std::collections::BTreeMap;

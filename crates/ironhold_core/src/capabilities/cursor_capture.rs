@@ -22,6 +22,11 @@
 //!
 //! Cosmetic window state only: this system never pushes to the `ActionQueue`.
 //!
+//! **Capture layer** (fixed-tick plan, Phase 4b): the system runs once per frame in `CaptureSet::Cursor`, after the `SimInput` capture and the UI
+//! capture and before the control tick. The `SimInput` capture records each mouse edge together with `CursorLockState::locked` as it was
+//! *before* this system ran, so the click that captures the cursor is never also a shot for a mouse-button action bar slot, however many
+//! frames pass before the next tick. Its `cursor.lock_lost` event is therefore written before the tick's `World` events.
+//!
 //! **It is the only writer of `CursorOptions` in the engine.** The release branch below writes whenever
 //! the cursor is grabbed or hidden while no capture is wanted, so a second writer (another system that
 //! hides the cursor) would make it write every frame, and on the web every write re-requests pointer

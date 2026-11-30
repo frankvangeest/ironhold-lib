@@ -249,6 +249,9 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             ("KeyCode", world.resource_id::<ButtonInput<KeyCode>>()),
             ("MouseButton", world.resource_id::<ButtonInput<MouseButton>>()),
             ("MouseMotion", world.resource_id::<Messages<bevy::input::mouse::MouseMotion>>()),
+            ("InputActionMessage", world.resource_id::<Messages<InputActionMessage>>()),
+            ("SimInput", world.resource_id::<ironhold_core::runtime::sim_input::SimInput>()),
+            ("SimActive", world.resource_id::<ironhold_core::runtime::sim_tick::SimActive>()),
             ("LoadedKeyBindings", world.resource_id::<ironhold_core::runtime::LoadedKeyBindings>()),
             ("LoadedGamepadBindings", world.resource_id::<ironhold_core::runtime::LoadedGamepadBindings>()),
             ("CurrentTarget", world.resource_id::<ironhold_core::capabilities::action_bar::CurrentTarget>()),
@@ -302,10 +305,13 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             for set in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
                 check(format!("EmitSet::{set:?}"), set.intern());
             }
-            for set in [CaptureSet::Latch, CaptureSet::Ui] {
+            for set in [CaptureSet::Latch, CaptureSet::Ui, CaptureSet::Cursor, CaptureSet::Control] {
                 check(format!("CaptureSet::{set:?}"), set.intern());
             }
-            for set in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
+            for set in [
+                GameStreamSet::World, GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents,
+                GameStreamSet::Backend, GameStreamSet::Stats,
+            ] {
                 check(format!("GameStreamSet::{set:?}"), set.intern());
             }
         }
@@ -334,10 +340,13 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
         for s in [EmitSet::Scene, EmitSet::Game, EmitSet::DirectActions, EmitSet::Dialogue] {
             record(&format!("EmitSet::{s:?}"), s.intern());
         }
-        for s in [CaptureSet::Latch, CaptureSet::Ui] {
+        for s in [CaptureSet::Latch, CaptureSet::Ui, CaptureSet::Cursor, CaptureSet::Control] {
             record(&format!("CaptureSet::{s:?}"), s.intern());
         }
-        for s in [GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents, GameStreamSet::Backend, GameStreamSet::Stats] {
+        for s in [
+            GameStreamSet::World, GameStreamSet::Targeting, GameStreamSet::ActionBar, GameStreamSet::Interact, GameStreamSet::DelayedEvents,
+            GameStreamSet::Backend, GameStreamSet::Stats,
+        ] {
             record(&format!("GameStreamSet::{s:?}"), s.intern());
         }
 

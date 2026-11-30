@@ -94,8 +94,10 @@ pub fn sim_running(clock: Res<SimClock>) -> bool {
 
 /// Keeps every `Messages<T>` buffer flowing while the sim is held.
 ///
-/// Bevy only swaps/clears message buffers after a `FixedUpdate` pass (`signal_message_update_system` runs in
-/// `FixedPostUpdate`), and a paused `Time<Virtual>` runs zero fixed ticks, so without this every buffer
+/// Since fixed-tick Phase 4b the control tick (one `FixedMain` run per held frame) already fires the update signal, so this is redundant but
+/// harmless (the signal is idempotent: one swap per frame however often it is armed); it stays as the guard for a held frame the control tick
+/// did not run. Bevy only swaps/clears message buffers after a `FixedUpdate` pass (`signal_message_update_system` runs in
+/// `FixedPostUpdate`), and a paused `Time<Virtual>` runs zero *normal* fixed ticks; without this every buffer
 /// (pointer hits, cursor/mouse motion, asset events, `UiEvent`/`GameEvent`) would grow for the whole pause: several MB
 /// per minute on a pause screen that may sit open for ten minutes, and WASM linear memory never shrinks. Re-arming the
 /// signal each held frame makes the update system run every frame, exactly as it does when there is no fixed

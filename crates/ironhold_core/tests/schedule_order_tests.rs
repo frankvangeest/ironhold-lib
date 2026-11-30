@@ -61,11 +61,6 @@ fn the_documented_systems_are_in_the_documented_sets() {
     let r = report();
     let expect: &[(&str, &[&str])] = &[
         ("EmitSet::Scene", &["check_project_loaded", "spawn_scene_v2"]),
-        ("EmitSet::DirectActions", &["resolve_pending_behaviors_system", "despawn_timer_system"]),
-        ("EmitSet::Dialogue", &["dialogue_tick_system"]),
-        ("GameStreamSet::Targeting", &["click_select_system", "tab_targeting_system", "target_auto_clear_system", "aim_target_system"]),
-        ("GameStreamSet::ActionBar", &["action_bar_input_system", "action_bar_visual_system"]),
-        ("GameStreamSet::Interact", &["interactable_system", "cursor_capture_system"]),
         ("GameStreamSet::Backend", &["load_backend_config_system", "backend_glue_system"]),
         ("GameplaySet::Interpret", &["fsm_interpreter_system", "entity_fsm_interpreter_system"]),
         (
@@ -90,9 +85,31 @@ fn the_documented_systems_are_in_the_documented_sets() {
         }
     }
     // GameplaySet::Emit contains every Emit sub-set's systems (nested membership).
-    for sub in ["EmitSet::Scene", "EmitSet::DirectActions", "EmitSet::Dialogue", "GameStreamSet::Interact"] {
+    for sub in ["EmitSet::Scene", "GameStreamSet::Backend"] {
         for sys in r.members.get(sub).unwrap() {
             assert!(r.in_set("GameplaySet::Emit", sys), "`{sys}` ({sub}) must also be inside GameplaySet::Emit");
+        }
+    }
+    // Fixed-tick plan, Phase 4b: the rest of `Emit` runs in the fixed tick.
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    let expect_fixed: &[(&str, &[&str])] = &[
+        ("EmitSet::DirectActions", &["resolve_pending_behaviors_system", "despawn_timer_system"]),
+        ("EmitSet::Dialogue", &["dialogue_tick_system"]),
+        ("GameStreamSet::World", &["collectible_system", "trigger_zone_system", "npc_behavior_system"]),
+        ("GameStreamSet::Targeting", &["target_click_apply_system", "tab_targeting_system", "target_auto_clear_system", "aim_target_apply_system"]),
+        ("GameStreamSet::ActionBar", &["cooldown_tick_system", "action_bar_input_system"]),
+        ("GameStreamSet::Interact", &["interactable_system"]),
+        ("GameStreamSet::DelayedEvents", &["tick_delayed_events_system"]),
+    ];
+    for (set, systems) in expect_fixed {
+        for sys in *systems {
+            assert!(fixed.in_set(set, sys), "`{sys}` must be a member of {set} in FixedUpdate");
+        }
+    }
+    for sub in ["EmitSet::DirectActions", "EmitSet::Dialogue", "GameStreamSet::Interact", "GameStreamSet::Targeting", "GameStreamSet::ActionBar"] {
+        for sys in fixed.members.get(sub).unwrap() {
+            assert!(fixed.in_set("GameplaySet::Emit", sys), "`{sys}` ({sub}) must also be inside GameplaySet::Emit in FixedUpdate");
         }
     }
 }
@@ -103,24 +120,16 @@ fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     assert_set_before(&r, "GameplaySet::Emit", "GameplaySet::Interpret");
     assert_set_before(&r, "GameplaySet::Interpret", "GameplaySet::Execute");
     assert_set_before(&r, "GameplaySet::Execute", "GameplaySet::PostExecute");
-    // Inside Emit: Scene first, then Game, then DirectActions, then Dialogue (the UI writers left `Update` for the capture layer).
+    // Inside `Update`'s Emit: the scene stream first, then the backend's online replies. Everything else of `Emit` left for the fixed tick
+    // (fixed-tick plan, Phases 1, 4a and 4b): `the_fixed_tick_emit_stream_...` below pins its order there.
     assert_set_before(&r, "EmitSet::Scene", "EmitSet::Game");
-    assert_set_before(&r, "EmitSet::Game", "EmitSet::DirectActions");
-    assert_set_before(&r, "EmitSet::DirectActions", "EmitSet::Dialogue");
-    // The game stream in `Update`: input, then the backend's online replies. The delayed events and the stat pipeline left it for the
-    // `FixedUpdate` chain (fixed-tick plan, Phase 1): `the_fixed_tick_timers_...` below pins their order there.
-    assert_set_before(&r, "GameStreamSet::Targeting", "GameStreamSet::ActionBar");
-    assert_set_before(&r, "GameStreamSet::ActionBar", "GameStreamSet::Interact");
-    assert_set_before(&r, "GameStreamSet::Interact", "GameStreamSet::Backend");
     // Chains inside the sets.
     assert_chain(&r, &["check_project_loaded", "spawn_scene_v2"]);
-    assert_chain(&r, &["resolve_pending_behaviors_system", "despawn_timer_system"]);
     assert_chain(&r, &["fsm_interpreter_system", "entity_fsm_interpreter_system"]);
     assert_chain(&r, &["flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_threshold_system"]);
-    assert_chain(&r, &["action_bar_input_system", "action_bar_visual_system"]);
-    // The old transitive guarantee, now explicit: targeting runs before the action bar, and both before the interpreters.
-    assert_chain(&r, &["target_auto_clear_system", "action_bar_input_system"]);
-    assert!(r.last_pos("action_bar_visual_system") < r.first_pos("fsm_interpreter_system"));
+    // The projections that left the game stream no longer carry `GameplaySet` membership (Phase 4b).
+    assert!(!r.in_set("GameplaySet::Emit", "action_bar_visual_system"));
+    assert!(!r.in_set("GameplaySet::Emit", "dialogue_panel_system"));
     // Item system S6: the bar-slot click owner runs before the action bar's input, or a click consumed by assign mode could also use the slot:
     // it runs in the capture layer, before all of `Update` (pinned by `the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order`).
     // and the assign mode's derived cancels settle before the refresh that draws the slots
@@ -156,18 +165,112 @@ fn the_fixed_tick_timers_run_after_the_world_events_and_before_motion() {
         &fixed,
         &[
             "npc_behavior_system", "tick_delayed_events_system", "stat_modifier_system", "stat_regen_system",
-            "stat_effective_value_system", "cooldown_tick_system", "motion_system",
+            "stat_effective_value_system", "motion_system",
         ],
     );
     let update = report();
-    for moved in ["tick_delayed_events_system", "stat_modifier_system", "stat_regen_system", "cooldown_tick_system"] {
+    for moved in [
+        "tick_delayed_events_system", "stat_modifier_system", "stat_regen_system", "cooldown_tick_system",
+        "despawn_timer_system", "dialogue_tick_system", "resolve_pending_behaviors_system",
+    ] {
         assert!(!update.systems.iter().any(|s| s.short == moved), "`{moved}` must not also run in Update");
+        assert!(fixed.systems.iter().any(|s| s.short == moved), "`{moved}` runs in FixedUpdate");
     }
-    // despawn timers and dialogue stay in `Update` until Phase 4 (moving only the timer would invert D3's ActionQueue push order).
-    for stays in ["despawn_timer_system", "dialogue_tick_system"] {
-        assert!(update.systems.iter().any(|s| s.short == stays), "`{stays}` stays in Update in Phase 1");
-        assert!(!fixed.systems.iter().any(|s| s.short == stays), "`{stays}` must not be in FixedUpdate yet");
+    // The dialogue panel is the projection of the sim half: it stays in `Update`.
+    assert!(update.systems.iter().any(|s| s.short == "dialogue_panel_system"));
+    assert!(!fixed.systems.iter().any(|s| s.short == "dialogue_panel_system"));
+}
+
+/// Fixed-tick plan, Phase 4b: the whole `Emit` stream in the fixed tick keeps D3's internal order: the world events first, then targeting
+/// (click, Tab, auto-clear, crosshair), the action bar (cooldowns, then input), interact, the delayed events, the stats; then behaviour
+/// activation and despawn timers, then the dialogue sim half; all before the interpreters' phase (`Interpret` stays in `Update`).
+#[test]
+fn the_fixed_tick_emit_stream_runs_in_the_documented_order() {
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    assert_chain(&fixed, &["collectible_system", "trigger_zone_system", "npc_behavior_system"]);
+    assert_set_before(&fixed, "GameStreamSet::World", "GameStreamSet::Targeting");
+    assert_set_before(&fixed, "GameStreamSet::Targeting", "GameStreamSet::ActionBar");
+    assert_set_before(&fixed, "GameStreamSet::ActionBar", "GameStreamSet::Interact");
+    assert_set_before(&fixed, "GameStreamSet::Interact", "GameStreamSet::DelayedEvents");
+    assert_set_before(&fixed, "GameStreamSet::DelayedEvents", "GameStreamSet::Stats");
+    assert_set_before(&fixed, "GameStreamSet::Stats", "EmitSet::DirectActions");
+    assert_set_before(&fixed, "EmitSet::DirectActions", "EmitSet::Dialogue");
+    // Inside the groups: click -> tab -> auto-clear -> crosshair (the crosshair still wins over Tab; the auto-clear runs between them, ungated).
+    assert_chain(&fixed, &["target_click_apply_system", "tab_targeting_system", "target_auto_clear_system", "aim_target_apply_system"]);
+    assert_chain(&fixed, &["cooldown_tick_system", "action_bar_input_system"]);
+    // Activation, then despawn (docs/30, "What order your actions run in").
+    assert_chain(&fixed, &["resolve_pending_behaviors_system", "despawn_timer_system"]);
+    // `World` is first in `Emit`: pickups and trigger zones are read before the action bar and interact, as they always were.
+    assert!(fixed.last_pos("npc_behavior_system") < fixed.first_pos("target_click_apply_system"));
+    assert!(fixed.last_pos("npc_behavior_system") < fixed.first_pos("interactable_system"));
+}
+
+/// Fixed-tick plan, Phase 4b (Approach 6): the whitelist. A tick that runs while the clock is held moves only the always-run row, so a set
+/// condition (the `SimActive` latch) may sit only on a group with no always-run member, never on `Targeting`, `DirectActions` or `Dialogue`
+/// (their always-run members would be skipped too).
+#[test]
+fn the_sim_active_set_condition_sits_on_exactly_the_groups_with_no_always_run_member() {
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    let mut with_condition = fixed.set_conditions.clone();
+    with_condition.sort();
+    assert_eq!(
+        with_condition,
+        vec![
+            "GameStreamSet::ActionBar".to_string(),
+            "GameStreamSet::DelayedEvents".to_string(),
+            "GameStreamSet::Interact".to_string(),
+            "GameStreamSet::Stats".to_string(),
+            "GameStreamSet::World".to_string(),
+        ],
+        "the groups that carry the latch as a set condition"
+    );
+    for mixed in ["GameStreamSet::Targeting", "EmitSet::DirectActions", "EmitSet::Dialogue"] {
+        assert!(!fixed.set_conditions.iter().any(|s| s == mixed), "{mixed} has an always-run member: it gets per-system conditions only");
     }
+    // The per-system conditions of the mixed groups: the gated members read the latch (through their run condition), the always-run members do not.
+    for gated in ["target_click_apply_system", "tab_targeting_system", "aim_target_apply_system", "despawn_timer_system"] {
+        assert!(fixed.system(gated).cond_reads.contains("SimActive"), "`{gated}` must carry `run_if(sim_active)` (it sits in a mixed group)");
+    }
+    for always in ["target_auto_clear_system", "resolve_pending_behaviors_system", "dialogue_tick_system"] {
+        assert!(!fixed.system(always).cond_reads.contains("SimActive"), "`{always}` is always-run: no `run_if(sim_active)`");
+    }
+}
+
+/// Fixed-tick plan, Phase 4a follow-up (the access-based gated-reader test): a system under the `SimActive` latch must not own a `MessageReader`,
+/// or it would lose (or replay) the messages of the ticks it skipped. Persistent queues drained ungated (`CollisionEventQueue`, `NpcHitQueue`) and
+/// an in-body gate in an always-run system (the dialogue sim half) are the two allowed patterns. The one named exception is
+/// `player_movement_system`: its single `InputActionMessage` writer is in the same gated chain.
+#[test]
+fn no_system_under_the_latch_owns_a_message_reader() {
+    use std::collections::BTreeSet;
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    let gated_groups = ["GameStreamSet::World", "GameStreamSet::ActionBar", "GameStreamSet::Interact", "GameStreamSet::DelayedEvents", "GameStreamSet::Stats"];
+    let mut gated: BTreeSet<String> = gated_groups.iter().flat_map(|g| fixed.members.get(*g).cloned().unwrap_or_default()).collect();
+    for name in [
+        "gamepad_bind_system", "update_player_speed_system", "input_translator_system", "player_movement_system", "player_view_box_clamp_system",
+        "target_click_apply_system", "tab_targeting_system", "aim_target_apply_system", "despawn_timer_system", "motion_system",
+    ] {
+        gated.insert(name.to_string());
+    }
+    let streams = ["UiEvent", "GameEvent", "SceneEvent", "InputActionMessage"];
+    let named_exceptions = ["player_movement_system"];
+    let offenders: Vec<String> = fixed
+        .systems
+        .iter()
+        .filter(|s| gated.contains(&s.short))
+        .filter(|s| streams.iter().any(|st| s.reads.contains(st) && !s.writes.contains(st)))
+        .filter(|s| !named_exceptions.contains(&s.short.as_str()))
+        .map(|s| format!("{} (reads {:?}, writes {:?})", s.short, s.reads, s.writes))
+        .collect();
+    assert!(offenders.is_empty(), "gated systems that read a message stream (use a persistent queue or an in-body gate):\n  {}", offenders.join("\n  "));
+    // Self-check: the scan sees the exception, so it is not vacuous.
+    assert!(
+        fixed.system("player_movement_system").reads.contains("InputActionMessage"),
+        "the scan must see `player_movement_system` read its message stream"
+    );
 }
 
 #[test]
@@ -321,13 +424,29 @@ fn every_edge_triggered_input_system_reads_the_pause_clock() {
     // cannot replace them). A new input system that emits pipeline messages without reading `SimClock` would keep
     // acting while the game is paused: see the pause rule in `crates/ironhold_core/src/CLAUDE.md`.
     let r = report();
-    let gated = [
-        "interactable_system", "click_select_system", "tab_targeting_system", "action_bar_input_system",
-        "cursor_capture_system", "aim_target_system", "first_person_camera_system", "fly_camera_system", "dialogue_tick_system",
-    ];
+    // What is left of the `Update` input systems (the camera look systems); the rest moved to the fixed tick and the capture layer in Phase 4b.
+    let gated = ["first_person_camera_system", "fly_camera_system"];
     for name in gated {
         let s = r.system(name);
         assert!(s.reads.contains("SimClock") || s.cond_reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
+    }
+    // The fixed tick's edge systems are gated by the `SimActive` latch: a set condition (`ActionBar`, `Interact`: pinned by
+    // `the_sim_active_set_condition_sits_on_exactly_...`) or a per-system condition; the dialogue sim half gates itself in its body.
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    for name in ["interactable_system", "action_bar_input_system"] {
+        let group = if name == "interactable_system" { "GameStreamSet::Interact" } else { "GameStreamSet::ActionBar" };
+        assert!(fixed.in_set(group, name) && fixed.set_conditions.iter().any(|s| s == group), "`{name}` must sit in {group}, which carries the latch");
+    }
+    for name in ["target_click_apply_system", "tab_targeting_system", "aim_target_apply_system"] {
+        assert!(fixed.system(name).cond_reads.contains("SimActive"), "`{name}` must carry the latch as a run condition (pause gate)");
+    }
+    assert!(fixed.system("dialogue_tick_system").reads.contains("UiEvent"), "the dialogue sim half reads UiEvent and gates itself in its body");
+    // The capture-side half of the same input (click, crosshair, slot click, cursor) reads the clock itself.
+    let mut app = setup_test_app();
+    let capture = support::inspect_schedule(&mut app, bevy::app::RunFixedMainLoop);
+    for name in ["click_select_capture_system", "aim_target_capture_system", "action_bar_click_capture_system", "cursor_capture_system"] {
+        assert!(capture.system(name).reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
     }
     // Inventory: anything reading a keyboard/mouse resource AND writing pipeline messages must be gated, unless it is a
     // UI writer that must keep working while paused (the pause/resume key itself comes through `global_input_system`): those live in the
@@ -469,12 +588,12 @@ const DEAD_EDGE_ALLOWLIST: &[(&str, &str, &str)] = &[
     ("Update", "DelayedEvents", "`GameStreamSet::DelayedEvents` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
     ("Update", "Stats", "`GameStreamSet::Stats` is empty in `Update` since Phase 1 (its systems run in `FixedUpdate`); the set stays configured as an order point"),
     ("Update", "World", "`GameStreamSet::World` is empty in `Update` since Phase 4a (the world events run in `FixedUpdate`); the set stays configured as an order point"),
-    ("FixedUpdate", "Targeting", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
-    ("FixedUpdate", "ActionBar", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
-    ("FixedUpdate", "Interact", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
+    ("Update", "Targeting", "`GameStreamSet::Targeting` is empty in `Update` since Phase 4b (it runs in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "ActionBar", "`GameStreamSet::ActionBar` is empty in `Update` since Phase 4b (it runs in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "Interact", "`GameStreamSet::Interact` is empty in `Update` since Phase 4b (it runs in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "DirectActions", "`EmitSet::DirectActions` is empty in `Update` since Phase 4b (behaviour activation and despawn timers run in `FixedUpdate`); the set stays configured as an order point"),
+    ("Update", "Dialogue", "`EmitSet::Dialogue` is empty in `Update` since Phase 4b (the dialogue sim half runs in `FixedUpdate`, its panel projection in `Update` has no set); the set stays configured as an order point"),
     ("FixedUpdate", "Backend", "configured in `FixedUpdate` by Phase 4a; `backend_glue` is Phase 4d (deferred)"),
-    ("FixedUpdate", "DirectActions", "configured in `FixedUpdate` by Phase 4a; its systems move in with Phase 4b"),
-    ("FixedUpdate", "Dialogue", "configured in `FixedUpdate` by Phase 4a; its sim half moves in with Phase 4b"),
     ("FixedUpdate", "Interpret", "configured in `FixedUpdate` by Phase 4a; the interpreters move in with Phase 4c"),
     ("FixedUpdate", "Execute", "configured in `FixedUpdate` by Phase 4a; the executor moves in with Phase 4c"),
     ("FixedUpdate", "PostExecute", "configured in `FixedUpdate` by Phase 4a (`motion` is ordered after it); its systems move in with Phase 4c"),
@@ -522,6 +641,10 @@ const CAPTURE_UI: &[&str] = &[
     "bar_assign_click_system",
 ];
 
+/// Phase 4b additions to `CaptureSet::Ui`, in their documented order after the six above: the slot click, then the click and the crosshair
+/// (they all write `SimInput`).
+const CAPTURE_UI_SIM: &[&str] = &["action_bar_click_capture_system", "click_select_capture_system", "aim_target_capture_system"];
+
 #[test]
 fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
     use bevy::app::RunFixedMainLoop;
@@ -532,8 +655,18 @@ fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
         assert!(r.in_set("CaptureSet::Ui", sys), "`{sys}` must be a member of CaptureSet::Ui in RunFixedMainLoop");
     }
     // The latch first (the join trigger consumes its press from it), then the UI chain in its documented order.
+    for sys in CAPTURE_UI_SIM {
+        assert!(r.in_set("CaptureSet::Ui", sys), "`{sys}` must be a member of CaptureSet::Ui in RunFixedMainLoop");
+    }
+    assert!(r.in_set("CaptureSet::Cursor", "cursor_capture_system"), "the cursor capture has its own slot after Ui (insertion order must not decide)");
+    assert!(r.in_set("CaptureSet::Control", "control_tick_system"), "the control tick is the last of the capture layer");
     let mut chain = vec!["sim_input_capture_system"];
     chain.extend(CAPTURE_UI);
+    chain.extend(CAPTURE_UI_SIM);
+    // The latch first, then the UI chain, then `cursor_capture_system` (it needs the lock state *before* it ran, recorded by the latch), then
+    // the control tick (a Resume click captured this frame is processed this frame).
+    chain.push("cursor_capture_system");
+    chain.push("control_tick_system");
     assert_chain(&r, &chain);
     // The load-bearing property: all of it runs before the fixed loop itself (not just in the right order among themselves; the chain alone
     // could be dropped and insertion order would still pass the check above).
@@ -550,13 +683,14 @@ fn the_capture_layer_runs_before_the_fixed_loop_in_the_documented_order() {
     }
     // The two that read a clicked slot are gated on the pause clock in their bodies; the UI buttons and the global keys must keep working
     // while paused (the pause/resume key itself comes through `global_input_system`).
-    for name in ["inventory_slot_click_system", "bar_assign_click_system"] {
+    for name in ["inventory_slot_click_system", "bar_assign_click_system", "action_bar_click_capture_system", "click_select_capture_system"] {
         assert!(r.system(name).reads.contains("SimClock"), "`{name}` must read SimClock (pause gate)");
     }
     // The same inventory `every_edge_triggered_input_system_reads_the_pause_clock` makes over `Update`, over the capture layer: anything that
     // reads a key or mouse resource and writes pipeline messages must read the clock, except the four that must work while paused (the pause
     // and resume keys and buttons come through them).
     let may_act_while_paused = ["global_input_system", "unclaimed_gamepad_trigger_system", "button_system", "icon_button_click_system"];
+    // `sim_input_capture_system` and `cursor_capture_system` write no `UiEvent` (the cursor capture writes a `GameEvent` and reads the clock).
     let ungated: Vec<String> = r
         .systems
         .iter()
@@ -619,7 +753,7 @@ fn every_capture_layer_pipeline_system_is_in_a_capture_set() {
         .systems
         .iter()
         .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)) || s.reads.iter().any(|w| PIPELINE_READS.contains(w)))
-        .filter(|s| !(r.in_set("CaptureSet::Ui", &s.short) || r.in_set("CaptureSet::Latch", &s.short)))
+        .filter(|s| !["Latch", "Ui", "Cursor", "Control"].iter().any(|set| r.in_set(&format!("CaptureSet::{set}"), &s.short)))
         .map(|s| format!("{} (reads {:?}, writes {:?})", s.short, s.reads, s.writes))
         .collect();
     assert!(missing.is_empty(), "RunFixedMainLoop systems that touch the pipeline but are in no CaptureSet:\n  {}", missing.join("\n  "));
@@ -639,9 +773,15 @@ fn no_fixed_tick_system_polls_an_input_edge_and_emits_pipeline_messages_without_
         .iter()
         .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
         .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)))
+        // `tab_targeting_system` reads the Shift keys' held state (level state, read live by rule); its edge comes from `SimInput`.
+        .filter(|s| s.short != "tab_targeting_system")
         .map(|s| s.short.clone())
         .collect();
     assert!(polling.is_empty(), "FixedUpdate systems polling `ButtonInput` and writing pipeline messages (read `SimInput` instead): {polling:?}");
+    assert!(
+        fixed.system("tab_targeting_system").reads.contains("SimInput"),
+        "the named exception reads its edge through `SimInput`, so the exception stays honest"
+    );
     let mut app = setup_test_app();
     let capture = support::inspect_schedule(&mut app, RunFixedMainLoop);
     let ungated_outside_ui: Vec<String> = capture
@@ -649,8 +789,8 @@ fn no_fixed_tick_system_polls_an_input_edge_and_emits_pipeline_messages_without_
         .iter()
         .filter(|s| ["KeyCode", "MouseButton", "MouseMotion"].iter().any(|i| s.reads.contains(i)))
         .filter(|s| s.writes.iter().any(|w| PIPELINE_WRITES.contains(w)))
-        .filter(|s| !capture.in_set("CaptureSet::Ui", &s.short))
+        .filter(|s| !capture.in_set("CaptureSet::Ui", &s.short) && !capture.in_set("CaptureSet::Cursor", &s.short))
         .map(|s| s.short.clone())
         .collect();
-    assert!(ungated_outside_ui.is_empty(), "RunFixedMainLoop input pollers outside `CaptureSet::Ui`: {ungated_outside_ui:?}");
+    assert!(ungated_outside_ui.is_empty(), "RunFixedMainLoop input pollers outside `CaptureSet::Ui` / `Cursor`: {ungated_outside_ui:?}");
 }

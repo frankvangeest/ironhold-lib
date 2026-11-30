@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use bevy::input::gamepad::Gamepad;
 use crate::capabilities::player::{BoundGamepad, CharacterController};
+use crate::runtime::sim_input::SimInputRead;
 use crate::capabilities::inventory::{has_item, LoadedInventoryUi, PlayerInventory};
 use crate::runtime::messages::*;
 use crate::runtime::scene_manager::SpawnId;
@@ -30,7 +31,8 @@ pub struct Interactable {
 /// Checks each frame whether each player is within range of any `Interactable` entity
 /// and that player's own interact key/button was just pressed. The interact key is read from
 /// each player's own `InputMap.interact` field (default: `"KeyF"`); the gamepad equivalent from
-/// `InputMap.gamepad_interact` (default: `"West"`). Runs in `Update`.
+/// `InputMap.gamepad_interact` (default: `"West"`). Runs in the fixed tick (`GameStreamSet::Interact`, behind the `SimActive` latch as a
+/// set condition); the key and button edges come from the `SimInput` latch, so a press made on a frame that runs no tick is not lost.
 ///
 /// Per-player loop (mirrors `tab_targeting_system`'s shape) — this system previously used
 /// `player_query.single()`, which fails and early-returns for *every* player the moment a scene
@@ -41,7 +43,7 @@ pub struct Interactable {
 /// landed — folds into the per-player loop exactly like `tab_targeting_system`'s own gamepad
 /// fold, so gamepad-interact works in local co-op too, not just single-player.
 pub fn interactable_system(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
+    input: SimInputRead,
     player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
     interactables: Query<(&Transform, &SpawnId, &Interactable)>,
@@ -62,12 +64,12 @@ pub fn interactable_system(
 
     for (player_transform, controller, bound) in &player_query {
         let keyboard_pressed = controller.inputs.key("interact")
-            .map(|k| keyboard_input.just_pressed(k))
+            .map(|k| input.key_just_pressed(k))
             .unwrap_or(false);
-        let gamepad = bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok());
+        let pad = bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok());
         let gamepad_interact = controller.inputs.gamepad_button("interact");
-        let gamepad_pressed = gamepad.zip(gamepad_interact)
-            .map(|(gp, btn)| gp.just_pressed(btn))
+        let gamepad_pressed = pad.zip(gamepad_interact)
+            .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
         if !keyboard_pressed && !gamepad_pressed {
             continue;

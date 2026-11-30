@@ -1195,6 +1195,7 @@ pub fn action_executor_system(
                 scene_state.active_dialogue.dialogue_path = dialogue_path.clone();
                 scene_state.active_dialogue.current_node_index = 0;
                 scene_state.active_dialogue.last_rendered_node = None;
+                scene_state.active_dialogue.armed_node = None;
                 scene_state.active_dialogue.auto_advance_timer = None;
                 scene_state.active_dialogue.handle = Some(handle);
                 game_events.write(GameEvent::Trigger(format!("dialogue.started:{}", npc_id)));
@@ -1204,6 +1205,7 @@ pub fn action_executor_system(
                     info!("Action::AdvanceDialogue");
                     scene_state.active_dialogue.current_node_index += 1;
                     scene_state.active_dialogue.last_rendered_node = None;
+                scene_state.active_dialogue.armed_node = None;
                     scene_state.active_dialogue.auto_advance_timer = None;
                 } else {
                     warn!("Action::AdvanceDialogue: no dialogue active — ignored");

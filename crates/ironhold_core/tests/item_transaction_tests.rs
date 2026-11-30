@@ -1770,6 +1770,7 @@ fn bar_item_app(bag: &[(&str, u32)]) -> BarItem {
             cooldown_secs: Some(5.0),
             cost: None,
             owner_player: None,
+            bar_id: String::new(),
         },
         ActionSlotItem("potion".to_string()),
         Interaction::None,
@@ -2044,6 +2045,7 @@ fn spawn_bar_slot(app: &mut App, key: &str, code: KeyCode, assignable: bool, do_
             cooldown_secs: Some(5.0),
             cost: None,
             owner_player: None,
+            bar_id: String::new(),
         },
         Interaction::None,
     ));

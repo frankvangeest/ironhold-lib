@@ -61,7 +61,7 @@ fn aim_app(aim_target: Option<AimTargetDef>) -> (App, Entity) {
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     let player = app
         .world_mut()
-        .spawn((Transform::default(), controller(), PlayerTarget::default()))
+        .spawn((SpawnId("player_01".to_string()), Transform::default(), controller(), PlayerTarget::default()))
         .id();
     app.world_mut().spawn((
         Transform::from_xyz(0.0, 1.6, 0.0),
