@@ -274,11 +274,14 @@ fn press_skill_and_pause(hz: f64) -> (App, u64, u64) {
     (app, before, after)
 }
 
+/// Phase 4c supersedes the 4b rule "the pause wins on a frame with no tick" (Open question 15): the pause is decided by the interpreters, which
+/// now run in the same tick as the action bar and after it (`Emit` before `Interpret`), so the key and the pause are read in one step at every frame
+/// rate: the skill fires, then the pause lands.
 #[test]
-fn a_skill_key_and_the_pause_in_one_frame_pause_wins_when_that_frame_ran_no_tick() {
+fn a_skill_key_and_the_pause_in_one_frame_fire_the_skill_then_pause_even_when_that_frame_ran_no_tick() {
     let (app, before, after) = press_skill_and_pause(144.0);
-    assert_eq!(after, before, "precondition: the frame ran no tick, so the tick never read the key");
-    assert_eq!(count(&app, "action_bar.pressed:1"), 0, "the pause landed first: the press is dropped with it");
+    assert_eq!(after, before, "precondition: the frame ran no tick, so the key and the pause wait for the same next tick");
+    assert_eq!(count(&app, "action_bar.pressed:1"), 1, "the tick reads the key (action bar, `Emit`) before the pause executes (`Execute`)");
 }
 
 #[test]
@@ -404,7 +407,7 @@ fn behaviour_activation_runs_before_a_despawn_timer_in_the_same_tick() {
     let mut app = app_at(64.0);
     app.init_resource::<Probe>();
     app.add_systems(
-        Update,
+        FixedUpdate,
         snapshot_queue.in_set(GameplaySet::Interpret).before(ironhold_core::runtime::fsm_interpreter_system),
     );
     let handle = app.world_mut().resource_mut::<Assets<StateMachineAsset>>().add(behavior_asset("behavior.started"));
@@ -417,17 +420,26 @@ fn behaviour_activation_runs_before_a_despawn_timer_in_the_same_tick() {
     assert!(activated < despawned, "activation, then despawn (docs/30, What order your actions run in): {order:?}");
 }
 
-/// The order between 4b and 4c, pinned: the scene stream is in `Update`, after the tick, so the load frame's `Update` reads `scene.ready` and
-/// a behaviour whose asset is ready starts at the first tick of the **next** frame: its `entry_actions` run after the scene's `scene.ready`
-/// actions (Open question 13's order, reached by the schedule; 4c makes it a rule). An entity behaviour bound to `scene.ready` does not see it.
+/// Phase 4c, Open question 13: a scene's `scene.ready` actions run before the behaviours' `entry_actions`, at every frame rate. The scene stream is in
+/// `Update`, after the tick, so the load frame writes `scene.ready` (and stamps the watermark) and spawns a behaviour whose asset is ready; the next tick
+/// pushes the behaviour's `entry_actions` (`DirectActions`, `Emit`) and then reads `scene.ready`, whose actions go to the front of the queue.
 #[derive(Resource, Default)]
 struct LoadFrame(bool);
 
-fn fake_scene_load(mut flag: ResMut<LoadFrame>, mut commands: Commands, mut events: MessageWriter<SceneEvent>, mut assets: ResMut<Assets<StateMachineAsset>>) {
+fn fake_scene_load(
+    mut flag: ResMut<LoadFrame>,
+    mut commands: Commands,
+    mut events: MessageWriter<SceneEvent>,
+    mut assets: ResMut<Assets<StateMachineAsset>>,
+    mut watermark: ResMut<ironhold_core::runtime::scene_manager::SceneReadyWatermark>,
+    ui: Res<Messages<UiEvent>>,
+    game: Res<Messages<GameEvent>>,
+) {
     if std::mem::take(&mut flag.0) {
-        // What `spawn_scene_v2` does on the load frame: spawn the scene's entities (a behaviour whose asset is ready) and write `scene.ready`.
+        // What `spawn_scene_v2` does on the load frame: spawn the scene's entities (a behaviour whose asset is ready), stamp the streams and write `scene.ready`.
         let handle = assets.add(behavior_asset("behavior.started"));
         commands.spawn((SpawnId("npc_1".to_string()), PendingBehavior(handle)));
+        watermark.stamp(&ui, &game);
         events.write(SceneEvent::Ready("t".to_string()));
     }
 }
@@ -466,17 +478,17 @@ fn the_load_frame_orders_ready_actions_before_behaviour_start(hz: f64, zero_tick
     assert!(seen.iter().any(|n| n == "behavior.started"), "the behaviour started: {seen:?}");
     assert!(
         position(&app, "scene.ready.rule") < position(&app, "behavior.started"),
-        "scene.ready actions run before the behaviour's entry_actions between 4b and 4c: {seen:?}"
+        "scene.ready actions run before the behaviour's entry_actions: {seen:?}"
     );
 }
 
 #[test]
-fn between_4b_and_4c_scene_ready_runs_before_behaviour_start_at_60_hz() {
+fn scene_ready_runs_before_behaviour_start_at_60_hz() {
     the_load_frame_orders_ready_actions_before_behaviour_start(60.0, false);
 }
 
 #[test]
-fn between_4b_and_4c_scene_ready_runs_before_behaviour_start_at_144_hz() {
+fn scene_ready_runs_before_behaviour_start_at_144_hz() {
     the_load_frame_orders_ready_actions_before_behaviour_start(144.0, true);
 }
 
@@ -586,8 +598,11 @@ fn hold(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().hold(ironhold_core::runtime::PauseHold::Menu);
 }
 
+/// Releases the hold, then runs the tick that unpauses `Time<Virtual>` (`apply_sim_clock_system` is in the tick since Phase 4c; that tick still
+/// latches off), so the next hand-run tick is active.
 fn release(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().release(ironhold_core::runtime::PauseHold::Menu);
+    fixed_main(app);
 }
 
 /// The gate tests below each hand **one** edge to a tick with the latch off (the clock is held and a tick is run by hand: the control-tick path

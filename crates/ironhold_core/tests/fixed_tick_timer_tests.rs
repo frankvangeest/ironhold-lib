@@ -213,7 +213,7 @@ fn the_debug_state_exposes_the_sim_tick() {
 #[derive(Resource, Default)]
 struct EmitBar(bool);
 
-/// Stands in for an action-bar event: a `GameEvent` written by the `Update` game stream, in the set the action bar sits in.
+/// Stands in for an action-bar event: a `GameEvent` written by the tick's game stream, in the set the action bar sits in.
 fn emit_bar(mut armed: ResMut<EmitBar>, mut writer: MessageWriter<GameEvent>) {
     if armed.0 {
         armed.0 = false;
@@ -222,14 +222,13 @@ fn emit_bar(mut armed: ResMut<EmitBar>, mut writer: MessageWriter<GameEvent>) {
 }
 
 #[test]
-fn a_delayed_event_is_now_read_before_a_same_frame_action_bar_event() {
-    // The interim order change of fixed-tick Phase 1 (docs/30 "What the rules read in a frame"): a delayed event fires in the tick,
-    // which runs before `Update`, so the interpreters read it before the `Update` game stream's action-bar event. Before the change
-    // `DelayedEvents` followed `ActionBar` in `Update`, so the bar event came first. The FSM runs both rules, so the *last* executed
+fn an_action_bar_event_is_read_before_a_same_step_delayed_event() {
+    // The interim inversion of fixed-tick Phase 1 is gone since Phase 4b: the action bar and the delayed events are both in the tick, in D3's order
+    // (`ActionBar` before `DelayedEvents`), so the bar event is read first and the delayed event last. The FSM runs both rules, so the *last* executed
     // action tells which event was read last.
     let mut app = app_at(64.0);
     app.init_resource::<EmitBar>()
-        .add_systems(Update, emit_bar.in_set(ironhold_core::runtime::schedule::GameStreamSet::ActionBar));
+        .add_systems(FixedUpdate, emit_bar.in_set(ironhold_core::runtime::schedule::GameStreamSet::ActionBar));
     let fsm = StateMachineAsset {
         schema_version: 1,
         initial_state: "a".to_string(),
@@ -247,7 +246,7 @@ fn a_delayed_event_is_now_read_before_a_same_frame_action_bar_event() {
     app.update();
     let debug = app.world().resource::<ironhold_core::DebugState>();
     assert_eq!(
-        debug.last_action, "Log(\"bar\")",
-        "the delayed event (written by the tick) must be read before the action-bar event (written in Update), so \"bar\" runs last"
+        debug.last_action, "Log(\"delayed\")",
+        "the action-bar event is read before the delayed event (D3's order, in the tick), so \"delayed\" runs last"
     );
 }

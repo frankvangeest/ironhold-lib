@@ -46,8 +46,11 @@ fn hold_menu(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
 }
 
+/// Releases the hold. Since Phase 4c `apply_sim_clock_system` runs in the tick, so `Time<Virtual>` is unpaused by the first tick after the
+/// release, which still latches off (the latch reads `Time<Virtual>` live at its start): that tick is run here, so the next one is active.
 fn release_menu(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+    fixed_main(app);
 }
 
 /// A falling ball in a world with gravity, warmed up so Rapier owns it.
@@ -85,7 +88,8 @@ fn the_latch_follows_the_clock_and_gates_the_sim_tick() {
     assert!(!active(&app), "a held clock latches inactive");
     assert_eq!(ticks(&app), running, "an inactive tick does not advance SimTick");
 
-    release_menu(&mut app);
+    // Only `FixedFirst` runs here (no `apply_sim_clock_system` ever paused `Time<Virtual>`), so the plain release is enough.
+    app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
     app.world_mut().run_schedule(FixedFirst);
     assert!(active(&app));
     assert_eq!(ticks(&app), running + 1, "an active tick advances SimTick by one");

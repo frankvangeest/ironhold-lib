@@ -1492,7 +1492,7 @@ fn sell_n_asks_first_and_sells_only_the_clicked_stack() {
     assert_eq!(bag_count(&app, "potion"), 15, "only the clicked stack of 10");
     assert_eq!(gold_now(&app), 50.0);
     assert!(menu_state(&app).is_none());
-    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_none(), "the quantity was consumed");
+    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_empty(), "the quantity was consumed");
 }
 
 #[test]
@@ -1585,7 +1585,7 @@ fn a_rule_that_owns_destroy_item_gets_the_event_and_the_menu_quantity_does_not_l
     wait_for_confirm(&mut app);
     press_row(&mut app, MenuRowKind::Yes);
     assert_eq!(bag_count(&app, "pelt"), 4, "the rule owns the event: the built-in did not destroy");
-    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_none(), "the quantity was taken even though a rule owned the event");
+    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_empty(), "the quantity was taken even though a rule owned the event");
 }
 
 #[test]
@@ -1626,10 +1626,12 @@ fn an_authored_button_cannot_take_the_menus_quantity_for_another_verb() {
     // is a different verb and acts on every unit, and the sell keeps its own quantity.
     use ironhold_core::capabilities::panel_defaults::{DESTROY_ITEM_PREFIX, SELL_STACK_PREFIX};
     let (mut app, _slots) = menu_app(&[("potion", 8)]);
-    app.world_mut().resource_mut::<LoadedInventoryUi>().menu_action = Some((SELL_STACK_PREFIX, "potion".to_string(), 5));
+    app.world_mut().resource_mut::<LoadedInventoryUi>().menu_action = vec![(SELL_STACK_PREFIX, "potion".to_string(), 5)];
     send_click(&mut app, &format!("{DESTROY_ITEM_PREFIX}potion"));
     assert_eq!(bag_count(&app, "potion"), 0, "the destroy had no menu quantity: every unit");
-    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_some(), "the sell's quantity is still waiting for its own event");
+    // Fixed-tick plan Phase 4c: every leftover payload is cleared at the end of the first tick that reads the events, so the sell's quantity
+    // (its event never came) cannot reach a later click.
+    assert!(app.world().resource::<LoadedInventoryUi>().menu_action.is_empty(), "the unclaimed quantity did not survive the tick");
 }
 
 #[test]

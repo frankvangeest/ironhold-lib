@@ -62,20 +62,17 @@ fn the_documented_systems_are_in_the_documented_sets() {
     let expect: &[(&str, &[&str])] = &[
         ("EmitSet::Scene", &["check_project_loaded", "spawn_scene_v2"]),
         ("GameStreamSet::Backend", &["load_backend_config_system", "backend_glue_system"]),
-        ("GameplaySet::Interpret", &["fsm_interpreter_system", "entity_fsm_interpreter_system"]),
+        // Phase 4c: the render-rate tail of `Execute` and the projections of `PostExecute`; the interpreters, the executor and the sim half of
+        // `PostExecute` are checked in `FixedUpdate` below.
         (
             "GameplaySet::Execute",
-            &[
-                "flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_effective_value_system",
-                "stat_threshold_system", "drain_spawn_queue_system", "drain_dynamic_stat_ui_system", "drain_particle_effects_system",
-                "simulate_pool_system", "rebuild_pool_meshes_system", "spawn_decal_system",
-            ],
+            &["drain_dynamic_stat_ui_system", "drain_particle_effects_system", "simulate_pool_system", "rebuild_pool_meshes_system", "spawn_decal_system"],
         ),
         (
             "GameplaySet::PostExecute",
             &[
-                "npc_hit_relay_system", "inventory_ui_system", "container_ui_system", "slot_menu_sync_system", "action_bar_item_slot_system", "apply_bar_assignments_system", "bar_assign_sync_system", "audio_volume_var_system",
-                "preload_audio_system", "preload_decals_system", "clear_pool_on_scene_unload_system",
+                "inventory_ui_system", "container_ui_system", "slot_menu_sync_system", "action_bar_item_slot_system", "bar_assign_sync_system",
+                "audio_volume_var_system", "preload_audio_system", "preload_decals_system", "clear_pool_on_scene_unload_system",
             ],
         ),
     ];
@@ -90,10 +87,27 @@ fn the_documented_systems_are_in_the_documented_sets() {
             assert!(r.in_set("GameplaySet::Emit", sys), "`{sys}` ({sub}) must also be inside GameplaySet::Emit");
         }
     }
-    // Fixed-tick plan, Phase 4b: the rest of `Emit` runs in the fixed tick.
+    // The interpreters left `Update` for good: nothing of the sim half of the pipeline is registered there any more.
+    for moved in [
+        "fsm_interpreter_system", "entity_fsm_interpreter_system", "flush_pending_intent_system", "default_panel_actions_system", "action_executor_system",
+        "apply_sim_clock_system", "stat_effective_value_system", "stat_threshold_system", "drain_spawn_queue_system", "npc_hit_relay_system",
+        "apply_bar_assignments_system", "clear_tick_payloads_system",
+    ] {
+        assert_eq!(r.count(moved), 0, "`{moved}` must not also run in Update");
+    }
+    // Fixed-tick plan, Phases 4b and 4c: the whole pipeline runs in the fixed tick.
     let mut app = setup_test_app();
     let fixed = support::inspect_schedule(&mut app, FixedUpdate);
     let expect_fixed: &[(&str, &[&str])] = &[
+        ("GameplaySet::Interpret", &["fsm_interpreter_system", "entity_fsm_interpreter_system"]),
+        (
+            "GameplaySet::Execute",
+            &[
+                "flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_effective_value_system",
+                "stat_threshold_system", "drain_spawn_queue_system", "clear_tick_payloads_system",
+            ],
+        ),
+        ("GameplaySet::PostExecute", &["npc_hit_relay_system", "apply_bar_assignments_system"]),
         ("EmitSet::DirectActions", &["resolve_pending_behaviors_system", "despawn_timer_system"]),
         ("EmitSet::Dialogue", &["dialogue_tick_system"]),
         ("GameStreamSet::World", &["collectible_system", "trigger_zone_system", "npc_behavior_system"]),
@@ -117,16 +131,35 @@ fn the_documented_systems_are_in_the_documented_sets() {
 #[test]
 fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     let r = report();
-    assert_set_before(&r, "GameplaySet::Emit", "GameplaySet::Interpret");
-    assert_set_before(&r, "GameplaySet::Interpret", "GameplaySet::Execute");
+    // `Update` (the render-rate side): `Emit` (scene stream, backend replies), the render-rate tail, the projections. `Interpret` is not there.
+    assert_set_before(&r, "GameplaySet::Emit", "GameplaySet::Execute");
     assert_set_before(&r, "GameplaySet::Execute", "GameplaySet::PostExecute");
+    assert!(r.members.get("GameplaySet::Interpret").is_none_or(|m| m.is_empty()), "no interpreter runs in Update any more");
     // Inside `Update`'s Emit: the scene stream first, then the backend's online replies. Everything else of `Emit` left for the fixed tick
     // (fixed-tick plan, Phases 1, 4a and 4b): `the_fixed_tick_emit_stream_...` below pins its order there.
     assert_set_before(&r, "EmitSet::Scene", "EmitSet::Game");
-    // Chains inside the sets.
     assert_chain(&r, &["check_project_loaded", "spawn_scene_v2"]);
-    assert_chain(&r, &["fsm_interpreter_system", "entity_fsm_interpreter_system"]);
-    assert_chain(&r, &["flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_threshold_system"]);
+    // The tail keeps the order it had inside `Execute`.
+    assert_chain(&r, &["drain_dynamic_stat_ui_system", "drain_particle_effects_system", "simulate_pool_system", "rebuild_pool_meshes_system", "spawn_decal_system"]);
+    // `FixedUpdate` (the simulation): Emit -> Interpret -> Execute -> PostExecute, with the interpreters and the executor chained inside.
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    assert_set_before(&fixed, "GameplaySet::Emit", "GameplaySet::Interpret");
+    assert_set_before(&fixed, "GameplaySet::Interpret", "GameplaySet::Execute");
+    assert_set_before(&fixed, "GameplaySet::Execute", "GameplaySet::PostExecute");
+    assert_chain(&fixed, &["fsm_interpreter_system", "entity_fsm_interpreter_system"]);
+    assert_chain(
+        &fixed,
+        &[
+            "flush_pending_intent_system", "default_panel_actions_system", "action_executor_system", "apply_sim_clock_system", "stat_threshold_system",
+            "drain_spawn_queue_system", "clear_tick_payloads_system",
+        ],
+    );
+    // The payload clear is last of `Execute`: nothing may read a payload after it, and it must follow every consumer (the executor takes the join pad,
+    // `default_panel_actions_system` the menu quantities).
+    assert!(fixed.last_pos("default_panel_actions_system") < fixed.first_pos("clear_tick_payloads_system"));
+    // Motion and Rapier come after the whole pipeline (`motion` is `.after(PostExecute)`).
+    assert!(fixed.last_pos("npc_hit_relay_system") < fixed.first_pos("motion_system"));
     // The projections that left the game stream no longer carry `GameplaySet` membership (Phase 4b).
     assert!(!r.in_set("GameplaySet::Emit", "action_bar_visual_system"));
     assert!(!r.in_set("GameplaySet::Emit", "dialogue_panel_system"));
@@ -135,23 +168,26 @@ fn the_pipeline_phases_and_streams_run_in_the_documented_order() {
     // and the assign mode's derived cancels settle before the refresh that draws the slots
     assert!(r.last_pos("bar_assign_sync_system") < r.first_pos("action_bar_item_slot_system"));
     assert!(r.last_pos("slot_menu_sync_system") < r.first_pos("bar_assign_sync_system"));
-    assert!(r.last_pos("apply_bar_assignments_system") < r.first_pos("action_bar_item_slot_system"));
-    // apply_sim_clock_system runs after both writers of SimClock: spawn_scene_v2 (EmitSet::Scene) and the executor.
-    assert!(r.last_pos("spawn_scene_v2") < r.first_pos("apply_sim_clock_system"));
-    assert!(r.last_pos("action_executor_system") < r.first_pos("apply_sim_clock_system"));
+    // apply_sim_clock_system runs after the executor, a writer of SimClock, in the tick. The other writer, `spawn_scene_v2`, runs in `Update`
+    // after the tick: its release is applied by the next frame's tick or control tick (`pause_then_replace_load_...` in `fixed_tick_control_tests`).
+    assert!(fixed.last_pos("action_executor_system") < fixed.first_pos("apply_sim_clock_system"));
+    // Item system S6 (the sim half): the assignment reconcile runs in the tick, the slot refresh that draws it in `Update`.
+    assert!(fixed.system("apply_bar_assignments_system").short == "apply_bar_assignments_system");
+    assert_eq!(r.count("apply_bar_assignments_system"), 0);
 }
 
 #[test]
-fn stat_effective_value_system_is_registered_once_per_schedule_and_never_ordered_by_name() {
-    // Two instances overall (the fixed-tick stat pipeline, and the recompute after the executor in `Update`), one per schedule. Keep the
-    // rule that nothing orders against the function by name (`SystemTypeSetAmbiguity` would return the moment both sat in one schedule):
-    // order against `GameplaySet::Execute` or the fixed chain's neighbours instead.
+fn stat_effective_value_system_has_its_two_instances_in_the_fixed_tick_and_is_never_ordered_by_name() {
+    // Phase 4c: both instances (the stat timer chain of `Stats`, and the recompute after the executor in `Execute`) are in `FixedUpdate`, none in
+    // `Update`. Nothing may order against the function by name (`SystemTypeSetAmbiguity` is the build error for a function with two instances in one
+    // schedule): order against `GameplaySet::Execute`, `GameStreamSet::Stats` or the chain's neighbours instead.
     let r = report();
-    assert_eq!(r.count("stat_effective_value_system"), 1, "once in GameplaySet::Execute (the fixed-tick instance is checked below)");
-    assert!(r.in_set("GameplaySet::Execute", "stat_effective_value_system"));
+    assert_eq!(r.count("stat_effective_value_system"), 0, "no instance left in Update");
     let mut app = setup_test_app();
     let fixed = support::inspect_schedule(&mut app, FixedUpdate);
-    assert_eq!(fixed.count("stat_effective_value_system"), 1, "once in the FixedUpdate chain");
+    assert_eq!(fixed.count("stat_effective_value_system"), 2, "the `Stats` chain and `Execute`");
+    assert!(fixed.in_set("GameplaySet::Execute", "stat_effective_value_system"));
+    assert!(fixed.in_set("GameStreamSet::Stats", "stat_effective_value_system"));
 }
 
 /// Fixed-tick plan, Phase 1: the delayed events, the stat pipeline and the cooldowns run in the `FixedUpdate` chain, after the
@@ -183,7 +219,7 @@ fn the_fixed_tick_timers_run_after_the_world_events_and_before_motion() {
 
 /// Fixed-tick plan, Phase 4b: the whole `Emit` stream in the fixed tick keeps D3's internal order: the world events first, then targeting
 /// (click, Tab, auto-clear, crosshair), the action bar (cooldowns, then input), interact, the delayed events, the stats; then behaviour
-/// activation and despawn timers, then the dialogue sim half; all before the interpreters' phase (`Interpret` stays in `Update`).
+/// activation and despawn timers, then the dialogue sim half; all before the interpreters' phase (`Interpret`, in the tick since Phase 4c).
 #[test]
 fn the_fixed_tick_emit_stream_runs_in_the_documented_order() {
     let mut app = setup_test_app();
@@ -485,8 +521,9 @@ fn pause_events_arrive_after_the_actions_that_ran_before_them_in_the_same_frame(
     use ironhold_core::schema::Action;
     let mut app = setup_test_app();
     app.init_resource::<SeenGameEvents>();
+    // The interpreters run in `FixedUpdate` since Phase 4c, and so does the observation point.
     app.add_systems(
-        Update,
+        FixedUpdate,
         record_game_events
             .in_set(GameplaySet::Interpret)
             .after(ironhold_core::runtime::entity_fsm_interpreter_system),
@@ -499,7 +536,7 @@ fn pause_events_arrive_after_the_actions_that_ran_before_them_in_the_same_frame(
         queue.push(Action::PauseGame);
     }
     app.update(); // frame N: executor emits test.before_pause, apply_sim_clock_system emits game.paused
-    app.update(); // frame N+1: the interpreters read both
+    app.update(); // frame N+1: the clock is held, so the control tick runs and the interpreters read both
 
     let seen = &app.world().resource::<SeenGameEvents>().0;
     let before = seen.iter().position(|n| n == "test.before_pause").expect("test.before_pause was read");
@@ -594,9 +631,6 @@ const DEAD_EDGE_ALLOWLIST: &[(&str, &str, &str)] = &[
     ("Update", "DirectActions", "`EmitSet::DirectActions` is empty in `Update` since Phase 4b (behaviour activation and despawn timers run in `FixedUpdate`); the set stays configured as an order point"),
     ("Update", "Dialogue", "`EmitSet::Dialogue` is empty in `Update` since Phase 4b (the dialogue sim half runs in `FixedUpdate`, its panel projection in `Update` has no set); the set stays configured as an order point"),
     ("FixedUpdate", "Backend", "configured in `FixedUpdate` by Phase 4a; `backend_glue` is Phase 4d (deferred)"),
-    ("FixedUpdate", "Interpret", "configured in `FixedUpdate` by Phase 4a; the interpreters move in with Phase 4c"),
-    ("FixedUpdate", "Execute", "configured in `FixedUpdate` by Phase 4a; the executor moves in with Phase 4c"),
-    ("FixedUpdate", "PostExecute", "configured in `FixedUpdate` by Phase 4a (`motion` is ordered after it); its systems move in with Phase 4c"),
     ("FixedUpdate", "Propagate", "`TransformSystems::Propagate` is ordered against in `FixedUpdate` by a third-party physics edge (not Ironhold's); the transform plugin runs the propagation in `PostUpdate`"),
     ("RunFixedMainLoop", "AfterFixedMainLoop", "Bevy configures `RunFixedMainLoopSystems::AfterFixedMainLoop` as a chain endpoint; nothing in Ironhold uses it"),
 ];

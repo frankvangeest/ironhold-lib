@@ -1998,6 +1998,20 @@ fn test_unclaimed_gamepad_trigger_excludes_pad_mid_flight_via_pending_spawn() {
     );
 }
 
+/// What `PendingJoinGamepad` held when the tick's interpreters were about to run (fixed-tick plan, Phase 4c: the slot is cleared at the end of every
+/// tick's `Execute`, so a test reads it at the tick, not after the frame).
+#[derive(Resource, Default)]
+struct SeenJoinPad(Option<Entity>);
+
+fn record_join_pad(pending: Res<PendingJoinGamepad>, mut seen: ResMut<SeenJoinPad>) {
+    seen.0 = pending.0;
+}
+
+fn watch_join_pad(app: &mut App) {
+    app.init_resource::<SeenJoinPad>();
+    app.add_systems(FixedUpdate, record_join_pad.before(ironhold_core::runtime::GameplaySet::Interpret));
+}
+
 #[test]
 fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     // "Phantom/dead duplicate pad" regression: the documented Xbox 360 dual-registration quirk
@@ -2006,6 +2020,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     // pressed, to prove the never-pressed one is excluded specifically because it never produces
     // a `just_pressed` edge — not merely because only one pad happens to exist in the test.
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2022,7 +2037,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     app.update(); // no press ever sent to either — the phantom never gets one for real
 
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, None,
+        app.world().resource::<SeenJoinPad>().0, None,
         "merely being connected (never pressed) must never trigger a join, even with a second, \
          live-but-idle pad also connected"
     );
@@ -2032,7 +2047,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     press_gamepad_button(&mut app, live, GamepadButton::South);
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(live),
+        app.world().resource::<SeenJoinPad>().0, Some(live),
         "the live pad's press must still be captured correctly once it actually presses"
     );
     let _ = phantom;
@@ -2044,6 +2059,7 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
     // Action::JoinPlayer consumer this frame (e.g. a pause button) must never leave a stale pad
     // identity for a later, unrelated keyboard-triggered join to inherit.
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2060,14 +2076,14 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
     press_gamepad_button(&mut app, gamepad, GamepadButton::Start);
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(gamepad),
+        app.world().resource::<SeenJoinPad>().0, Some(gamepad),
         "detection captures ANY LoadedGamepadBindings match this frame, not only a literal join"
     );
 
     // Next frame: no new press. The resource must reset, not carry the pad forward.
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, None,
+        app.world().resource::<SeenJoinPad>().0, None,
         "PendingJoinGamepad must not survive into a frame with no new qualifying press"
     );
 
@@ -2092,6 +2108,7 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
 #[test]
 fn test_two_gamepads_pressed_same_frame_captures_only_lowest_sorted_index() {
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2113,7 +2130,7 @@ fn test_two_gamepads_pressed_same_frame_captures_only_lowest_sorted_index() {
     app.update();
 
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(lowest),
+        app.world().resource::<SeenJoinPad>().0, Some(lowest),
         "exactly one pad's press is captured per frame, deterministically the lowest sorted index"
     );
 
