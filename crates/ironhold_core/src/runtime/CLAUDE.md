@@ -41,9 +41,11 @@ only against pads **not** claimed by a live player's `BoundGamepad`, by an undra
 `bound_gamepad`, or by a pending player's seed resolving this frame. On a `just_pressed` match it emits the usual
 `UiEvent::ButtonPressed` and writes the pad's `Entity` into `PendingJoinGamepad(Option<Entity>)`.
 
-- **At most one pad is captured per frame** (lowest `Entity::index()` wins), and the resource is **reset to `None`
-  unconditionally at the top of every run**: otherwise a non-join gamepad trigger (a pause button) leaves a stale pad
-  identity for a later keyboard-triggered join to inherit.
+- **At most one pad is captured per tick window** (lowest `Entity::index()` wins; **while the slot is still set the capture emits no new unclaimed-pad `UiEvent`
+  and takes no pad**, because `Action::JoinPlayer` cannot pair an event with a slot value), and the slot is **cleared at the end of every tick's `Execute`**
+  (`clear_tick_payloads_system`; it replaces the old reset at the top of this system, which a frame with no tick would have made useless): a non-join
+  gamepad trigger (a pause button) or a join with no bound rule leaves no stale pad identity for a later keyboard-triggered join to inherit. A join reached
+  through an `EmitEvent` chain gets no pad.
 - `Action::JoinPlayer`'s executor arm `.take()`s `PendingJoinGamepad` and writes it straight into
   `PlayerConfig.bound_gamepad`, with no round trip through `inputs.gamepad_index`: re-resolving an index to an
   `Entity` a frame later is a window in which pad churn binds the wrong device. A keyboard-triggered join sees

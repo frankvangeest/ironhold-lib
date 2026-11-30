@@ -1365,6 +1365,9 @@ pub fn spawn_scene_v2(
     // event fires with the overlay's name instead of the main scene's name, breaking
     // rules like `scene.unloading:main → StopMusic`.
     if !is_overlay {
+        // Stamp the UI and game streams where `Ready` is written: what is below the stamp is the old scene's, what follows is the new one's
+        // (`scene_ready_order.rs`; the interpreters read `scene.ready` between the two).
+        params.ready_watermark.stamp(&params.ui_messages, &params.game_messages);
         scene_events.write(SceneEvent::Ready(
             asset_server
                 .get_path(&scene_handle.0)

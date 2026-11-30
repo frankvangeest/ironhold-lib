@@ -4,10 +4,11 @@ use crate::runtime::actions::ActionQueue;
 use crate::capabilities::action_bar::{CurrentTarget, HandledIntentSlots};
 use super::{BehaviorHandle, EntityFsmState, SpawnId};
 
-use crate::runtime::scene_manager::action_substitution::{rewrite_self, rewrite_target, intent_slot_key, scene_path_stem};
+use crate::runtime::scene_manager::action_substitution::{rewrite_self, rewrite_target, intent_slot_key};
+use super::scene_ready_order::{collect_step_events, SceneReadyWatermark};
 
 /// Interprets events against entity behavior files (per-entity FSM).
-/// Runs chained after `fsm_interpreter_system` and before `action_executor_system`.
+/// Runs chained after `fsm_interpreter_system` and before `action_executor_system`, in `FixedUpdate` (`GameplaySet::Interpret`, fixed-tick plan Phase 4c).
 pub fn entity_fsm_interpreter_system(
     mut ui_events: MessageReader<UiEvent>,
     mut game_events: MessageReader<GameEvent>,
@@ -17,27 +18,12 @@ pub fn entity_fsm_interpreter_system(
     state_machines: Res<Assets<crate::schema::project::StateMachineAsset>>,
     current_target: Res<CurrentTarget>,
     mut handled_intents: ResMut<HandledIntentSlots>,
+    watermark: Res<SceneReadyWatermark>,
 ) {
     let target_id = current_target.0.as_deref().unwrap_or("");
-    // Collect all events emitted this frame.
-    let mut events: Vec<String> = Vec::new();
-    for event in ui_events.read() {
-        let UiEvent::ButtonPressed(trigger) = event;
-        events.push(format!("ui.button_pressed:{}", trigger));
-    }
-    for event in game_events.read() {
-        let GameEvent::Trigger(name) = event;
-        events.push(name.clone());
-    }
-    for event in scene_events.read() {
-        let name = match event {
-            SceneEvent::Requested(p) => format!("scene.requested:{}", scene_path_stem(p).unwrap_or_default()),
-            SceneEvent::Loaded(p)    => format!("scene.loaded:{}",    scene_path_stem(p).unwrap_or_default()),
-            SceneEvent::Ready(p)     => format!("scene.ready:{}",     scene_path_stem(p).unwrap_or_default()),
-            SceneEvent::Unloading(p) => format!("scene.unloading:{}", scene_path_stem(p).unwrap_or_default()),
-        };
-        events.push(name);
-    }
+    // Collect this step's events in the order `scene_ready_order` documents (a `scene.ready` step reads the old scene's leftovers, then the
+    // scene events, then the new scene's input). Plain `push` below: an entity's own `scene.ready` reaction runs after its `entry_actions`.
+    let events = collect_step_events(&mut ui_events, &mut game_events, &mut scene_events, &watermark).names;
 
     if events.is_empty() { return; }
 

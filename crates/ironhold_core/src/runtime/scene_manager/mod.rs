@@ -22,6 +22,7 @@ pub mod item_actions;
 pub mod action_substitution;
 pub mod fsm_interpreter;
 pub mod entity_fsm_interpreter;
+pub mod scene_ready_order;
 
 pub use project_loader::*;
 pub use scene_loader::*;
@@ -29,6 +30,7 @@ pub use entity_spawner::*;
 pub use action_executor::*;
 pub use fsm_interpreter::*;
 pub use entity_fsm_interpreter::*;
+pub use scene_ready_order::SceneReadyWatermark;
 
 // ─── Resources ────────────────────────────────────────────────────────────────
 
@@ -78,14 +80,14 @@ pub struct ProjectClaimedGamepadBindings(pub std::collections::BTreeMap<String, 
 #[derive(Resource, Default, Clone)]
 pub struct LoadedGamepadBindings(pub std::collections::BTreeMap<String, String>);
 
-/// Carries which unclaimed gamepad (if any) triggered a `LoadedGamepadBindings` match this
-/// frame, so `Action::JoinPlayer`'s executor can bind that specific pad to the new player's
-/// `InputMap.gamepad_index` instead of leaving it at whatever the join prefab statically
-/// authored. **Frame-scoped, not sticky**: `unclaimed_gamepad_trigger_system` unconditionally
-/// resets this to `None` at the start of every run, only setting it when a qualifying press is
-/// found that same frame — so a gamepad-bound trigger with no `Action::JoinPlayer` consumer this
-/// frame (e.g. a pause button) can never leave a stale pad identity for a later, unrelated
-/// keyboard-triggered join to inherit. See `planning/features/gamepad_hot_join.md`.
+/// Carries which unclaimed gamepad (if any) triggered a `LoadedGamepadBindings` match, so `Action::JoinPlayer`'s executor can bind
+/// that specific pad to the new player's `InputMap.gamepad_index` instead of leaving it at whatever the join prefab statically
+/// authored. **Tick-window-scoped, not sticky** (fixed-tick plan, Phase 4c): `unclaimed_gamepad_trigger_system` (capture, once per frame
+/// before the ticks) sets it and emits the matching `UiEvent` only while it is empty (**one join per tick window**), and
+/// `clear_tick_payloads_system` clears it at the end of every tick's `Execute`. So a gamepad-bound trigger with no `Action::JoinPlayer`
+/// consumer (a pause button, a join with no bound rule) can never leave a stale pad identity for a later, unrelated keyboard-triggered join
+/// to inherit. It stays an `Option<Entity>` (the pad is a local hardware identity; a replay records the join as an input and re-binds).
+/// See `planning/features/gamepad_hot_join.md`.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct PendingJoinGamepad(pub Option<Entity>);
 
@@ -293,7 +295,7 @@ pub struct DelayedEventQueue(pub Vec<(f32, String)>);
 
 /// Pre-resolved spawn data waiting to be executed. `Action::Spawn` enqueues here instead of
 /// calling `spawn_prefab_instance` inline. `drain_spawn_queue_system` processes at most
-/// `SPAWNS_PER_FRAME` items per frame, spreading WebGPU pipeline compile stalls across
+/// `SPAWNS_PER_TICK` items per fixed tick, spreading WebGPU pipeline compile stalls across
 /// frames when many prefabs are spawned at once (e.g. a wave spawn).
 #[derive(Resource, Default)]
 pub struct PendingEntitySpawns(pub std::collections::VecDeque<QueuedSpawn>);
@@ -686,6 +688,11 @@ pub struct SceneV2Params<'w> {
     pub collision_queue: ResMut<'w, crate::capabilities::physics::CollisionEventQueue>,
     /// ... and the ones Rapier wrote in the last tick but the next tick's drain has not moved yet.
     pub collision_messages: ResMut<'w, Messages<bevy_rapier3d::prelude::CollisionEvent>>,
+    /// Where `SceneEvent::Ready` is written the two other streams are stamped, so the interpreters read the new scene's `scene.ready` before
+    /// its input (fixed-tick plan Phase 4c, `scene_ready_order.rs`). Same 16-param ceiling reason.
+    pub ready_watermark: ResMut<'w, SceneReadyWatermark>,
+    pub ui_messages: Res<'w, Messages<crate::runtime::messages::UiEvent>>,
+    pub game_messages: Res<'w, Messages<crate::runtime::messages::GameEvent>>,
 }
 
 /// Bundles scene-load state resources to keep `action_executor_system` under Bevy's 16-param limit.

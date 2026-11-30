@@ -5,29 +5,29 @@
 //! order gameplay systems against them from outside `ironhold_core`.
 //!
 //! ```text
-//! Update:  Emit  ->  Interpret  ->  Execute  ->  PostExecute
+//! FixedUpdate (the simulation, since Phase 4c): Emit  ->  Interpret  ->  Execute  ->  PostExecute
+//!          One tick: movement chain -> `Emit` (`World` first, then `Targeting`: click, Tab, auto-clear, crosshair; `ActionBar`: cooldowns, slot input;
+//!          `Interact`; `DelayedEvents`; `Stats`; then `DirectActions`: behaviour activation, despawn timers; then `Dialogue`: the sim half) ->
+//!          `Interpret` (`fsm_interpreter_system`, `entity_fsm_interpreter_system`) -> `Execute` (`flush_pending_intent`, `default_panel_actions`, the
+//!          executor, `apply_sim_clock`, `stat_effective_value`, `stat_threshold`, the spawn drain, `clear_tick_payloads`) -> `PostExecute`
+//!          (`npc_hit_relay`, `apply_bar_assignments`) -> `motion` -> `mark_dirty_trees` -> Rapier. The edges there are normal ones (sync points as
+//!          before), not `*_ignore_deferred`. **The `SimActive` latch gates the groups with no always-run member as a set condition** (`World`,
+//!          `ActionBar`, `Interact`, `DelayedEvents`, `Stats`, the movement and `motion` chains, the Rapier sets); `Targeting`, `DirectActions` and
+//!          `Dialogue` are mixed groups with per-system conditions (`target_auto_clear`, `resolve_pending_behaviors` and the dialogue sim half are
+//!          always-run), and **`Interpret`, `Execute` and `PostExecute` are the always-run row**: they also run in the control tick, with the latch off.
 //!
-//! Emit:    Scene  -> Game -> DirectActions -> Dialogue
-//!          Game = World -> Targeting -> ActionBar -> Interact -> DelayedEvents -> Backend -> Stats   (GameStreamSet, chained)
-//!          (In `Update` only `Scene` and `Backend` still have members: since the fixed-tick plan's Phases 1, 4a and 4b the world events, targeting, the
-//!          action bar, interact, the delayed events, the stat pipeline, the direct pushers and the dialogue sim half run in `FixedUpdate`; the sets
-//!          stay configured in `Update` so edges pass through, and `Backend` (Phase 4d, deferred) stays after the tick's `Emit`.)
-//!
-//! FixedUpdate (Phase 4b): the same four `GameplaySet`s and `EmitSet::{Game, DirectActions, Dialogue}`, `GameStreamSet` chained, are configured
-//!          here too (a set's configuration is per schedule). One tick: movement chain -> `Emit` (`World` first, then `Targeting`: click, Tab,
-//!          auto-clear, crosshair; `ActionBar`: cooldowns, slot input; `Interact`; `DelayedEvents`; `Stats`; then `DirectActions`: behaviour activation,
-//!          despawn timers; then `Dialogue`: the sim half) -> `Interpret`/`Execute`/`PostExecute` (empty until Phase 4c; the interpreters read the
-//!          tick's events in `Update` the same frame) -> `motion` -> `mark_dirty_trees` -> Rapier. The edges there are normal ones (sync points as before),
-//!          not `*_ignore_deferred`. **The `SimActive` latch gates the groups with no always-run member as a set condition** (`World`, `ActionBar`,
-//!          `Interact`, `DelayedEvents`, `Stats`, the movement and `motion` chains, the Rapier sets); `Targeting`, `DirectActions` and `Dialogue`
-//!          are mixed groups with per-system conditions (`target_auto_clear`, `resolve_pending_behaviors` and the dialogue sim half are always-run,
-//!          so they also run in the control tick).
+//! Update (render rate): Emit  ->  Execute  ->  PostExecute   (`Interpret` is not configured there any more)
+//!          Emit    = `Scene` (`check_project_loaded` -> `spawn_scene_v2`), then `Game`'s `Backend` (`backend_glue`, Phase 4d, deferred): both write
+//!                    messages the next tick's interpreters read.
+//!          Execute = the render-rate tail that drains persistent queues the executor filled (dynamic stat widgets, particle effects, decals, the pool).
+//!          PostExecute = the projections of sim state (bag, container, slot menu, action-bar slot visuals, the audio mirrors, scene-event readers).
+//!          (`EmitSet::{DirectActions, Dialogue}` and the other `GameStreamSet`s stay configured, with no members, so edges pass through.)
 //!
 //! Before the tick, once per frame (`RunFixedMainLoop`, `BeforeFixedMainLoop`), the capture layer (fixed-tick plan, Phases 3 and 4b):
 //!          CaptureSet::Latch (`sim_input_capture_system`) -> CaptureSet::Ui -> CaptureSet::Cursor (`cursor_capture_system`) -> CaptureSet::Control
 //!          Ui = global_input -> unclaimed/claimed gamepad -> button -> icon_button -> inventory_slot_click -> bar_assign_click
 //!              -> action_bar_click_capture -> click_select_capture -> aim_target_capture
-//!          The UI systems write `UiEvent`s and payloads that the `Update` interpreters read in the same frame; the rest record into `SimInput`
+//!          The UI systems write `UiEvent`s and payloads that the fixed tick's interpreters read in the frame's first tick (or the control tick); the rest record into `SimInput`
 //!          (slot clicks, click-to-target, the crosshair sample). They read the sim state as of the last tick (the clock, the open panels, the bindings
 //!          of the previous frame's load). `Control` is the control tick: one `FixedMain` run per frame while the clock is held.
 //! ```
@@ -39,64 +39,72 @@
 //! against *each other*: native (multi-threaded) and web (single-threaded) could disagree, and so could two native runs.
 //!
 //! # Rules
-//! - **Every `Update` system that writes `UiEvent`/`GameEvent`/`SceneEvent`, pushes `ActionQueue` or writes `SimClock`
+//! - **Every `Update` or `FixedUpdate` system that writes `UiEvent`/`GameEvent`/`SceneEvent`, pushes `ActionQueue` or writes `SimClock`
 //!   (or reads those messages) belongs to exactly one of these sets** (the most specific one, never also directly to
 //!   `GameplaySet::Emit`). `tests/schedule_order_tests.rs` checks this from each system's real access, so writers hidden
 //!   inside `SystemParam` bundles are seen too, and fails on any unordered conflict on those resources.
-//! - **Never write `.before/.after(stat_effective_value_system)`.** It is registered twice (in the `FixedUpdate` stat chain, and
-//!   once in `GameplaySet::Execute` of `Update`; each schedule holds one instance) and Bevy refuses to build a schedule that
-//!   orders against a function that has two instances (`SystemTypeSetAmbiguity`). Order against `GameplaySet::Execute`, or
-//!   against the neighbours in the fixed chain, instead (`GameStreamSet::Stats` is empty in `Update`: an edge on it would only
-//!   order after `Backend`).
+//! - **Never write `.before/.after(stat_effective_value_system)`.** It is registered twice, both in `FixedUpdate` (the timer chain of `Stats`, and
+//!   `GameplaySet::Execute`), and Bevy refuses to build a schedule that orders against a function that has two instances
+//!   (`SystemTypeSetAmbiguity`). Order against `GameplaySet::Execute`, or against the neighbours in the fixed chain, instead.
 //! - In `Update`, run conditions (`sim_running`, `any_action_slots`, `resource_changed::<SimClock>`) stay on their systems: Bevy
 //!   evaluates a *set* condition once, at the first member's turn, and skips every member, which would change behaviour. In
 //!   `FixedUpdate` the `SimActive` latch is a *set* condition on exactly the groups with no always-run member (`World`, `ActionBar`,
 //!   `Interact`, `DelayedEvents`, `Stats`); a mixed group (`Targeting`, `DirectActions`, `Dialogue`) gets per-system conditions, or an in-body
 //!   gate for a message reader (the dialogue sim half), because a gated reader would skip, and later replay, its messages.
 //! - `keep_messages_flowing_while_held` stays in `Last`, outside every gameplay set: it must run after every `Update`
-//!   reader and before `First`'s message update, touches only `MessageRegistry` and is not a writer. When these sets move
-//!   to `FixedUpdate` (the fixed-tick plan) it must stay in `Last`.
+//!   reader and before `First`'s message update, touches only `MessageRegistry` and is not a writer. Since Phase 4c it is redundant next to the
+//!   control tick (the signal is idempotent: one swap per frame), and it stays in `Last`.
 //! - Accepted, unordered: first-person and flycam look (`first_person_camera_system`, `fly_camera_system`) read `SimClock`
 //!   inside the camera chain, which is not ordered against the clock's writers (`spawn_scene_v2`, `action_executor_system`);
 //!   the deferred `CameraChainSet` follow-up orders that chain after `GameplaySet::Execute` and removes the allowlist.
-//! - **The pause clock** (`SimClock`) is written by `spawn_scene_v2` (`EmitSet::Scene`, the Replace-load auto-resume) and
-//!   `action_executor_system` (`GameplaySet::Execute`); `apply_sim_clock_system` runs right after the executor, the last
-//!   writer of the frame, and is the only caller of `Time<Virtual>::pause()`/`unpause()`.
+//! - **The pause clock** (`SimClock`) is written by `spawn_scene_v2` (`EmitSet::Scene`, `Update`, the Replace-load auto-resume) and
+//!   `action_executor_system` (`GameplaySet::Execute`, `FixedUpdate`); `apply_sim_clock_system` runs right after the executor in the tick and is the only
+//!   caller of `Time<Virtual>::pause()`/`unpause()`. A release written by `spawn_scene_v2` after the tick is applied by the next frame's tick, or by the
+//!   **control tick** when `Time<Virtual>` is still paused (the `|| paused` leg of its trigger): time then resumes the frame after.
 //!
-//! # Order the docs promise (designer view: `docs/30_runtime_events_and_logic.md`, "Same-frame event order")
-//! - `ActionQueue` push order in a frame: `DirectActions` (behaviour activation, despawn timers) -> `Dialogue` -> FSM ->
+//! # Order the docs promise (designer view: `docs/30_runtime_events_and_logic.md`, "Same-step event order")
+//! A *step* is one fixed tick (1/64 s), or the control tick of a frame while the clock is held.
+//! - `ActionQueue` push order in a step: `DirectActions` (behaviour activation, despawn timers) -> `Dialogue` -> FSM ->
 //!   entity FSM -> action-bar flush -> `default_panel_actions_system` (the built-in `BuyItem`/`UseItem` for a click no rule owns).
 //!   An action-bar slot's built-in `do_actions` therefore run *after* every
-//!   `state_machine.ron` reaction, and dialogue actions run *before* them.
-//! - The game stream the interpreters read in frame N: (1) the carry-over from frame N-1's `Execute` (action-bar
-//!   `activated`, executor events, then `game.paused`/`game.resumed`, then stat-threshold crossings), (2) `cursor.lock_lost`, written by the
-//!   capture layer before the tick, then the events from the `FixedUpdate` tick(s) in D3's order: the world events (movement, pickups, trigger
-//!   zones, NPCs), then targeting, the action bar and interact, then the delayed events, then the modifier expiries, (3) the backend's replies
-//!   (`Update`, after the tick). Stat thresholds and the pause events are always interpreted one frame after the action that caused them.
-//!   Only the order between a stat expiry and a backend reply of the same frame differs from D3 (`Stats` now runs in the tick, before `Backend`).
-//! - Accepted consequences: the action-bar cost gate sees this frame's regen (`.current`, counted by the fixed tick); a behaviour that
-//!   finishes loading reacts to this frame's events; on a Replace-load frame the capture layer still sees the old scene's
-//!   bindings and nothing fires (`InGame` starts the frame after), while the interpreters see the released clock and **time resumes the frame after** (`Time<Virtual>` is unpaused in `Execute`).
+//!   `state_machine.ron` reaction, and dialogue actions run *before* them. **One exception, the step in which a new scene becomes ready:** the FSM's
+//!   first part of that step (the old scene's leftover events, then the scene events including `scene.ready`) is pushed to the *front* of the queue, so
+//!   the scene's `scene.ready` rules run before the behaviours' `entry_actions` (`scene_manager/scene_ready_order.rs`).
+//! - The events the interpreters read in a step: UI events (captured before the tick), then game events: (1) the carry-over from the previous step's `Execute`
+//!   (action-bar `activated`, executor events, then `game.paused`/`game.resumed`, then stat-threshold crossings), (2) `cursor.lock_lost`, written by the
+//!   capture layer before the tick, then this tick's events in D3's order: the world events (movement, pickups, trigger zones, NPCs), then targeting,
+//!   the action bar and interact, then the delayed events, then the modifier expiries; the backend's replies (`Update`, after the frame's ticks) are
+//!   read by the next step; then scene events (written in `Update` after the ticks and by the executor). **A step that contains `scene.ready` reads, in
+//!   order: the old scene's UI and game leftovers, the scene events, then the UI and game events captured since the load**
+//!   (`SceneReadyWatermark`). Stat thresholds and the pause events are always interpreted one step after the action that caused them.
+//! - Accepted consequences: the action-bar cost gate sees this tick's regen (`.current`, counted by the tick); on a Replace-load frame the capture layer
+//!   still sees the old scene's bindings and nothing fires (`InGame` starts the frame after); `scene.ready` is written by `spawn_scene_v2` (`Update`)
+//!   after the frame's ticks and first read by the next frame's first tick (or the control tick), the new scene having been drawn once meanwhile (a
+//!   `SetUiVisible` in `scene.ready` flashes for about 1/60 s); **time resumes the step after** the executor released the pause (`Time<Virtual>` is
+//!   unpaused by `apply_sim_clock_system` in the control tick or the tick that follows the load).
 //!
 //! # Observation points for a two-`App` determinism test (D5)
 //! A recorder reading `MessageReader<UiEvent|GameEvent|SceneEvent>` placed `.in_set(GameplaySet::Interpret)
-//! .after(entity_fsm_interpreter_system)` sees the streams in the order the interpreters read them; an `ActionQueue`
-//! snapshot taken `.after(flush_pending_intent_system).before(action_executor_system)` sees the frame's complete push
+//! .after(entity_fsm_interpreter_system)` in `FixedUpdate` sees the streams in the **raw** order (the interpreters reorder a `scene.ready` step: UI
+//! and game leftovers, scene events, new input); an `ActionQueue`
+//! snapshot taken `.after(flush_pending_intent_system).before(action_executor_system)` sees the step's complete push
 //! order. Both reference single-instance systems, so by-name edges are legal there.
 
 use bevy::prelude::*;
 
-/// The four phases of the per-frame pipeline, chained in `Update`.
+/// The four phases of the pipeline, chained in `FixedUpdate` (the simulation) and, without `Interpret`, in `Update` (the render-rate side).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GameplaySet {
     /// Everything that *produces* messages or direct actions for the interpreters.
     Emit,
     /// `fsm_interpreter_system` -> `entity_fsm_interpreter_system`.
     Interpret,
-    /// `flush_pending_intent_system` -> `default_panel_actions_system` -> `action_executor_system` -> `apply_sim_clock_system` -> `stat_effective_value_system`
-    /// (2nd instance) -> `stat_threshold_system` -> the drain/pool/decal tail.
+    /// `FixedUpdate`: `flush_pending_intent_system` -> `default_panel_actions_system` -> `action_executor_system` -> `apply_sim_clock_system` ->
+    /// `stat_effective_value_system` (2nd instance) -> `stat_threshold_system` -> `drain_spawn_queue_system` -> `clear_tick_payloads_system`.
+    /// `Update`: the render-rate tail (the dynamic stat widgets, the particle effects, the pool, decals).
     Execute,
-    /// Readers of what `Execute` produced (`npc_hit_relay_system`, inventory/container UI, audio mirrors, scene-event readers).
+    /// `FixedUpdate`: `npc_hit_relay_system`, `apply_bar_assignments_system`. `Update`: the projections of what `Execute` produced
+    /// (inventory/container UI, audio mirrors, scene-event readers).
     PostExecute,
 }
 
@@ -152,13 +160,13 @@ pub struct GameplaySchedulePlugin;
 
 impl Plugin for GameplaySchedulePlugin {
     fn build(&self, app: &mut App) {
-        // Normal edges between the four phases: the sync point before `Interpret` is required so commands queued during
-        // `Emit` (a freshly loaded behaviour, a despawn) are applied before the interpreters run.
+        // `Update`, the render-rate side (fixed-tick plan, Phase 4c): the interpreters moved to `FixedUpdate`, so `Interpret` is not configured here
+        // (an empty set with edges is a dead edge). `Emit` (the scene stream, the backend glue) -> `Execute` (the render-rate tail) -> `PostExecute`
+        // (the projections), normal edges.
         app.configure_sets(
             Update,
             (
                 GameplaySet::Emit,
-                GameplaySet::Interpret,
                 GameplaySet::Execute,
                 GameplaySet::PostExecute,
             )
@@ -208,9 +216,10 @@ impl Plugin for GameplaySchedulePlugin {
                 .in_set(EmitSet::Game),
         );
 
-        // The same sets in `FixedUpdate` (fixed-tick plan, Phase 4a): the world events, the delayed events and the stats live there today,
-        // and the rest of `Emit` and the interpreters follow in Phases 4b and 4c. Normal edges, so the sync points of the old single chain
-        // (a despawn or an inserted component from one system visible to the next) stay exactly as they were.
+        // The same sets in `FixedUpdate` (fixed-tick plan, Phases 4a-4c): the whole pipeline lives there. The normal edges between the four
+        // phases keep the sync point before `Interpret`, so commands queued during `Emit` (a freshly loaded behaviour, a despawn) are applied before
+        // the interpreters run, and the sync points of the old single chain (a despawn or an inserted component from one system visible to the
+        // next) stay exactly as they were.
         app.configure_sets(
             FixedUpdate,
             (

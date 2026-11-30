@@ -266,9 +266,9 @@ Details in `../../capabilities/CLAUDE.md`.
 
 `Action::Spawn` **does not call `spawn_prefab_instance` inline**: it pushes a pre-resolved `QueuedSpawn` onto
 `PendingEntitySpawns`, and `drain_spawn_queue_system` (end of the interpreter chain) processes at most
-`SPAWNS_PER_FRAME = 2` per frame. This caps wave-spawn WebGPU pipeline-compile stalls (each new mesh+material
+`SPAWNS_PER_TICK = 2` per fixed tick (the drain runs in the tick: at most 128 a second, 4 a frame at 30 fps, up to 32 in a default-delta catch-up burst). This caps wave-spawn WebGPU pipeline-compile stalls (each new mesh+material
 combination is a synchronous `createRenderPipeline()` of roughly 100-300 ms on WASM). Single spawns are transparent: push
-and drain happen in the same `app.update()`. `PendingEntitySpawns` is cleared on `Action::LoadScene` so no orphaned spawn
+and drain happen in the same tick. `PendingEntitySpawns` is cleared on `Action::LoadScene` so no orphaned spawn
 runs after a transition.
 
 <!-- b:1657.rule -->
@@ -345,7 +345,7 @@ keeps a click in another state doing nothing, as before S3. `inventory_slot_clic
 (`LoadedInventoryUi.slot_menu`, drawn and closed by `slot_menu_sync_system` in `PostExecute`), its rows emit `use_item:` / `sell_item:` /
 `sell_stack:` / `destroy_item:` and nothing else (slots and menu rows are plain `Button`s with no `UiAction`: `button_system` must keep ignoring them).
 `default_panel_actions_system` turns the last three into `SellItem`/`DestroyItem`; `sell_stack:`/`destroy_item:` take the clicked stack's quantity from
-`LoadedInventoryUi.menu_action` (taken even when a rule owns the event; a click with no menu behind it acts on every unit). The prefix list is
+`LoadedInventoryUi.menu_action`, a `Vec` pushed in capture together with its event (the first entry for the verb and key is taken even when a rule owns the event, so two clicks that wait for one tick keep their own quantities; a click with no menu behind it acts on every unit; `clear_tick_payloads_system` empties what is left at the end of every tick). The prefix list is
 `panel_defaults::DEFAULT_BACKED_PREFIXES`, the one list `ironhold validate` shares: add a new default-backed click there, never in a second place.
 `SellItem`/`DestroyItem` (`item_actions.rs`) use `all: true` resolved at run time with `count_item`, never a count read earlier from the bag.
 `assign_slot:{key}` / `clear_slot:{key}` (item system S6) carry only the slot key: the bar and the picked item travel in `LoadedInventoryUi.assign_handoff`, taken by the pusher even when a rule owns the event. `AssignBarSlot` / `ClearBarSlot` check the live `AssignableSlot`s and only write `ActionBarAssignments`; the reconcile updates the slots.

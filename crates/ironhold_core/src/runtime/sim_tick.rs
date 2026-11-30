@@ -77,6 +77,26 @@ pub fn control_tick_system(world: &mut World) {
     }
 }
 
+/// The payload rule (fixed-tick plan, Phase 4c, Approach 3): **a payload is pushed in capture together with its event, consumed by whoever
+/// handles that event in the tick, and every leftover is cleared at the end of every tick's `Execute`.** Capture writes only before a frame's first
+/// tick, so the first tick (a control tick included) after capture reads the events and the payloads, and nothing outlives it: a rule-owned event,
+/// a dropped event, an event no rule binds and a keyboard-triggered `JoinPlayer` all leave nothing behind for a later click to inherit.
+/// Clears the bag menu's quantities and the pad that triggered a hot join (`PendingJoinGamepad`, which replaces the old reset at the top of
+/// `unclaimed_gamepad_trigger_system`; capture takes no new join while it is set, so one join is served per tick window). The assign-mode
+/// handoffs are cleared by `default_panel_actions_system` itself, the same way. Runs last in `GameplaySet::Execute`.
+pub fn clear_tick_payloads_system(
+    mut inventory_ui: ResMut<crate::capabilities::inventory::LoadedInventoryUi>,
+    mut join_pad: ResMut<crate::runtime::scene_manager::PendingJoinGamepad>,
+) {
+    // Checked through the shared borrow so a tick with nothing to clear does not mark the resources changed.
+    if !inventory_ui.menu_action.is_empty() {
+        inventory_ui.menu_action.clear();
+    }
+    if join_pad.0.is_some() {
+        join_pad.0 = None;
+    }
+}
+
 /// Inserts [`SimTick`] and advances it in `FixedFirst`, and runs the control tick.
 pub struct SimTickPlugin;
 

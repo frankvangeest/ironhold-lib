@@ -340,16 +340,19 @@ pub fn spawn_prefab_instance(
     spawned.parent
 }
 
-/// Maximum number of queued spawns processed per frame.
-/// Limits how many WebGPU pipeline compiles can be triggered in a single frame when
-/// many prefabs are spawned at once (e.g. a wave spawn). A value of 2 caps the per-frame
-/// stall to ~2 pipeline compiles while keeping batch spawns fast (5 enemies in 3 frames).
-const SPAWNS_PER_FRAME: usize = 2;
+/// Maximum number of queued spawns processed per **fixed tick** (fixed-tick plan, Phase 4c: the drain runs in the tick, so the cap is
+/// per tick, at most 128 spawns per second at the 64 Hz tick whatever the frame rate).
+/// Limits how many WebGPU pipeline compiles can be triggered in one step when many prefabs are
+/// spawned at once (e.g. a wave spawn). A value of 2 keeps today's wave timing at 60 fps (5 enemies in 3 steps). A frame that runs several
+/// ticks (a 30 fps machine: 4 spawns per frame; a post-stall catch-up burst of up to 16 ticks: 32 at the default `max_frame_delta_secs`)
+/// creates more per frame; `max_frame_delta_secs` bounds the burst.
+const SPAWNS_PER_TICK: usize = 2;
 
-/// Drains up to `SPAWNS_PER_FRAME` entries from `PendingEntitySpawns` each frame.
+/// Drains up to `SPAWNS_PER_TICK` entries from `PendingEntitySpawns` each fixed tick (also in a control tick while the clock is held, as it
+/// did per frame while paused).
 /// `Action::Spawn` enqueues into that resource instead of calling `spawn_prefab_instance`
-/// directly, so wave spawns spread their pipeline compilation cost across multiple frames
-/// rather than hitting in one frame.
+/// directly, so wave spawns spread their pipeline compilation cost across multiple steps
+/// rather than hitting in one.
 pub fn drain_spawn_queue_system(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -364,7 +367,7 @@ pub fn drain_spawn_queue_system(
     ring_visibility: Res<super::TargetRingVisibilityMode>,
     loaded_item_catalog: Res<crate::capabilities::inventory::LoadedItemCatalog>,
 ) {
-    for _ in 0..SPAWNS_PER_FRAME {
+    for _ in 0..SPAWNS_PER_TICK {
         let Some(queued) = pending.0.pop_front() else { break };
         info!(
             "Spawning '{}' at ({:.1}, {:.1}, {:.1})",

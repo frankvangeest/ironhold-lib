@@ -1,13 +1,20 @@
 use bevy::prelude::*;
 use crate::runtime::messages::*;
 use crate::runtime::actions::ActionQueue;
+use crate::schema::Action;
 use crate::capabilities::action_bar::{CurrentTarget, HandledIntentSlots};
 use super::{LoadedStateMachine, LogicState};
 
-use crate::runtime::scene_manager::action_substitution::{rewrite_target, scene_path_stem, intent_slot_key};
+use crate::runtime::scene_manager::action_substitution::{rewrite_target, intent_slot_key};
+use super::scene_ready_order::{collect_step_events, SceneReadyWatermark};
 
 /// Interprets events against a loaded `StateMachineAsset`, driving state transitions and
 /// queuing entry/exit actions.
+///
+/// Runs in `FixedUpdate` (`GameplaySet::Interpret`, fixed-tick plan Phase 4c), once per tick and also in the control tick while the clock is
+/// held, and reads the three message streams in the order `scene_ready_order` documents: UI -> Game -> Scene, except that a step containing
+/// `scene.ready` reads the old scene's leftovers first, then the scene events, then the new scene's input. The actions of that first part go to
+/// the **front** of the `ActionQueue` (`push_front_all`), so a scene's `scene.ready` rules run before the behaviours' `entry_actions`.
 ///
 /// Returns early when `LoadedStateMachine` is `None`, *before* draining its `MessageReader`s.
 /// This does NOT mean the project-load frame's `scene.requested:<initial>` event is lost: the
@@ -26,32 +33,26 @@ pub fn fsm_interpreter_system(
     mut logic_state: ResMut<LogicState>,
     current_target: Res<CurrentTarget>,
     mut handled_intents: ResMut<HandledIntentSlots>,
+    watermark: Res<SceneReadyWatermark>,
 ) {
     let Some(fsm) = &loaded_fsm.0 else { return };
     let target_id = current_target.0.as_deref().unwrap_or("");
 
-    // Collect all events for this frame before mutating state.
-    let mut events: Vec<String> = Vec::new();
-    for event in ui_events.read() {
-        let UiEvent::ButtonPressed(trigger) = event;
-        events.push(format!("ui.button_pressed:{}", trigger));
-    }
-    for event in game_events.read() {
-        let GameEvent::Trigger(name) = event;
-        // Trigger names are used as-is; caller namespaces them (e.g. "entity.collected:coin_01").
-        events.push(name.clone());
-    }
-    for event in scene_events.read() {
-        let name = match event {
-            SceneEvent::Requested(path) => format!("scene.requested:{}", scene_path_stem(path).unwrap_or_default()),
-            SceneEvent::Loaded(path)    => format!("scene.loaded:{}",    scene_path_stem(path).unwrap_or_default()),
-            SceneEvent::Ready(path)     => format!("scene.ready:{}",     scene_path_stem(path).unwrap_or_default()),
-            SceneEvent::Unloading(path) => format!("scene.unloading:{}", scene_path_stem(path).unwrap_or_default()),
-        };
-        events.push(name);
-    }
+    // Collect all events for this step before mutating state, in the order `scene_ready_order` documents.
+    let step = collect_step_events(&mut ui_events, &mut game_events, &mut scene_events, &watermark);
+    let events = step.names;
+    // The actions of a `scene.ready` step's first part (old leftovers, the scene events) are collected here and put in front of the queue.
+    let mut front_actions: Vec<Action> = Vec::new();
 
-    for event_name in &events {
+    for (index, event_name) in events.iter().enumerate() {
+        let to_front = index < step.front;
+        let mut push = |action: Action| {
+            if to_front {
+                front_actions.push(action);
+            } else {
+                action_queue.push(action);
+            }
+        };
         let mut intent_matched = false;
 
         // 1. global_on — fires regardless of state, no state change.
@@ -59,7 +60,7 @@ pub fn fsm_interpreter_system(
             if binding.event == *event_name {
                 for action in &binding.do_actions {
                     crate::action_trace!("FSM global_on: {} -> {:?}", event_name, action);
-                    action_queue.push(rewrite_target(action.clone(), target_id));
+                    push(rewrite_target(action.clone(), target_id));
                 }
                 intent_matched = true;
                 // Mark intent slot as handled so action_bar doesn't also fire its built-in.
@@ -75,7 +76,7 @@ pub fn fsm_interpreter_system(
                 if binding.event == *event_name {
                     for action in &binding.do_actions {
                         crate::action_trace!("FSM in-state on [{}]: {} -> {:?}", logic_state.0, event_name, action);
-                        action_queue.push(rewrite_target(action.clone(), target_id));
+                        push(rewrite_target(action.clone(), target_id));
                     }
                     intent_matched = true;
                     // Mark intent slot as handled so action_bar doesn't also fire its built-in.
@@ -106,14 +107,14 @@ pub fn fsm_interpreter_system(
             if let Some(from_def) = fsm.states.iter().find(|s| s.name == from_name) {
                 for action in &from_def.exit_actions {
                     crate::action_trace!("FSM exit [{}]: {:?}", from_name, action);
-                    action_queue.push(rewrite_target(action.clone(), target_id));
+                    push(rewrite_target(action.clone(), target_id));
                 }
             }
 
             if let Some(to_def) = fsm.states.iter().find(|s| s.name == to_name) {
                 for action in &to_def.entry_actions {
                     crate::action_trace!("FSM entry [{}]: {:?}", to_name, action);
-                    action_queue.push(rewrite_target(action.clone(), target_id));
+                    push(rewrite_target(action.clone(), target_id));
                 }
             }
 
@@ -132,5 +133,10 @@ pub fn fsm_interpreter_system(
         if !intent_matched {
             debug!("No FSM binding matched event: {:?}", event_name);
         }
+    }
+
+    // `scene.ready` first: the first part of a `scene.ready` step runs before everything `Emit` pushed earlier in this tick.
+    if !front_actions.is_empty() {
+        action_queue.push_front_all(front_actions);
     }
 }

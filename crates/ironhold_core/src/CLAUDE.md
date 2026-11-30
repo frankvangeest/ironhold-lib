@@ -18,8 +18,10 @@ Capability emits Message  →  Interpreter matches rules  →  ActionQueue  → 
 2. **Interpreter** — `fsm_interpreter_system` matches messages against the project's `state_machine.ron` (global_on, in-state
    bindings, transitions) and `entity_fsm_interpreter_system` does the same per entity against its `.behavior.ron`; matches push
    `Action`s onto `ActionQueue`.
-3. **ActionQueue** — a FIFO `VecDeque<Action>`: push order is execution order, and exit actions are pushed before entry actions (`push_front_all`: executor-only exception).
+3. **ActionQueue** — a FIFO `VecDeque<Action>`: push order is execution order, and exit actions are pushed before entry actions (`push_front_all`: two exceptions, the executor's `UseItem` and the state-machine interpreter's first part of a `scene.ready` step, `runtime/scene_manager/scene_ready_order.rs`).
 4. **Executor** — `action_executor_system` drains the queue and dispatches each `Action`.
+
+**The whole pipeline runs in `FixedUpdate`** (fixed-tick plan, Phase 4c): the interpreters, `flush_pending_intent`, `default_panel_actions`, the executor, `apply_sim_clock`, the stat recompute and threshold systems, the spawn drain (`SPAWNS_PER_TICK = 2`), `npc_hit_relay` and `apply_bar_assignments` are the always-run row (they also run in the control tick while the clock is held). **Sim state** lives in resources and components written only in the fixed tick; **projections** (UI, particles, audio, camera) read it in `Update` and never feed back. The scene stream (`spawn_scene_v2`) and `backend_glue` stay in `Update`, after the tick: what they write is read by the next tick.
 
 **Physics sensors emit messages, not actions.** A sensor that detects overlap emits `GameEvent::Trigger("entity.collected:{id}")`;
 it must NOT push `Action::Despawn` or `Action::PlaySound`. **Never push to `ActionQueue` from a capability system:** only the
@@ -58,10 +60,10 @@ loop silently misses every nested `ui:` node. Detail in `schema/CLAUDE.md`.
 Many ordering edges in `lib.rs` only prevent scheduling races, and `lib.rs` loads only this file. Each group is marked
 `// load-bearing:` in `lib.rs`: **never remove, reorder or "simplify" an edge under one**, and give a new system touching the
 same state an explicit edge (a passing test run does not prove an ordering). **The message → interpreter → executor order is declared in `runtime/schedule.rs`** (`GameplaySet`: Emit → Interpret →
-Execute → PostExecute, with the `EmitSet`/`GameStreamSet` streams inside Emit): a system that writes `UiEvent`/`GameEvent`/`SceneEvent`,
+Execute → PostExecute in `FixedUpdate`, the render-rate side in `Update` has Emit → Execute → PostExecute, with the `EmitSet`/`GameStreamSet` streams inside Emit): a system that writes `UiEvent`/`GameEvent`/`SceneEvent`,
 pushes `ActionQueue` or writes `SimClock` (or reads those messages) joins the right set with `.in_set(...)`, never a bare
 `.before(fsm_interpreter_system)`; `tests/schedule_order_tests.rs` fails if it is in no set or leaves an unordered conflict on those
-resources. **Never write `.before/.after(stat_effective_value_system)`:** it is registered twice (the fixed-tick stat chain, and Execute in `Update`), so order against
+resources. **Never write `.before/.after(stat_effective_value_system)`:** it is registered twice (both in `FixedUpdate`: the `Stats` chain, and `Execute`), so order against
 `GameplaySet::Execute` or the neighbours in the fixed chain. Other cross-folder edges: `gamepad_bind_system` before
 `input_translator_system`; `camera_blend_system` last of the camera systems, `world_label_screen_pos_system` after it,
 `nameplate_visibility_system` after that; `target_hud_update_system` after `split_screen_viewport_system`; the audio-volume

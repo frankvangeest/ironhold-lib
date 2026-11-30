@@ -71,11 +71,13 @@ pub fn global_input_system(
 /// every button forever, so it can never produce the `just_pressed` edge this system requires —
 /// requiring that edge on the specifically-bound button already excludes it.
 ///
-/// `PendingJoinGamepad` is unconditionally reset to `None` at the top of every run, before any
-/// new match is considered, so it never carries a stale pad identity across frames (e.g. from a
-/// non-join gamepad trigger, like a pause button, that no `Action::JoinPlayer` consumes).
+/// `PendingJoinGamepad` is **no longer reset here** (fixed-tick plan, Phase 4c): this system runs before the frame's
+/// ticks, which may be zero or several, so the slot is cleared at the end of every tick's `Execute`
+/// (`clear_tick_payloads_system`), and **while it is still set no new unclaimed-pad join is serviced** (neither the slot nor the
+/// `UiEvent`): one join per tick window. A pad that presses in a frame with no tick while another pad's join is waiting is
+/// simply not serviced (press again), because a second event would read the first pad's slot (the mispair bug below).
 ///
-/// **At most one (pad, button) match is serviced per frame, full stop — capped at emission, not
+/// **At most one (pad, button) match is serviced per tick window, full stop — capped at emission, not
 /// just at capture.** `PendingJoinGamepad` can only hold one `Entity`, and nothing downstream can
 /// tell which of several same-frame `UiEvent::ButtonPressed` messages a captured pad belongs to
 /// (`fsm_interpreter_system` has no concept of "this message paired with that resource
@@ -103,8 +105,6 @@ pub fn unclaimed_gamepad_trigger_system(
     // The pad edge that triggers a join is consumed from the `FixedUpdate` latch (see `SimInput::consume_pad_button`).
     mut sim_input: ResMut<crate::runtime::sim_input::SimInput>,
 ) {
-    pending_join_gamepad.0 = None;
-
     if *state.get() != AppState::InGame { return; }
     if gamepad_bindings.0.is_empty() && claimed_bindings.0.is_empty() { return; }
 
@@ -164,6 +164,9 @@ pub fn unclaimed_gamepad_trigger_system(
             }
         }
     }
+
+    // One join per tick window: the slot is still set when the last capture's join has not reached a tick yet.
+    if pending_join_gamepad.0.is_some() { return; }
 
     for (entity, gamepad) in sorted_gamepads.iter() {
         if claimed.contains(entity) { continue; }

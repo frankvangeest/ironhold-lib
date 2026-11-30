@@ -214,6 +214,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::LoadedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::PendingJoinGamepad>()
+            .init_resource::<crate::runtime::scene_manager::SceneReadyWatermark>()
             .init_resource::<crate::runtime::scene_manager::LoadedAssetCatalog>()
             .init_resource::<crate::runtime::scene_manager::LoadedPrefabCatalog>()
             .init_resource::<crate::runtime::scene_manager::LoadedSpawnPoints>()
@@ -346,7 +347,9 @@ impl Plugin for GamePlugin {
             // (`stat_effective_value_system` is registered once per schedule now: here in Execute, and in the fixed chain.)
             // Apply AudioState changes (mute_on_start, ToggleMute, SetVolume) to GlobalVolume
             // before any actions fire so mute_on_start is respected before PlayMusicLoop runs.
-            .add_systems(Update, audio_state_system.before(crate::runtime::schedule::GameplaySet::Interpret))
+            // Fixed-tick plan Phase 4c: the executor runs in the tick, before `Update`; audio playback starts in `PostUpdate`, so the mute and
+            // the volume of this frame are still applied before any `PlayMusicLoop` of the tick makes a sound (`mute_on_start` holds).
+            .add_systems(Update, audio_state_system)
             // Mirror the chosen volume preset into `GameVariables["audio_volume_percent"]`. After
             // action_executor_system (which applies SetVolume) and before the label system, so the
             // bound Label updates the same frame. The FSM interpreter never reads GameVariables, so
@@ -355,30 +358,39 @@ impl Plugin for GamePlugin {
             .add_systems(Update, audio_volume_var_system
                 .in_set(crate::runtime::schedule::GameplaySet::PostExecute)
                 .before(update_dynamic_labels_system))
-            // Messages -> actions (chained: interpreters must run before executor each frame)
+            // Messages -> actions, in the fixed tick since Phase 4c of the fixed-tick plan (chained: interpreters before the executor). The whole
+            // `Interpret`/`Execute`/`PostExecute` row is the always-run row: it also runs in the control tick while the clock is held, so Resume,
+            // Quit, UI transitions and a Replace-load resume are processed. `Res<Time>` is `Time<Fixed>` there. The scene stream, `backend_glue`
+            // and the render-rate tail (below) stay in `Update`.
             // stat_threshold_system runs after action_executor to detect crossings from
-            // ModifyStat/SetStat actions executed this frame; emitted GameEvents fire next frame.
-            // drain_spawn_queue_system runs last: processes items queued by action_executor
-            // this frame at a rate-limited SPAWNS_PER_FRAME to spread pipeline compile stalls.
+            // ModifyStat/SetStat actions executed this tick; emitted GameEvents are read by the next tick's interpreters.
+            // drain_spawn_queue_system processes items queued by action_executor this tick at a rate-limited SPAWNS_PER_TICK to spread pipeline
+            // compile stalls. `clear_tick_payloads_system` is last: no payload outlives the first tick that reads its events.
             // load-bearing: these two set-ordered chains (GameplaySet::Interpret, then Execute) ARE the interpreter -> executor
             // order; every ActionQueue pusher and reader (interpreters, flush_pending_intent, executor, the drain_* systems)
             // depends on it. See `runtime/schedule.rs` and `src/CLAUDE.md`, "`lib.rs` ordering edges".
-            .add_systems(Update, (
+            .add_systems(FixedUpdate, (
                 fsm_interpreter_system,
                 entity_fsm_interpreter_system,
             ).chain().in_set(crate::runtime::schedule::GameplaySet::Interpret))
-            .add_systems(Update, (
+            .add_systems(FixedUpdate, (
                 flush_pending_intent_system,
                 // Buy / inventory-slot Use clicks that no state_machine.ron binding owns run their built-in action. A sanctioned
                 // ActionQueue pusher: after the action-bar flush, before the executor (item system S3).
                 crate::capabilities::panel_defaults::default_panel_actions_system,
                 action_executor_system,
-                // The only caller of Time<Virtual>::pause()/unpause(); runs after every writer of SimClock this frame.
+                // The only caller of Time<Virtual>::pause()/unpause(); runs after every writer of SimClock this tick. It is what resumes the
+                // game after a Replace-mode load released the `Menu` hold (`spawn_scene_v2`, in `Update`), in the next frame's control tick.
                 crate::runtime::sim_clock::apply_sim_clock_system
                     .run_if(bevy::ecs::schedule::common_conditions::resource_changed::<crate::runtime::sim_clock::SimClock>),
                 stat_effective_value_system, // recompute after ModifyStat/SetStat/ApplyModifier/RemoveModifier
                 stat_threshold_system,
                 drain_spawn_queue_system,
+                crate::runtime::sim_tick::clear_tick_payloads_system,
+            ).chain().in_set(crate::runtime::schedule::GameplaySet::Execute))
+            // The render-rate tail (`Update`): drains the persistent queues the executor and the spawn drain filled (dynamic stat widgets, particle
+            // effects, decals) and simulates/rebuilds the particle pool. Particles step at the frame rate, not the tick rate.
+            .add_systems(Update, (
                 drain_dynamic_stat_ui_system,
                 drain_particle_effects_system,
                 simulate_pool_system,
@@ -390,10 +402,10 @@ impl Plugin for GamePlugin {
             // SceneEvent::Unloading reader: after the pool systems (and every SceneEvent writer) so particles spawned in the
             // LoadScene frame are always wiped.
             .add_systems(Update, clear_pool_on_scene_unload_system.in_set(crate::runtime::schedule::GameplaySet::PostExecute))
-            // Relay: reads GameEvent messages written by action_executor_system in the same
-            // Update tick and populates NpcHitQueue for npc_behavior_system (FixedUpdate).
-            // Staying in Update avoids all cross-schedule double-buffer timing complexity.
-            .add_systems(Update, npc_hit_relay_system.in_set(crate::runtime::schedule::GameplaySet::PostExecute))
+            // Relay: reads the GameEvent messages written up to and including the executor's in this tick and populates NpcHitQueue for
+            // npc_behavior_system, which reads it at the head of the next tick (`World`). Always-run (a message reader: never gated), in the fixed
+            // tick's `PostExecute` since Phase 4c.
+            .add_systems(FixedUpdate, npc_hit_relay_system.in_set(crate::runtime::schedule::GameplaySet::PostExecute))
             // Physics-driven input + movement must run in FixedUpdate for stable simulation.
             // npc_behavior_system reads NpcHitQueue drained at the start of each FixedUpdate tick.
             // motion_system (moved from `Update` — see its doc comment) is folded into the same
@@ -529,10 +541,10 @@ impl Plugin for GamePlugin {
                 .before(target_hud_update_system))
             .add_systems(Update, split_viewport_player_label_spawn_system)
             .add_systems(Update, target_hud_spawn_system)
-            // After the executor and its command flush: `spawn_scene_v2` inserts `PipelineWarmup(4)` and spawns the scene's
-            // meshes through commands, so ordering this after `Execute` keeps the warmup window starting in the load frame
-            // (before D3's sets it ran after every sync point; without the edge it would see them one frame late).
-            .add_systems(Update, pipeline_warmup_system.after(crate::runtime::schedule::GameplaySet::Execute))
+            // After the scene stream and its command flush: `spawn_scene_v2` inserts `PipelineWarmup(4)` and spawns the scene's
+            // meshes through commands, so ordering this after `EmitSet::Scene` (a normal edge: a sync point) keeps the warmup window starting in
+            // the load frame (without the edge it would see them one frame late).
+            .add_systems(Update, pipeline_warmup_system.after(crate::runtime::schedule::EmitSet::Scene))
             .add_systems(Update, damage_popup_system.before(world_label_screen_pos_system))
             // load-bearing: world_label_screen_pos_system after camera_blend_system, nameplate_visibility_system after it.
             // `.after(camera_blend_system)`: must see this frame's *final* camera pose (after the

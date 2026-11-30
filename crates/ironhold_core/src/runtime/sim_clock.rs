@@ -101,8 +101,9 @@ pub fn sim_running(clock: Res<SimClock>) -> bool {
 /// (pointer hits, cursor/mouse motion, asset events, `UiEvent`/`GameEvent`) would grow for the whole pause: several MB
 /// per minute on a pause screen that may sit open for ten minutes, and WASM linear memory never shrinks. Re-arming the
 /// signal each held frame makes the update system run every frame, exactly as it does when there is no fixed
-/// timestep. Messages written in `Update` while held therefore age out normally; the messages `FixedUpdate`
-/// consumers read are themselves written in `FixedUpdate`, so none is lost. Any future hold (`Static`, `FocusLoss`)
+/// timestep. Messages written in `Update` while held therefore age out normally. Since Phase 4c the interpreters (in the tick) also read messages
+/// written in `Update` (`SceneEvent`s, the backend's replies); none is lost, because the update signal is idempotent (one swap per frame, however often it is
+/// armed) and the control tick reads every held frame, so a message written in frame N is still in the previous buffer when frame N+1's control tick runs. Any future hold (`Static`, `FocusLoss`)
 /// gets this for free because it only looks at `is_running`. A `run_if`-gated `Update` system that owns a
 /// `MessageReader` must still drain it before returning, or it replays the backlog on resume.
 pub fn keep_messages_flowing_while_held(clock: Res<SimClock>, registry: Option<ResMut<MessageRegistry>>) {

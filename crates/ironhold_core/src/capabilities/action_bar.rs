@@ -171,17 +171,17 @@ impl Plugin for ActionBarPlugin {
             // The projection (cooldown overlays, cost dimming) is render-rate and mirrors sim state; it lost its place in the game stream.
             .add_systems(Update, action_bar_visual_system.run_if(any_action_slots))
             // Item slots (S5): icon and bag count are refreshed after the executor, like the bag itself, so the label never lags a use.
-            // Assignable slots (S6): reconcile what each holds (before the refresh that draws it), and derive the assign mode's cancels.
+            // Assignable slots (S6): the sim half (`apply_bar_assignments_system`: what each slot holds, which `action_bar_input` reads) is in the
+            // fixed tick's `PostExecute` since fixed-tick plan Phase 4c; the strip and menu sync is a render-rate projection and derives the
+            // assign mode's cancels, ordered before the refresh that draws the slot.
+            .add_systems(FixedUpdate, crate::capabilities::bar_assign::apply_bar_assignments_system.in_set(crate::runtime::schedule::GameplaySet::PostExecute))
             .add_systems(
                 Update,
-                (
-                    crate::capabilities::bar_assign::apply_bar_assignments_system.before(action_bar_item_slot_system),
-                    // After the bag menu's sync and before the refresh that reads what it changes, so the result is not run-order dependent.
-                    crate::capabilities::bar_assign::bar_assign_sync_system
-                        .after(crate::capabilities::slot_menu::slot_menu_sync_system)
-                        .before(action_bar_item_slot_system),
-                )
-                    .in_set(crate::runtime::schedule::GameplaySet::PostExecute),
+                // After the bag menu's sync and before the refresh that reads what it changes, so the result is not run-order dependent.
+                crate::capabilities::bar_assign::bar_assign_sync_system
+                    .in_set(crate::runtime::schedule::GameplaySet::PostExecute)
+                    .after(crate::capabilities::slot_menu::slot_menu_sync_system)
+                    .before(action_bar_item_slot_system),
             )
             .add_systems(
                 Update,
