@@ -386,3 +386,29 @@ marks a claim that none of the sources in the table confirm.
   by wasm threads and COOP/COEP (Firewheel, cpal `audioworklet`) for as long as the demo is on GitHub Pages, not only
   by the Bevy 0.19 upgrade.
 - Nothing found challenges decisions 1-5.
+
+## Experiment results (Frank, 2026-11-30)
+
+Environment: Edge on Windows. "Prod" = live GitHub Pages build (`main` at `2e869aa`, release, still has the campfire
+info-log spam). The "local" run served the tracked `pkg/` (same engine as prod, not a fresh dev build).
+
+- **E1 (freeze the main thread while standing still), prod and local, same result.** 30 ms: no audible effect.
+  60 ms: underruns logged (-82/-36 ms local, about -4 ms on prod), nothing audible. 150 ms: underruns of -94/-48/-51 ms
+  (local) and -77/-42/-45 ms (prod), audible glitch. Coupling confirmed on a release build; short gaps are inaudible
+  under the music, the audible threshold is around 90-100 ms of lateness.
+- **Noisy probe, DevTools open (both builds):** steady 50-90 ms frames even standing still, with 12-28k hidden console
+  messages (info-level spam); one 317 ms frame during play with underruns up to -230 ms. Not representative: DevTools
+  plus a console flood plus a probe that prints are the load.
+- **Quiet probe, DevTools closed, prod, about 4 minutes of play (5142 audio starts):** `underruns 12, worstUnderMs -33,
+  longFrames 104 (>50 ms), medianLongFrame 56, worstFrame 91, fpsMedian 59`. Roughly one frame in nine over 50 ms caused
+  an underrun; no audible glitch on three laps round the pond.
+- **Frank's listening notes:** glitches were heard in earlier sessions, and small glitches are still heard on prod even
+  when standing still; he judges it very sensitive to CPU throttling. Consistent with a 46 ms main-thread buffer where
+  any frame near or over 46 ms underruns.
+- **Not done:** E3 (first lap vs every lap), E4 (log filter comparison), the quiet probe on a fresh `integration` dev
+  build, and a CPU-throttled run (DevTools Performance, CPU 4x/6x), which would make the glitches reproducible and is the
+  proposed acceptance test for the web audio plan.
+
+Gate verdict (task 0 of `planning/features/web_audio_decoupling.md`): the main-thread coupling is confirmed on a release
+build. The size of the user-visible effect under normal conditions is modest (59 fps, small underruns), but it
+reproduces while idle and under CPU load, so the plan stays valid; its priority is Frank's decision.
