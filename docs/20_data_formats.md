@@ -3250,7 +3250,7 @@ explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing join
 **`Action::JoinPlayer`** (no payload) spawns the next joiner:
 
 1. Computes the next slot from the live split-slot count, **plus** any `Action::JoinPlayer`s
-   already queued (but not yet spawned) this same frame — two joins processed in one frame never
+   already queued (but not yet spawned) this same step — two joins processed in one step never
    collide on the same slot.
 2. No-ops with a `warn!` if that slot would exceed `MAX_SPLIT_PLAYERS` (4) — emits
    `coop.lobby_full` on the join that brings the count *to* the cap, so a scene can hide a
@@ -3354,9 +3354,9 @@ actually live" prefilter exists or is needed — a phantom/dead duplicate gamepa
 phantom-pad troubleshooting note above) reports zero for every button forever, so it can never
 produce the button-press edge this trigger requires; requiring that edge already excludes it.
 
-**At most one (pad, button) match is serviced per frame, full stop.** If two unclaimed pads happen
-to press in the exact same frame, only the one sorted first (by connection order) joins that
-frame — the other's press is not serviced at all this frame (not queued, not delayed) and simply
+**At most one (pad, button) match is serviced per step, full stop.** If two unclaimed pads happen
+to press within the same step (1/64 s: in the same frame, or in two frames that run no step between them), only the one sorted first (or the first to arrive) joins —
+the other's press is not serviced at all (not queued, not delayed) and simply
 needs a second press. This is a hard cap, not just a "which pad gets bound" tiebreak: it exists
 because nothing downstream can tell which of two same-frame join presses a bound pad belongs to,
 so allowing both through could produce a second player with no pad bound at all, permanently (v1
@@ -3365,7 +3365,7 @@ has no hot-leave to fix a bad join after the fact).
 **The join trigger must be produced synchronously, in the same frame's binding match** — i.e. a
 direct `( event: "ui.button_pressed:<trigger>", do_actions: [ JoinPlayer ] )` binding, not a chain
 that routes through `EmitEvent` into a second binding or a delayed event. The pad identity is only valid
-for the one frame it was captured; a `JoinPlayer` that fires a frame later still joins, just with
+for the one step that reads the trigger (a join through a chain keeps no pad: bind the join **directly**); a `JoinPlayer` that fires a frame later still joins, just with
 no gamepad bound (falls back to the join prefab's own authored default), which can look like a
 confusing "sometimes gamepad join doesn't work" bug if a project's rules aren't wired directly.
 
@@ -4024,7 +4024,7 @@ column.
 | `LoadSceneOverlay("path")` | Load a `.scene.ron` as an overlay on top of the current scene (e.g. a menu; it does **not** pause the game, add `PauseGame` to the state's `entry_actions` for that) without unloading it; only the UI section spawns, tagged `OverlayEntity`; a transparent full-screen backdrop blocks clicks through to the base scene |
 | `UnloadOverlay` | Remove all `OverlayEntity` entities (dismiss the current overlay) |
 | `ToggleOverlay("path")` | If an overlay is active, unload it; otherwise load `path` as an overlay. Use for an ESC-style toggle bound to one key/button |
-| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity }` | Enqueue a prefab spawn (max 2/frame); `id` auto-generated if omitted; supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
+| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity }` | Enqueue a prefab spawn (max 2 per 1/64 s step, up to 128 per second on every machine); `id` auto-generated if omitted; supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
 | `PreloadPrefab("key")` | Load a prefab's GLB early and cache the handle; fire on `scene.ready` to eliminate the first-spawn WASM decode stall |
 | `PreloadGlb("key")` | Load a **model catalog** GLB (from `assets.ron` `models:`) early — use for animation-source GLBs that have no prefab entry. The full GLTF including all clips is decoded and cached; the handle is kept alive in `PreloadedGlbHandles` until the next scene load. Validates that the key exists in `assets.ron` |
 | `Despawn("id")` | Remove a previously spawned entity by its spawn ID |
@@ -4417,7 +4417,7 @@ Named stat definitions for a project. Referenced via `stats_path` in `{name}.pro
 
 Stats persist across scene transitions (the `LoadedStats` resource is not cleared on scene load).
 
-**Order matters in two places.** (1) *Between stats:* the global stats in this file are kept in the order you write them. If two stats cross a threshold in the same frame, their events reach `state_machine.ron` in file order — what counts is the stat's position in the file, not the event name (`emit` strings are free-form). (2) *Within one stat:* its `thresholds:` fire in the order listed, so health dropping from 30 to 0 crosses `low` and `depleted` in one frame — list `depleted` before `low` (all shipped `stats.ron` files do). Each event is matched against the state the previous one left behind (a transition taken for the first event can change which transitions the next one still matches; `global_on` reactions always run). **Scope:** this covers the global stats in this file only — a modifier expiring is read in the frame it happens, while any threshold crossing it causes is read at the start of the next frame (see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)); per-entity `stat_templates` stats come after the global ones (their relative order between entities is not yet guaranteed).
+**Order matters in two places.** (1) *Between stats:* the global stats in this file are kept in the order you write them. If two stats cross a threshold in the same step, their events reach `state_machine.ron` in file order — what counts is the stat's position in the file, not the event name (`emit` strings are free-form). (2) *Within one stat:* its `thresholds:` fire in the order listed, so health dropping from 30 to 0 crosses `low` and `depleted` in one frame — list `depleted` before `low` (all shipped `stats.ron` files do). Each event is matched against the state the previous one left behind (a transition taken for the first event can change which transitions the next one still matches; `global_on` reactions always run). **Scope:** this covers the global stats in this file only — a modifier expiring is read in the frame it happens, while any threshold crossing it causes is read at the start of the next frame (see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)); per-entity `stat_templates` stats come after the global ones (their relative order between entities is not yet guaranteed).
 
 **Fields:**
 
@@ -4910,11 +4910,10 @@ steps on a 30 fps laptop and a 144 Hz monitor.
 - A duration is **rounded up to a whole step** (a `delay_secs` of `0.01` fires after one step). A timer fires on the first step at or
   after its deadline, so it can be up to one step (15.6 ms) late.
 - A timer started by an action begins counting at the next step.
-- A timer that re-arms itself from its own event can run up to one step (15.6 ms) long per cycle on a slow machine, because the rule that
-  re-arms it runs after that frame's last step. That is far less than before, when a whole frame could be lost.
+- A timer that re-arms itself from its own event re-arms one step after it fires (your rules run in the step), so a repeating timer runs one step (15.6 ms) long per cycle on every machine.
 - Regeneration and the dark cooldown overlay on a slot update 64 times a second, so a stat bar or cooldown overlay moves in 64 Hz steps on a faster screen.
-- Despawn timers (`SetDespawnTimer`), dialogue auto-advance, camera shake and camera blend `duration_secs`, floating text and damage popups, decal
-  `duration_secs`, fades and particles still count per rendered frame for now.
+- Despawn timers (`SetDespawnTimer`) and dialogue auto-advance count steps too. Camera shake and camera blend `duration_secs`, floating text and damage popups, decal
+  `duration_secs`, fades and particles count per rendered frame.
 
 ---
 ## `max_frame_delta_secs`
@@ -4926,7 +4925,7 @@ Optional field in `{name}.project.ron` that caps `Time<Virtual>::max_delta` — 
 (
     schema_version: 3,
     ...
-    max_frame_delta_secs: 0.25,  // default; try 0.1 for a snappier feel, 0.5 to ride out bigger hitches
+    max_frame_delta_secs: 0.25,  // default; lower it (0.1) if a large wave or returning to the browser tab causes a long freeze
 )
 ```
 
@@ -4935,6 +4934,8 @@ This is not `FixedUpdate`-only: it also clamps `Time::delta_secs()` for ordinary
 Delayed events, cooldowns, stat regeneration and stat modifier durations count fixed steps too (see [Timing resolution](#timing-resolution)),
 so a stall that makes the game fall behind real time (the slow-motion described below) slows them as well: a cooldown or a delayed event
 takes longer in real time while the game is catching up, exactly like movement.
+
+Everything your rules do (the rule interpreters, the action executor, `Spawn`, timers) runs once per fixed step, so a catch-up frame runs up to this many steps of it back to back: **lower the cap (0.1) if a large wave of spawns or returning to the browser tab causes a long freeze.** The cost: stalls longer than the cap become brief slow motion, and rule chains and despawn timers slow down too. `Spawn` is paced at 2 per step (up to 128 per second on every machine); at the default cap a catch-up burst can create 32 spawns in one frame, at 0.1 at most 12. No shipped project sets the field.
 
 A stall longer than this cap (a slow asset load, a GC pause, a shader-pipeline-compile hitch) does **not** make the recovery frame run more ticks than this allows — the game falls further behind real time instead (graceful slow-motion), rather than paying one very expensive catch-up frame.
 

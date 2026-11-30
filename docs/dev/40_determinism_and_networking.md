@@ -242,10 +242,15 @@ The six UI/input systems that turn a click or key into a `UiEvent` (`global_inpu
 `cursor_capture_system` (`CaptureSet::Cursor`) and the control tick (`CaptureSet::Control`). The order is load-bearing: the join trigger consumes its press from the latch, which only works
 when the latch already holds it. Rules:
 - capture reads the sim state **as of the last tick** (the clock, open panels, the bindings of the previous frame's load) and writes only
-  messages and payload resources; the `Update` interpreters read them later in the same frame;
+  messages and payload resources; the fixed tick's interpreters read them in the frame's first tick (or the control tick);
 - a Replace-mode scene load clears the latch (`spawn_scene_v2`): a key of the old scene must not reach the new world's first step;
 - no system in the layer queues `Commands` (the sync point before the fixed loop would apply them before the tick);
-- the scene stream, the interpreters, the executor and `backend_glue` stay in `Update` (the interpreters and the executor move in Phase 4c);
+- the scene stream and `backend_glue` stay in `Update`, after the tick (the interpreters, the executor, `apply_sim_clock`, the stat recompute and the spawn
+  drain moved into the tick in Phase 4c); what they write is read by the next tick. **`scene.ready` is first:** `spawn_scene_v2` stamps one watermark per
+  stream where it writes `Ready` (`SceneReadyWatermark`), and the interpreters read a `Ready` step in four phases (old UI/game leftovers, the scene events, new
+  UI, new game); the state-machine interpreter front-inserts the first part into the `ActionQueue`. The D5 observation point sees the raw order;
+- **payloads** travel with their event and nothing outlives the first tick that reads it: the bag menu's quantities (`menu_action`, a `Vec`) and the hot-join
+  pad (`PendingJoinGamepad`, one join per tick window) are cleared at the end of every tick's `Execute` (`clear_tick_payloads_system`);
 - **the control tick** (`sim_tick::control_tick_system`) runs `FixedMain` once per frame while the clock is held (`!SimClock::is_running() ||
   Time<Virtual>::is_paused()`, a live read), so the always-run row (`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half, the collision
   drain) keeps working; everything else sits behind the `SimActive` latch, `SimTick` does not advance, and `FixedPostUpdate`'s message-update signal still
