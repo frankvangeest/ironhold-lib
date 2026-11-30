@@ -1,6 +1,6 @@
 # Feature: Web audio decoupled from the main thread (audio seam + browser-native Web Audio backend)
 
-_Status: Ready (start only after task 0, the console-experiment gate; plan reviewed twice 2026-11-30 by system-architect and ux-gamedesigner-reviewer; decisions 1-6 answered by Frank 2026-11-30)_
+_Status: Ready (task 0, the console-experiment gate, passed 2026-11-30; plan reviewed twice 2026-11-30 by system-architect and ux-gamedesigner-reviewer; decisions 1-6 answered by Frank 2026-11-30; scheduled after the fixed-tick batch (4b/4c), decision 7 answered by Frank 2026-11-30)_
 _Planned at: `7ad0299` (2026-11-30)_
 
 Backlog: `planning/backlog.md` ▸ "Web audio decoupled from the main thread". Investigation and Frank's decisions
@@ -185,10 +185,12 @@ set.
 
 ## Tasks
 
-- [ ] **0. Gate (no build; Frank, ~15 min).** Run E0 + E1 + E3 + E5 from `planning/investigations/audio_lag.md` on the
-      local dev build and the live GitHub Pages build of `primitive_world`. Record the numbers in the investigation.
-      Continue only if E1 shows the ~46 ms threshold (clean at 30 ms, underrun at 60/150 ms) in both builds; otherwise
-      stop and bring the result back to Frank.
+- [x] **0. Gate (no build; Frank).** Done 2026-11-30, see `planning/investigations/audio_lag.md` ▸ "Experiment results
+      (Frank, 2026-11-30)". E1 confirmed the coupling on a release build: a 150 ms freeze is audible, and underruns
+      scale with stall length (30 ms clean; 60 ms underruns, inaudible; 150 ms -42 to -94 ms, audible). Quiet probe on
+      prod (DevTools closed, ~4 min): `fpsMedian 59`, 12 underruns, worst -33 ms. Frank hears small glitches even when
+      idle and finds it very sensitive to CPU throttling. Not done, optional baselines: E3 (first lap vs every lap) and
+      the quiet probe on a fresh `integration` dev build.
 - [ ] v1: `runtime/audio.rs` (`AudioCommand`, `AudioOutbox`, `AudioBackend`, `AudioBackendSlot`, `AudioRoute`,
       `AudioBackendFactory`, `install_audio_backend`, format helper, `AudioSettings`, `AudioBackendSettings`,
       `DEFAULT_MAX_SOUND_DELAY_MS`, `LateSoundQueue`); `AppOptions.audio_backend` (+ `start_app` default, native
@@ -227,6 +229,8 @@ set.
         value at project load and the default when the field is omitted; a parse test of an `AudioConfig` with and
         without the field plus `ron_validation` show every existing project still loads (only `3rd_person_game_demo`
         has an `audio:` block; no shipped project needs changing); a CLI test for `max_sound_delay_large`.
+- [ ] **Before v1/v2 code: CPU-throttle baseline** on the current build (see Tests, "CPU-throttle run"): record the
+      underrun count and worst lateness at 4x and 6x in this plan.
 - [ ] Tests (see below).
 - [ ] Docs (see below).
 - [ ] **v3 gate:** v2 has passed a release-build playtest (step 13) and Frank has confirmed. Only then: v3 on its own
@@ -257,6 +261,21 @@ set.
   `__ironholdAudio` recorder tap across a 150 ms main-thread busy loop and assert no silent gap > 20 ms. First check that
   headless `--mute-audio` still renders the graph into the tap; if (c) proves unreliable headless, keep (a)+(b), run
   (c) in `--real-gpu` mode, and say so in `docs/dev/browser_tests.md`.
+
+- **CPU-throttle run (acceptance test, manual or Playwright).** Throttle the CPU 4x and 6x (Edge/Chrome DevTools >
+  Performance > CPU, or Playwright through CDP `Emulation.setCPUThrottlingRate`) on `primitive_world` with music
+  playing, stand still for 60 s and walk the pond loop once, with the investigation's **quiet probe** (start lead times
+  recorded into arrays, no console output, DevTools closed while measuring).
+  - **Baseline, before v2** (current cpal path): record underrun count and worst lateness at 4x and 6x here.
+  - **After v2**: no audible glitch at 4x; note the measured numbers here. The cpal probe no longer applies (the new
+    backend starts one `AudioBufferSourceNode` per sound and plays music from a media element, with no streaming
+    chain to be late), so measure on the new path instead: (1) per sound, compare `context.currentTime` at the actual
+    `start()` with the requested time, through the `__ironholdAudio` hook (count of sounds started late or skipped by
+    `max_sound_delay_ms`, worst lateness), and (2) for continuity, the `?testing=1` recorder tap on the master output:
+    no silent gap > 20 ms while music plays. A Playwright version reuses test 6's tap setup.
+
+Baseline (fill in before v2): 4x: underruns __, worst __ ms; 6x: underruns __, worst __ ms.
+After v2 (fill in): 4x: late/skipped __, worst __ ms, tap gaps __; 6x: same.
 
 ### Docs
 
@@ -313,6 +332,7 @@ Music plays only in `primitive_world` (`scene.ready:main`, `state_machine.ron:18
 | Unlock interplay, first-click sound | `quick_scene`, fresh tab | The first click is on Ping: its click sound is heard (decision 3 (c)). |
 | One context | `entity_logic_demo`, fresh tab | Silent until the first click, then `score` sounds play; `__ironholdAudioContexts.length === 1`. |
 | Native parity | `cargo run -p ironhold_native -- --project primitive_world` | Same music/SFX/stop/pause-overlay volume behaviour. |
+| CPU throttle | `primitive_world`, `main`, DevTools Performance CPU 4x then 6x | Music playing: stand still 60 s, then walk the pond loop: no audible glitch at 4x (6x noted, not required); record the hook/tap numbers in the Tests section. |
 | Loop point | `primitive_world` | Devtools: `__ironholdAudio.music.currentTime = 205`, listen across the loop: a very short gap is expected; a click or a doubled section is a fail. |
 
 Mute reaching an in-flight SFX and the per-action `volume:` (used by no project) are covered by the fake-backend tests.
@@ -411,9 +431,19 @@ Mute reaching an in-flight SFX and the per-action `volume:` (used by no project)
    "never skip" and an omitted field meant 250 (UX's preference; it needed the three-state parse `InputMapDef` uses,
    because `implicit_some` reads an omitted field and a written `None` the same); (b) zero as the "never skip"
    sentinel, documented twice (the opposite of what a designer reads into `0`). The rename removes the need for both.
+7. **When to schedule this plan, given the gate result (modest effect at 59 fps, but glitches while idle and under CPU
+   load)?** **Answered 2026-11-30 (Frank): option 1**, the plan stays Ready and is scheduled right after the fixed-tick
+   batch (4b/4c); the fixed-tick work stays first. Options considered: (1) Ready, right after the fixed-tick batch;
+   (2) start now, ahead of or in parallel with the fixed-tick batch (faster fix, but competes with it for the single
+   cargo slot and touches the same `lib.rs` schedule); (3) defer or drop the plan and fix the frame stalls first (goes
+   after the pipeline-compile hitches, but leaves audio coupled to the main thread; the coupling is confirmed and
+   reproduces while idle and under CPU load).
 
 ## Acceptance criteria
 
+- Given `primitive_world` in the browser with music playing and the CPU throttled 4x, when the player stands still and
+  walks the pond loop, then there is no audible glitch, and the measured numbers (baseline before v2, new path after)
+  are recorded in this plan.
 - Given `primitive_world` in the browser with music playing, when the main thread is blocked for 150 ms, then music and
   playing SFX continue without a gap or doubled playback (dev and release builds).
 - Given a direct visit to `primitive_world`'s `main` scene, when the player clicks once, then `PlayMusicLoop` from
