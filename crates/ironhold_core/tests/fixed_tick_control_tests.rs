@@ -233,6 +233,11 @@ fn a_slot_still_pressed_across_resume_does_not_fire_at_144_hz_but_a_new_click_do
     for _ in 0..4 {
         app.update();
     }
+    // A second press in the very frame the Resume is executed: the capture of that frame still sees the held clock, and what it records must not
+    // survive into the first running frame (the held capture clears at the start of a frame, so only the last held frame's leftovers matter).
+    app.world_mut().entity_mut(slot_entity).insert(Interaction::None);
+    app.update();
+    app.world_mut().entity_mut(slot_entity).insert(Interaction::Pressed);
     queue(&mut app, Action::ResumeGame);
     for _ in 0..8 {
         app.update();
@@ -323,15 +328,24 @@ fn a_held_clock_runs_the_always_run_row_and_nothing_else() {
         app.update();
     }
 
-    assert_eq!(tick(&app), held_tick, "the control tick advances no SimTick");
-    assert!(app.world().get::<BehaviorHandle>(npc).is_some(), "`resolve_pending_behaviors_system` runs in the control tick");
-    assert_eq!(selected(&app, player), None, "`target_auto_clear_system` runs in the control tick, and the held click selected nothing");
-    assert_eq!(count(&app, "target.clicked:orc"), 0);
-    assert_eq!(
-        app.world().get::<DespawnTimer>(timer).unwrap().remaining_secs,
-        remaining_at_hold,
-        "the despawn timer is gated: it does not count while held"
-    );
+    // Every check is collected first, so a mutation that breaks several gates names all of them.
+    let mut problems: Vec<&str> = Vec::new();
+    if tick(&app) != held_tick {
+        problems.push("the control tick advanced SimTick");
+    }
+    if app.world().get::<BehaviorHandle>(npc).is_none() {
+        problems.push("`resolve_pending_behaviors_system` did not run in the control tick");
+    }
+    if selected(&app, player).is_some() {
+        problems.push("`target_auto_clear_system` did not clear the ghost target in the control tick, or the held click selected something");
+    }
+    if count(&app, "target.clicked:orc") != 0 {
+        problems.push("the held click was applied");
+    }
+    if app.world().get::<DespawnTimer>(timer).unwrap().remaining_secs != remaining_at_hold {
+        problems.push("the despawn timer counted down while held (it is gated)");
+    }
+    assert!(problems.is_empty(), "the control tick must run the always-run row and nothing else: {problems:?}");
 
     queue(&mut app, Action::ResumeGame);
     for _ in 0..40 {
@@ -672,4 +686,19 @@ fn a_tick_with_the_latch_off_does_not_run_a_despawn_timer_and_the_next_active_ti
     release(&mut app);
     fixed_main(&mut app);
     assert!(app.world().get::<DespawnTimer>(timer).is_none(), "it runs out in the next active tick");
+}
+
+/// The end-of-tick clear is gated on the latch: a tick with the latch off must leave every latched edge alone (mutation target: drop the gate on
+/// `clear_sim_input_edges`; the other gate tests cannot see it, because their own group would also act).
+#[test]
+fn a_tick_with_the_latch_off_leaves_the_latch_alone() {
+    let (mut app, _) = gate_world();
+    latch_key(&mut app, KeyCode::Digit1);
+    assert!(!app.world().resource::<SimInput>().is_empty(), "precondition: the key is latched");
+    hold(&mut app);
+    fixed_main(&mut app);
+    assert!(!app.world().resource::<SimInput>().is_empty(), "the end-of-tick clear is gated: an inactive tick must not empty the latch");
+    release(&mut app);
+    fixed_main(&mut app);
+    assert!(app.world().resource::<SimInput>().is_empty(), "an active tick clears it");
 }
