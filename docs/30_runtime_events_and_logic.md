@@ -385,20 +385,26 @@ reacting in the same frame or two coins collected in the same physics tick, stil
       crossings (`stat.*.depleted`, `.low`, ...). Thresholds and the pause events are always read one frame after the action
       that caused them;
    2. *the steps of this frame* (the game advances in steps of 1/64 s: a fast screen shows several frames per step, a slow one
-      runs two or more steps in a frame, up to 16 after a stall; none while paused): player movement, collectibles, trigger zones, NPC reactions, then delayed
-      events (`EmitEventAfterDelay`), then a modifier expiring (regeneration emits no event of its own; a threshold it crosses
-      is read next frame, see 2.1). When a frame runs two steps their events arrive together, in step order;
-   3. *this frame*: clicking an entity to target it and Tab, the action bar, the interact key, then the backend's replies.
+      runs two or more steps in a frame, up to 16 after a stall; none while paused): `cursor.lock_lost` first (web, first person: the browser took the mouse
+      back), then player movement, collectibles, trigger zones, NPC reactions, then
+      clicking an entity to target it and Tab, the action bar, the interact key, then delayed events (`EmitEventAfterDelay`), then a modifier
+      expiring (regeneration emits no event of its own; a threshold it crosses is read next frame, see 2.1). When a frame runs two steps
+      their events arrive together, in step order;
+   3. *after the steps*: the backend's replies.
 
-   **Changed (interim):** delayed events and modifier expiries are now read *before* that frame's targeting, action
-   bar and interact events (they used to come after them). Key presses, gamepad buttons and UI buttons are UI events and are still
-   read first. A rule that depended on "the interact key wins over a delayed event in the same frame" can now see the opposite
-   order. A later update restores one fixed order; until then, do not write rules that depend on which of the two comes first.
+   **Order restored:** a click on an entity, Tab, the action bar and the interact key are read in the step, in front of the delayed events
+   and modifier expiries, which is the order they always had before the game moved to steps. Key presses, gamepad buttons and UI buttons
+   are UI events and are still read first.
 
    **Fixed (input):** a jump press, or a press of the run key in `Toggle` run mode, now counts exactly once at every frame rate. Before, it could
    be lost on a fast screen (a frame with no step) and counted twice on a slow one (a frame with two steps, so the run toggle switched on and
    straight off again). A press is applied by the next step, at most 1/64 s later. Holding a key down, and the movement and `Hold`-mode run
    state, are not affected.
+
+   **Input latency (action bar, interact, targeting):** the action-bar keys and slot clicks, the interact key, a click on an entity to target
+   it, and Tab are read by the next step too. On a screen faster than 64 Hz a frame can run no step, so these react up to 1/64 s (about 16 ms)
+   later than the frame in which you pressed them; at 60 Hz or below nothing changes, apart from a rare uneven frame. A click and a press are
+   never lost or counted twice: a frame with no step keeps them for the next step, and a frame with two steps hands them to the first.
 
 3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
 
@@ -422,8 +428,10 @@ scene is loading no longer does anything (it could destroy every unit of the ite
 5. the engine's built-in `BuyItem` / `UseItem` / `SellItem` / `DestroyItem` for a Buy, bag-menu or inventory-slot click that no `state_machine.ron` binding owns (after the action bar's, and a use's own effects jump the queue and run right after the `UseItem`).
 
 So a slot's built-in `do_actions` run *after* every `state_machine.ron` reaction to the same frame, and dialogue actions run
-*before* them. A skill key and the pause key pressed in the same frame still fire the skill: the pause lands after the slot's
-actions were queued, and the input gate only closes the next frame.
+*before* them. On a screen faster than 64 Hz, an action-bar key, slot click, gamepad button, interact key or click-to-target pressed in the
+same frame as the pause key may not fire: the pause wins. A frame with no step has not read the press yet, the pause lands in that frame,
+and the press is dropped with the pause. On a 60 Hz screen or slower every frame runs a step, so the press is read first and the skill
+still fires, as before.
 
 **Worked examples**
 

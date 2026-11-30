@@ -80,8 +80,7 @@ top-level `global_on:`, never in a state-scoped `on:` list.
 **Pause goes through `SimClock` (`runtime/sim_clock.rs`) and nowhere else.** Its holds (`Menu`/`Static`/`FocusLoss`/`Session`) are
 an idempotent `BTreeSet`, never a counter; `apply_sim_clock_system` is the **only** caller of `Time<Virtual>::pause()`/`unpause()`
 and the only emitter of `game.paused`/`game.resumed`, which follow the *announcing* holds only (`PauseHold::announces`: `Menu`; the harness `Static` hold never announces, so a static screenshot never opens a pause menu driven by `game.paused`). Gameplay reads `sim_running`/`SimClock::is_running`, never
-`Time<Virtual>::is_paused()`. A paused clock runs zero `FixedUpdate` ticks and freezes every `Res<Time>` system, but an
-*edge-triggered input* system (interact, targeting, action bar, mouse look, dialogue choices) needs its own gate. Keep the open-panel check (`LoadedInventoryUi::world_input_blocked`, true only for a modal panel: shop or container) a **separate** condition (the action bar works under any panel, and a pause must not change which panel blocks the world). `PauseGame`/`ResumeGame`/`TogglePause` touch only the `Menu` hold; a Replace-mode load releases only `Menu` (in `spawn_scene_v2`, never for an overlay).
+`Time<Virtual>::is_paused()`. A paused clock runs zero normal `FixedUpdate` ticks and freezes every `Res<Time>` system; one control tick per frame runs only the always-run row, and every edge-triggered input system needs its own gate (`SimActive` latch in the tick, held check in capture; `runtime/CLAUDE.md`). Keep the open-panel check (`LoadedInventoryUi::world_input_blocked`, true only for a modal panel: shop or container) a **separate** condition (the action bar works under any panel, and a pause must not change which panel blocks the world). `PauseGame`/`ResumeGame`/`TogglePause` touch only the `Menu` hold; a Replace-mode load releases only `Menu` (in `spawn_scene_v2`, never for an overlay).
 
 <!-- b:706 -->
 ## WebGPU 16-byte alignment
@@ -103,7 +102,7 @@ Shader authoring guide: `docs/25_custom_shaders.md` (WGSL rules: `assets/CLAUDE.
 
 ## Input capture layer (`RunFixedMainLoop`)
 
-**Input that becomes a `UiEvent` is read once per frame in `RunFixedMainLoop` (`runtime/schedule.rs`, `CaptureSet`), never in `Update` or `FixedUpdate`; capture reads the sim state as of the last tick, writes only messages and payloads, and queues no `Commands`.**
+**Input that becomes a `UiEvent`, and any input needing the camera, the cursor or a UI node, is read once per frame in `RunFixedMainLoop` (`runtime/schedule.rs`, `CaptureSet`), never in `Update` or `FixedUpdate`; capture reads the sim state as of the last tick, writes only messages, payloads and `SimInput` (players and targets by `SpawnId`), and queues no `Commands`.**
 
 <!-- b:731 -->
 ## Physics & movement must use `FixedUpdate`

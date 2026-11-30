@@ -53,21 +53,27 @@ only against pads **not** claimed by a live player's `BoundGamepad`, by an undra
 
 A `FixedUpdate` system must **never read `ButtonInput::just_pressed` or `Gamepad::just_pressed`**: `FixedUpdate` runs 0 to 16 times per frame, so
 the press is lost on a frame with no tick and seen twice on a frame with two. Read the edge through `SimInputRead` (a `SystemParam`); level state
-(`pressed`, sticks) is still read live. `sim_input_capture_system` (once per frame in `BeforeFixedMainLoop`) latches the frame's edges and
-`clear_sim_input_edges` (last in every tick) empties them, so only the first tick of a frame sees one. Capture **skips and clears while the clock is
-held or `Time<Virtual>` is paused** (zero ticks run, so a latched press would fire after Resume). Gamepad edges are keyed by the pad's `Entity` and
-resolved to the owner in the tick (`BoundGamepad`). `SimInputRead` panics in debug builds outside `FixedMain` (`InFixedMain`): an `Update` reader would
-see an empty latch, so an `Update` system keeps reading `ButtonInput` until its schedule moves into the tick. A test that runs `input_translator_system`
-with `run_system_once` goes through `support::run_input_translator_once`. Detail: `docs/dev/40_determinism_and_networking.md`.
+(`pressed`, sticks) is still read live. `sim_input_capture_system` (once per frame in `BeforeFixedMainLoop`) latches the frame's key, pad and **mouse** edges
+(each mouse edge with `CursorLockState::locked` as it was *before* this frame's `cursor_capture_system`, so the click that captures the cursor is never also a
+shot) and `clear_sim_input_edges` (last in every *active* tick) empties them, so only the first tick of a frame sees one. The capture layer also records the
+slot clicks (`action_bar_click_capture_system`: `(bar id, slot key)`, decided at capture: inspector, assign mode and mouse-button slots already applied), the click-to-target
+decisions (`click_select_capture_system`: `TargetClick`) and the crosshair **level sample** (`aim_target_capture_system`: `AimSample`, replaced every frame and kept
+across the frame's ticks); the tick applies them (`target_click_apply_system`, `aim_target_apply_system`). Capture **skips and clears while the clock is
+held or `Time<Virtual>` is paused** (a latched press would fire after Resume; the capture systems that read `Interaction` keep running while held so their
+change baseline advances). Gamepad edges are keyed by the pad's `Entity` and resolved to the owner in the tick (`BoundGamepad`). `SimInputRead` panics in debug builds outside `FixedMain`
+(`InFixedMain`): an `Update` reader would see an empty latch, so a system that reads an edge belongs in the tick (or reads `ButtonInput` in the capture layer).
+A test that runs `input_translator_system` with `run_system_once` goes through `support::run_input_translator_once`. Detail: `docs/dev/40_determinism_and_networking.md`.
 
 ## The per-tick latch: `SimActive` (`sim_tick.rs`)
 
 `SimActive` is `SimClock::is_running() && !Time<Virtual>::is_paused()`, **latched once per tick in `FixedFirst`**, before `advance_sim_tick` (which
 only runs when it is `true`). Gate fixed-tick work with `run_if(sim_active)` (the latch), **never a live read of the clock**: a Resume in the middle of
 a tick must run no physics step that tick (Rapier ignores `Time`, so `PhysicsSet::{SyncBackend, StepSimulation, Writeback}` carry the condition
-too). A held clock runs zero ticks today, so the latch is `true` in every real tick; the control tick of fixed-tick Phase 4b is the first tick that
-runs with it off. The movement chain, `World`, `DelayedEvents`, `Stats` and the `motion`/`mark_dirty_trees` tail carry it (set conditions only on groups with no
-always-run member). **A system under `sim_active` must not own a `MessageReader`** (it would replay or lose its skip window): use a persistent queue
+too). A held clock runs zero normal ticks, but **the control tick** (`control_tick_system`, `CaptureSet::Control`: one `FixedMain` run per frame while
+`!SimClock::is_running() || Time<Virtual>::is_paused()`, a live read) runs every tick system with the latch off. Only the always-run row does anything in it
+(`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half, the collision-queue drain); everything else is gated. The movement chain, `World`,
+`ActionBar`, `Interact`, `DelayedEvents`, `Stats` and the `motion`/`mark_dirty_trees` tail carry the latch (set conditions only on groups with no always-run
+member); `Targeting`, `DirectActions` and `Dialogue` are mixed groups (per-system conditions, or an in-body gate for a message reader). **A system under `sim_active` must not own a `MessageReader`** (it would replay or lose its skip window): use a persistent queue
 drained ungated (`CollisionEventQueue`, `NpcHitQueue`) or an in-body gate; the one named exception is `player_movement_system`, whose single
 `InputActionMessage` writer is in the same gated chain.
 Rapier's `CollisionEvent`s go through `CollisionEventQueue` (`capabilities/physics.rs`): drained ungated at the head of every tick, read by
