@@ -275,6 +275,52 @@ fn tab_does_not_cycle_a_crosshair_targeted_player_but_still_cycles_others() {
     assert_eq!(target_of(&app, player).as_deref(), Some("side"), "control: Tab cycles without aim_target");
 }
 
+/// Tab reads the simulation's own `Transform`, not the propagated `GlobalTransform` (which is the previous frame's image inside a tick): a target whose
+/// `GlobalTransform` is stale (here far away) but whose `Transform` is in range is found.
+#[test]
+fn tab_reads_the_transform_not_the_stale_global_transform() {
+    let (mut app, player) = aim_app(None);
+    app.world_mut().entity_mut(player).insert(GlobalTransform::default());
+    let near = spawn_target(&mut app, "near", Vec3::new(2.0, 0.6, -3.0));
+    settle(&mut app);
+    // The image from the last frame says the target is 500 m away; propagation only runs after the tick.
+    app.world_mut().entity_mut(near).insert(GlobalTransform::from_xyz(500.0, 0.0, 0.0));
+    press_tab(&mut app);
+    assert_eq!(target_of(&app, player).as_deref(), Some("near"), "the tick used the Transform");
+}
+
+// ── a frame with two ticks ──────────────────────────────────────────────────────────────────
+
+/// Hides `HideAt.1` on tick `HideAt.0`, after the executor of that tick (what a death does through `SetEntityVisible`).
+#[derive(Resource)]
+struct HideAt(u64, Entity);
+
+fn hide_on_tick(hide: Res<HideAt>, tick: Res<ironhold_core::runtime::sim_tick::SimTick>, mut commands: Commands) {
+    if tick.0 == hide.0 {
+        commands.entity(hide.1).insert(Visibility::Hidden);
+    }
+}
+
+/// Bug F2: the crosshair sample is a level kept across the frame's ticks. A target that dies (is hidden) in the frame's first tick was cleared by the
+/// auto-clear of the second tick and then **selected again** by the second tick's applier, so the hidden target stayed the player's target for a frame.
+/// A frame of exactly two ticks (1/32 s per update) makes it deterministic.
+#[test]
+fn a_target_hidden_in_the_first_tick_of_a_two_tick_frame_is_not_reselected_by_the_second() {
+    let (mut app, player) = aim_app(Some(AimTargetDef::default()));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 32.0)));
+    let dummy = spawn_target(&mut app, "dummy", AHEAD);
+    settle(&mut app);
+    assert_eq!(target_of(&app, player).as_deref(), Some("dummy"), "precondition: aimed at");
+    let t0 = app.world().resource::<ironhold_core::runtime::sim_tick::SimTick>().0;
+    app.world_mut().insert_resource(HideAt(t0 + 1, dummy));
+    app.add_systems(FixedUpdate, hide_on_tick.in_set(ironhold_core::runtime::GameplaySet::PostExecute));
+    app.update();
+    let t1 = app.world().resource::<ironhold_core::runtime::sim_tick::SimTick>().0;
+    assert_eq!(t1, t0 + 2, "precondition: the frame ran exactly two ticks");
+    assert!(app.world().get::<Visibility>(dummy).is_some_and(|v| *v == Visibility::Hidden), "precondition: hidden in the first tick");
+    assert_eq!(target_of(&app, player), None, "the second tick's applier did not select the hidden target again");
+}
+
 // ── the pure projection ─────────────────────────────────────────────────────────────────────
 
 #[test]
