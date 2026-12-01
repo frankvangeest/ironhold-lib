@@ -12,7 +12,7 @@ use crate::schema::player::PlayerConfig;
 use crate::runtime::messages::*;
 use crate::runtime::material_factory::MaterialFactory;
 use super::{
-    SceneV2Params, SceneMaterialParams,
+    reset_scene_bound_queues, ReplaceLoad, SceneV2Params, SceneMaterialParams,
     LevelEntity, OverlayEntity, PendingSceneLoadMode,
     LoadedSpawnPoints, LoadedCameraModes, SpawnRegistry, MergedModelFixes,
     ProjectKeyBindings, LoadedKeyBindings, tag_spawned_entity, should_insert_nameplate,
@@ -75,6 +75,8 @@ pub fn spawn_scene_v2(
 
     if !ready_to_spawn { return; }
     if *state.get() == AppState::InGame && !is_overlay { return; }
+    // The old world's window (`scene_replace.rs`): the teardown waits until a tick has read the request's `scene.unloading`/`scene.requested`.
+    if !is_overlay && *params.replace.replace_load == ReplaceLoad::Requested { return; }
 
     let Some(scene) = params.scenes.get(&scene_handle.0) else { return; };
 
@@ -150,6 +152,13 @@ pub fn spawn_scene_v2(
         // Same for a collision queued by the old world's last tick (`entity.entered` of the old scene must not reach the new scene's rules).
         params.collision_queue.0.clear();
         params.collision_messages.clear();
+        // Whatever the old world queued after the `LoadScene` arm cleared the queues (later actions of the same list, the old world's ticks while the
+        // scene loaded) must not reach the new scene. Also ends the old-world window.
+        {
+            let r = &mut params.replace;
+            reset_scene_bound_queues(&mut r.delayed_events, &mut r.pending_spawns, &mut r.pending_particles, &mut r.particle_pool);
+            *r.replace_load = ReplaceLoad::Idle;
+        }
         commands.insert_resource(LoadedSpawnPoints(scene.spawn_points.clone()));
         commands.insert_resource(LoadedCameraModes(scene.camera_modes.clone()));
         spawn_registry.entities.clear();

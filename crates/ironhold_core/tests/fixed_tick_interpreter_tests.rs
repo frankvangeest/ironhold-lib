@@ -370,14 +370,14 @@ fn an_overlay_then_a_scene_in_one_multi_tick_frame_loads_the_scene() {
 }
 
 #[test]
-fn a_scene_then_an_overlay_in_one_list_overwrites_the_scene_as_it_always_did() {
-    // Characterised, not changed (the executor's own order, the same in `Update` before 4c): the overlay's `load_mode` and handle replace the scene's.
+fn a_scene_then_an_overlay_in_one_list_keeps_the_scene_the_overlay_is_refused() {
+    // Open question 17: an overlay load while a Replace load is pending is refused (it shares the one scene handle and used to overwrite the scene's).
     let mut app = app_at(30.0);
     app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("level.scene.ron".to_string()));
     app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadSceneOverlay("pause.scene.ron".to_string()));
     app.update();
-    assert_eq!(*app.world().resource::<PendingSceneLoadMode>(), PendingSceneLoadMode::Overlay);
-    assert!(handle_path(&app).ends_with("pause.scene.ron"), "the handle is the overlay's: {}", handle_path(&app));
+    assert_eq!(*app.world().resource::<PendingSceneLoadMode>(), PendingSceneLoadMode::Replace);
+    assert!(handle_path(&app).ends_with("level.scene.ron"), "the handle is still the scene's: {}", handle_path(&app));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

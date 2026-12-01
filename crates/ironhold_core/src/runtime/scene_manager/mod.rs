@@ -23,6 +23,7 @@ pub mod action_substitution;
 pub mod fsm_interpreter;
 pub mod entity_fsm_interpreter;
 pub mod scene_ready_order;
+pub mod scene_replace;
 
 pub use project_loader::*;
 pub use scene_loader::*;
@@ -31,6 +32,7 @@ pub use action_executor::*;
 pub use fsm_interpreter::*;
 pub use entity_fsm_interpreter::*;
 pub use scene_ready_order::SceneReadyWatermark;
+pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
 
@@ -340,9 +342,10 @@ impl Default for ActiveTonemapping {
 ///
 /// Not explicitly cleared on `Action::LoadScene` (unlike `ActiveViewBox`) — `spawn_scene_v2`
 /// unconditionally re-inserts it on every scene load, so it's never stale by the time anything
-/// reads it. This relies on `PendingEntitySpawns` also being cleared on `Action::LoadScene`: no
-/// spawn queued against the old scene can drain (and read this resource) after the transition,
-/// so there's no window where a dynamic spawn sees the previous scene's depth-scale config.
+/// reads it. This relies on `PendingEntitySpawns` being cleared again at the Replace teardown
+/// (`reset_scene_bound_queues`, `scene_replace.rs`): the `LoadScene` arm clears it too, but a `Spawn` that
+/// follows `LoadScene` in the same step (or in a later tick of the old world) is queued afterwards, and
+/// only the teardown guarantees that no spawn of the old scene drains (and reads this resource) in the new one.
 #[derive(Resource, Default, Clone)]
 pub struct LoadedLabelDepthScale(pub Option<crate::schema::scene_v2::LabelDepthScaleDef>);
 
@@ -691,6 +694,8 @@ pub struct SceneV2Params<'w> {
     /// Where `SceneEvent::Ready` is written the two other streams are stamped, so the interpreters read the new scene's `scene.ready` before
     /// its input (fixed-tick plan Phase 4c, `scene_ready_order.rs`). Same 16-param ceiling reason.
     pub ready_watermark: ResMut<'w, SceneReadyWatermark>,
+    /// The old-world window and the teardown reset of a Replace load (`scene_replace.rs`). Same 16-param ceiling reason.
+    pub replace: ReplaceTeardownParams<'w>,
     pub ui_messages: Res<'w, Messages<crate::runtime::messages::UiEvent>>,
     pub game_messages: Res<'w, Messages<crate::runtime::messages::GameEvent>>,
 }
@@ -717,6 +722,10 @@ pub struct SceneStateParams<'w, 's> {
     pub stat_map_query: Query<'w, 's, (&'static SpawnId, &'static mut crate::schema::stats::StatMap)>,
     pub global_transforms: Query<'w, 's, &'static GlobalTransform>,
     pub delayed_events: ResMut<'w, DelayedEventQueue>,
+    /// The particle pool, for `reset_scene_bound_queues` at the `LoadScene` arm (`scene_replace.rs`).
+    pub particle_pool: ResMut<'w, crate::capabilities::particle_renderer::ParticlePool>,
+    /// The old-world window of a Replace load; also read by the overlay loads (refused while one is pending).
+    pub replace_load: ResMut<'w, ReplaceLoad>,
     pub project_config: Option<Res<'w, ProjectConfig>>,
     pub current_target: ResMut<'w, crate::capabilities::action_bar::CurrentTarget>,
     /// Lets `SetTarget` resolve a target's prefab key for the target UI variables.

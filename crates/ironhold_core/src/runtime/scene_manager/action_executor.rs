@@ -49,8 +49,14 @@ pub fn action_executor_system(
                 crate::capabilities::targeting::clear_target_vars(&mut scene_state.game_vars);
                 scene_state.preloaded.0.clear();
                 scene_state.preloaded_glbs.0.clear();
-                scene_state.delayed_events.0.clear();
-                spawn_params.pending_spawns.0.clear();
+                // Delayed events, queued spawns and particles of the old scene; the Replace teardown clears them again (`scene_replace.rs`).
+                super::reset_scene_bound_queues(
+                    &mut scene_state.delayed_events,
+                    &mut spawn_params.pending_spawns,
+                    &mut spawn_params.pending_particles,
+                    &mut scene_state.particle_pool,
+                );
+                *scene_state.replace_load = super::ReplaceLoad::Requested;
                 scene_state.active_dialogue.clear();
                 scene_state.inventory_ui.open_panels.clear();
                 scene_state.merchant_stock.0.clear();
@@ -73,6 +79,10 @@ pub fn action_executor_system(
                 next_state.set(AppState::LoadingScene);
             }
             Action::LoadSceneOverlay(path) => {
+                if scene_state.replace_load.is_pending() {
+                    warn!("LoadSceneOverlay {path:?} ignored: a scene load is pending (an overlay load shares its scene handle); load the overlay from the new scene's `scene.ready` rule");
+                    continue;
+                }
                 *scene_state.load_mode = PendingSceneLoadMode::Overlay;
                 let resolved = resolve_project_path(&project_root.0, &path);
                 info!("Executing Action::LoadSceneOverlay: {}", resolved);
@@ -91,6 +101,10 @@ pub fn action_executor_system(
                 }
             }
             Action::ToggleOverlay(path) => {
+                if scene_state.replace_load.is_pending() {
+                    warn!("ToggleOverlay {path:?} ignored: a scene load is pending (an overlay load shares its scene handle)");
+                    continue;
+                }
                 if overlay_entities.is_empty() {
                     // No overlay active — load it.
                     *scene_state.load_mode = PendingSceneLoadMode::Overlay;
@@ -1540,8 +1554,9 @@ pub fn action_executor_system(
                 // before `drain_spawn_queue_system` within a frame (the `.chain()` in `lib.rs`),
                 // so `active_split_slot_count` reflects only *already-drained* joins, never one
                 // still sitting in `pending_spawns`; (2) `pending_spawns` is cleared synchronously
-                // (not deferred) on `Action::LoadScene` above, so a stale `is_hot_join` count can't
-                // survive a scene transition; (3) `queued_hot_joins` below counts *only*
+                // on `Action::LoadScene` above and again at the Replace teardown (`reset_scene_bound_queues`:
+                // a spawn queued after the `LoadScene` arm is cleared there), so a stale `is_hot_join` count
+                // can't survive a scene transition; (3) `queued_hot_joins` below counts *only*
                 // `is_hot_join` entries, so a concurrently-queued `Action::Spawn` (NPC, etc.)
                 // never perturbs the next-slot computation.
                 //

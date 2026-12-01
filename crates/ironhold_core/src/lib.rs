@@ -215,6 +215,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::PendingJoinGamepad>()
             .init_resource::<crate::runtime::scene_manager::SceneReadyWatermark>()
+            .init_resource::<crate::runtime::scene_manager::ReplaceLoad>()
             .init_resource::<crate::runtime::scene_manager::LoadedAssetCatalog>()
             .init_resource::<crate::runtime::scene_manager::LoadedPrefabCatalog>()
             .init_resource::<crate::runtime::scene_manager::LoadedSpawnPoints>()
@@ -372,6 +373,9 @@ impl Plugin for GamePlugin {
             .add_systems(FixedUpdate, (
                 fsm_interpreter_system,
                 entity_fsm_interpreter_system,
+                // The step after a `LoadScene` request has read its `scene.unloading`/`scene.requested`: the Replace teardown may run
+                // (`scene_manager/scene_replace.rs`, the old-world window).
+                crate::runtime::scene_manager::mark_replace_load_announced_system,
             ).chain().in_set(crate::runtime::schedule::GameplaySet::Interpret))
             .add_systems(FixedUpdate, (
                 flush_pending_intent_system,
