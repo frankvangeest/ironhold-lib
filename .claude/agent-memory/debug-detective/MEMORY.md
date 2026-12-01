@@ -122,3 +122,5 @@
 - [Capture layer: load-frame payload wipe](project_capture_layer_load_frame_payload_wipe.md) — UI capture before spawn_scene_v2: old bag menu Yes on the load frame loses menu_action -> DestroyItem all
 - [Bevy LogPlugin DEFAULT_FILTER contents](project_bevy_log_default_filter_contents.md) — also mutes symphonia demuxers + calloop; a hand-written "wgpu=error,naga=warn" drops them; RUST_LOG replaces all
 - [Playwright queries grant user activation](project_playwright_queries_grant_user_activation.md) — evaluate/inner_text/wait_for_selector set hasBeenActive; AudioContext made after any query starts running
+- [Executor in tick splits scene events](project_executor_in_tick_scene_event_split.md) — 4c: Unloading/Requested read before spawn at <=64 Hz, with Ready at 144 Hz; scene.requested overlay = stuck LoadingScene
+- [Aim sample re-applies hidden target](project_aim_sample_reapplies_hidden_target.md) — 4b applier checks registry not Visibility; multi-tick frame re-selects a just-hidden dummy

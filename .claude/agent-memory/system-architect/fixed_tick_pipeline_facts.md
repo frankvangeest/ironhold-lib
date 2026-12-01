@@ -93,3 +93,12 @@ Recurring traps found:
 - Only two `SimClock` hold sites (executor in Update, Static boot) and `apply_sim_clock` runs right after them, so `!running && !paused` at a tick never occurs in 4a: the latch is provably a no-op until the 4b control tick.
 - Gap pattern: readers-before-`clear_collision_events` is pinned by no scheduled test (local_coop trigger tests use `run_system_once`); the gated-reader rule has no mechanical check; `schedule.rs:45` "run conditions stay on their systems" contradicts the FixedUpdate set conditions.
 - `update_player_speed_system` reads the GLOBAL `LoadedStats["player_speed"]` and writes it to every `SpeedMultiplier` (player.rs:247-266): no per-player speed in co-op.
+
+**Phase 4b+4c code review (2026-12-01, feature/fixed_tick_4bc vs 2a13227; verdict sound, no correctness blocker):**
+- The always-run whitelist is by CONVENTION only: every FixedMain system without an explicit latch runs in each control tick; tests check named systems, not an inventory of FixedFirst..FixedLast. Ask for an ALWAYS_RUN allowlist test on any later tick move.
+- `control_tick_system` = `world.run_schedule(FixedMain)` leaves generic `Time` = `Time<Virtual>` (the swap lives in bevy_time's `run_fixed_main_schedule`); lib.rs/dialogue.rs comments saying "Time<Fixed> there" are false for the control tick. Static boot frame: clock held but Virtual not yet paused -> real delta.
+- Held predicate (`!running || virtual paused`) duplicated in 6 places (latch, sim_held, 4 capture systems); capture systems now read `Time<Virtual>::is_paused()` against the src/CLAUDE.md rule.
+- `push_front_all` correctness at a `scene.ready` step relies on "ActionQueue holds only this tick's Emit pushes at Interpret": true because all pushers are tick systems and the executor drains fully (`while let Some = pop()`); unguarded by a test.
+- Slot clicks keyed `(ActionBar.id, slot_key)` while nothing enforces `id` uniqueness -> aliasing risk.
+- The old world keeps ticking (now incl. interpreters+executor) through LoadingScene frames: pre-existing (real_pause.md:124) but an I/O-timing-dependent tick count = Phase 5 determinism hole; candidate `PauseHold::Loading`.
+- `keep_messages_flowing_while_held` is now strictly redundant (no Update-side hold writer; control-tick trigger is a superset).

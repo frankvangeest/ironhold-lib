@@ -46,6 +46,13 @@ UI stream first; verified in fsm_interpreter.rs). Under D3 thresholds moved to t
 Recurring contradiction: "put must-not-lose reactions in global_on" vs Pausing's "bind gameplay triggers in playing's
 on:, not global_on" (~317). Escape+KeyP+pad Start all `toggle_pause` -> pressed together they cancel out.
 
+**After fixed-tick 4c (2026-12-01):** interpreters + executor run PER STEP (1/64 s) in FixedUpdate; UI captured
+once per frame before the ticks; the per-step order is UI > carry-over (prior STEP's executor output, then backend
+replies written in Update) > this step's Emit (World, Targeting, ActionBar, Interact, Delayed, Stats) > Scene; a
+scene.ready step reads old leftovers, then scene events, then new input (watermark). scene.ready actions now run
+before behaviour entry_actions. Skill+pause in one step: skill fires, pause lands next step (Q16). Doc heading kept
+as "Same-frame event order" for 7 links.
+
 **How to apply:** for D1/D3/D4/fixed-tick reviews, check the designer doc states the whole model, not just
 the slice the feature touches; reliable manual repro = bind one key to two emitters (scene_key_binding +
 action-bar slot, or action-bar slot on the interact key). Related: [[fsm-designer-traps]].

@@ -60,7 +60,7 @@
 - [FPS control scheme + cursor capture](fps_control_scheme_cursor_capture_pattern.md) — InputMapDef serde(from) layering, live-camera stick owner, web-only cursor.lock_lost; Escape double-bind + hide_own_body widget traps
 - [Aim target + mouse slot (FPS v2)](aim_target_mouse_slot_pattern.md) — SelectAimHeight only inserted with click_selectable (targetable-only aim height dead); target_name = prefab key; slot do_actions now in validate all_actions
 - [Online backend v1+v2 pattern](backend_abstraction_pattern.md) — request-Action/outbox/glue shape, runner-vs-RON split, v2 Nakama traps; server_key in backend.ron (2026-10-30) + device-id-at-load trap; P3 friendly-msg recipe traps; v3a-1 lobby traps; device_id_binding (hashed wire id)
-- [Fixed-tick timers Phase 1 + 4a](fixed_tick_timers_phase1_pattern.md) — timers/SimTick on FixedUpdate: order inversion, 1/64 rounding, stale doc sites; 4a SimActive inert-until-4b proof + pickup-drop delta
+- [Fixed-tick timers Phase 1 + 4a-4c](fixed_tick_timers_phase1_pattern.md) — timers/SimTick on FixedUpdate: order inversion, 1/64 rounding, stale doc sites; 4a SimActive proof; 4b/4c frame->step doc sweep misses + ungated-during-load backend-reply trap
 - [SimInput edge latch (fixed tick Phase 2+3)](sim_input_latch_pattern.md) — RON-neutral latch; Phase 3 capture layer + Replace-load clear; button_system has no AppState gate (load-frame window)
 - [Restriction-lift doc sweep](restriction_lift_doc_sweep.md) — a fix that lifts a "don't combine X+Y" rule must purge every copy; docs/20 field row is the usual miss (trigger_zone mass)
 - [Action trace log level](action_trace_log_level_pattern.md) — per-action logs are debug! behind ?log=debug/RUST_LOG; nothing automated reads log text; designer-doc gap

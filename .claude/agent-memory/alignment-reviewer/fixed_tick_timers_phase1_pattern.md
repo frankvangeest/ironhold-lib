@@ -34,6 +34,18 @@ docs/20 "Panels, interact and pickup"). A collision in the last tick before a pa
 held; fixed only by 4b control ticks). Stale after 4a: `player.rs` `update_player_speed_system` doc ("once per rendered frame
 (Update) ... out of FixedUpdate"), `schedule.rs` rule "run conditions stay on their systems" (now has FixedUpdate set conditions).
 
+**Phase 4b+4c (reviewed 2026-12-01, `feature/fixed_tick_4bc`): RON/schema/CLI-neutral, ALIGNED with doc warnings.** Interpreters +
+executor in `FixedUpdate`; `scene_ready_order.rs` watermark + `push_front_all` of scene.ready-step actions; `SPAWNS_PER_TICK = 2`;
+`ActionSlotUi.bar_id` (component, not schema); Open question 16 = "skill fires, then pause" on every screen. Doc traps found:
+- docs/30 "Same-frame event order" item 2.2 kept "when a frame runs two steps their events arrive together" (false once rules run
+  per step) and 2.3 "after the steps: backend replies" contradicts the backend section's "item 2.1".
+- "A backend reply that arrives during the load is read after `scene.ready`" is over-broad: ticks/interpreters are NOT gated on
+  `AppState`, so replies in earlier loading frames are read before Ready; only the load frame's post-stamp reply is "new".
+- frame->step sweep misses: docs/30:207, :725 ("processed each frame", "only exception UseItem"), docs/20:1172, :3365-3386, :4420,
+  :5252, :5471. Grep `frame` in docs/20 + docs/30 every phase.
+- Pre-existing, window widened to a step: a `playing`-scoped `intent.slot.*` override is skipped when the pause key lands in the
+  same step, so the slot's built-in default fires instead.
+
 **Plan items left out at first review:** all docs (docs/20, docs/30, STATUS.md JSON example), the interim-inversion
 test, the `ironhold validate` info note for `delay_secs`/`cooldown_secs` in (0, 1/64). Check these at every later phase:
 the plan lists exact doc line numbers per phase.

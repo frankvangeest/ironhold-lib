@@ -92,5 +92,16 @@ Plan `planning/features/gameplay_fixed_tick_pipeline.md` moves timers (Phase 1) 
   #same-frame-event-order (3 in docs/20, 4 in docs/30) - keep heading or update all; (e) Q15 wording should cover
   slot click / gamepad_key too; (f) between 4b and 4c the load-step order is scene.ready-first with no docs note.
 
+- 4b+4c IMPL docs review (2026-12-01, worktree ironhold-lib-fixed_tick_4bc; Q16 accepted = skill fires then pause):
+  docs/30 event-order list still describes the 4b model (rules once per frame AFTER the steps): "carried over from
+  the previous frame" (:384), "the steps of this frame"/"two steps arrive together" (:388-393), "2.3 after the steps:
+  backend replies" (:394) contradicts :504 (reply read next step, at the END of carry-over). Scene.ready-step list
+  names all four scene events, but unloading/requested are written by the executor at LoadScene (only together on a
+  preloaded load). Claimed-pad dedupe is per FRAME (input.rs:152) not "once-per-step" (docs/30:350). Timing
+  resolution docs/20:4913 "repeating timer one step long" likely FALSE after 4c (fire+rearm same tick, f32 exact).
+  max_frame_delta 0.1 burst is up to 14 spawns not 12 (overstep < 1 tick). Plan-listed 4c lines left as "frame":
+  docs/20:110/112/1172/4420/5249/5252/5471, docs/30:207/452/459/472; docs/30:881 Interactable "runs in Update";
+  docs/30:223/617-627 "(planned)" + 🧭 stale; 00_overview:91; STATUS date + "control tick" jargon. All 7 anchors OK.
+
 **How to apply:** at each phase's implementation review, grep these surfaces. Related:
 [[same-frame-event-order]], [[real-pause-plan-review]], [[max-fixed-delta-secs]].

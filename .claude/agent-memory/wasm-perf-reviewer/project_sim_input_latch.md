@@ -12,9 +12,9 @@ Fixed-tick Phase 2 (reviewed 2026-11-19, feature/sim_input): `sim_input_capture_
 - Idle frame: `collect()` of an empty iterator and `Vec::new()`+empty `extend` do NOT allocate; ResMut only deref-mut'd when
   there is an edge, so `SimInput` is not marked changed on idle frames. Temp `new_keys` Vec allocs only on press frames.
 - `SimInput.keys`/`pad_buttons` keep capacity across `clear()` -> amortized zero steady state.
-- `InFixedMain` is written via DerefMut every tick (always marked changed) but NOTHING reads its change flag; it only feeds a
-  `debug_assert!`, so in the release wasm the two flag systems are dead work (cheap fix: register them under
-  `cfg(debug_assertions)`, keep the resource initialized for the test helper `support::run_input_translator_once`).
+- `InFixedMain` flag systems: FIXED by 4b (registered under `cfg(debug_assertions)`; release has neither systems nor check).
+- Phase 4b (2026-12-01): SimInput grew mouse/slot_clicks/target_clicks (edges) + `aim` (a LEVEL kept across ticks, not
+  cleared by clear_edges). `clear_sim_input_edges` now `run_if(sim_active)`. Idle still alloc-free.
 - `Vec::contains` on <=handful elems in input_translator is cheaper than ButtonInput's HashSet lookup it replaced.
 - Catch-up burst: 3 trivial systems x <=16 ticks, negligible next to the per-tick SyncBackend transform pass ([[project-deterministic-fixed-timestep]]).
 - Phase 4 will move Update readers (interact, action bar, targeting) onto SimInputRead - re-check then.
