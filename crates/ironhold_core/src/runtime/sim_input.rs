@@ -200,7 +200,7 @@ pub fn sim_input_capture_system(
     virtual_time: Res<Time<Virtual>>,
     mut sim_input: ResMut<SimInput>,
 ) {
-    if !clock.is_running() || virtual_time.is_paused() {
+    if crate::runtime::sim_clock::clock_held(&clock, &virtual_time) {
         if !sim_input.is_empty() || sim_input.has_aim() {
             sim_input.clear();
         }

@@ -578,8 +578,10 @@ fn delayed_events_freeze_while_paused_and_fire_after_resume() {
 
 #[test]
 fn message_buffers_do_not_grow_while_paused() {
-    // A paused clock runs zero FixedUpdate ticks, which is what normally flips Bevy's message buffers; without
-    // `keep_messages_flowing_while_held` every Messages<T> would grow for the whole pause (and WASM memory never shrinks).
+    // A paused clock runs zero normal FixedUpdate ticks, which is what normally flips Bevy's message buffers; every Messages<T> would grow for the
+    // whole pause (and WASM memory never shrinks). Since Phase 4b the control tick (one `FixedMain` run per held frame) keeps them flowing, and
+    // `keep_messages_flowing_while_held` is only the guard for a frame the control tick did not run: this test pins the combined behaviour,
+    // it does not isolate either of the two (the update signal is idempotent, so removing one of them would not fail it).
     let mut app = setup_test_app();
     pin_one_tick_per_update(&mut app);
     for _ in 0..4 {

@@ -446,7 +446,7 @@ pub fn action_bar_click_capture_system(
     #[cfg(feature = "inspector")]
     inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
-    if !clock.is_running() || virtual_time.is_paused() {
+    if crate::runtime::sim_clock::clock_held(&clock, &virtual_time) {
         return;
     }
     #[cfg(feature = "inspector")]

@@ -41,7 +41,7 @@ pub fn latch_sim_active(
     virtual_time: Option<Res<Time<Virtual>>>,
     mut active: ResMut<SimActive>,
 ) {
-    let running = clock.is_none_or(|c| c.is_running()) && !virtual_time.is_some_and(|t| t.is_paused());
+    let running = !crate::runtime::sim_clock::clock_held_if_present(clock.as_deref(), virtual_time.as_deref());
     if active.0 != running {
         active.0 = running;
     }
@@ -60,9 +60,7 @@ pub fn advance_sim_tick(mut tick: ResMut<SimTick>) {
 /// written inside the tick). Engine plumbing: an allowed exception to "gameplay never reads `Time<Virtual>::is_paused()`". A missing clock or
 /// time resource reads as running (a minimal test app).
 pub fn sim_held(world: &World) -> bool {
-    let stopped = world.get_resource::<SimClock>().is_some_and(|c| !c.is_running());
-    let paused = world.get_resource::<Time<Virtual>>().is_some_and(|t| t.is_paused());
-    stopped || paused
+    crate::runtime::sim_clock::clock_held_if_present(world.get_resource::<SimClock>(), world.get_resource::<Time<Virtual>>())
 }
 
 /// The control tick (fixed-tick plan, Phase 4b): **one `FixedMain` run per rendered frame while the clock is held**, so the always-run row

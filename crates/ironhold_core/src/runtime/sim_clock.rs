@@ -87,6 +87,19 @@ impl SimClock {
     }
 }
 
+/// The single definition of "the clock is held" for everything that decides whether the simulation may move **this frame**: `SimClock` says stopped,
+/// or `Time<Virtual>` is paused (the two lag one tick apart: a hold taken this frame pauses `Time<Virtual>` in the tick, a release un-pauses it there).
+/// Capture systems, the input latch and the control tick's trigger all use this one function, so they cannot drift apart. Gameplay systems that
+/// only need the designer-facing answer keep using [`SimClock::is_running`] / [`sim_running`].
+pub fn clock_held(clock: &SimClock, virtual_time: &Time<Virtual>) -> bool {
+    !clock.is_running() || virtual_time.is_paused()
+}
+
+/// [`clock_held`] for code that may run in a minimal app: a missing resource reads as "not held" (a test app that never pauses).
+pub fn clock_held_if_present(clock: Option<&SimClock>, virtual_time: Option<&Time<Virtual>>) -> bool {
+    clock.is_some_and(|c| !c.is_running()) || virtual_time.is_some_and(|t| t.is_paused())
+}
+
 /// Run condition for edge-triggered gameplay input systems: false while any hold is set.
 pub fn sim_running(clock: Res<SimClock>) -> bool {
     clock.is_running()
