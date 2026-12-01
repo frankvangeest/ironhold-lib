@@ -143,8 +143,8 @@
         ( from: "paused",  on: "ui.button_pressed:resume",       to: "playing" ),
 
         // Player health reaches zero → game over overlay. Also from "paused": threshold events are edge-triggered
-        // and never re-fire, and a ModifyStat executed in the same frame as the pause makes the event arrive next
-        // frame, when the state is already "paused" (a `from: "playing"` row alone would drop it).
+        // and never re-fire, and a ModifyStat executed in the same step as the pause makes the event arrive next
+        // step, when the state is already "paused" (a `from: "playing"` row alone would drop it).
         ( from: "playing", on: "stat.player_health.depleted", to: "game_over" ),
         ( from: "paused",  on: "stat.player_health.depleted", to: "game_over" ),
         // Retry reloads main (which also releases the pause); the any-state `scene.ready:main` transition above takes the

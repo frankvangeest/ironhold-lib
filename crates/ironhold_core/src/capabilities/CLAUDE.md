@@ -191,7 +191,7 @@ silently un-freeze a frozen pose (a corpse) on the web.
 
 `DialoguePath(String)` is inserted by the scene loader on entities whose `PrefabDef.dialogue` is set;
 `dialogue_tick_system` matches `entity.interacted:{id}` against them and fires `Action::StartDialogue`. It is in
-`EmitSet::Dialogue` (last in `Emit`) and `.after(interactable_system)`, in `FixedUpdate` (the sim half; the button events were written by the capture layer before the tick, and its timer reads `Time<Fixed>`, never the generic `Time`). `ActiveDialogue` tracks the current
+`EmitSet::Dialogue` (last in `Emit`) and `.after(interactable_system)`, in `FixedUpdate`; its timer reads `Time<Fixed>`, never the generic `Time`. `ActiveDialogue` tracks the current
 conversation and is cleared on `EndDialogue` and `LoadScene`. `advance_delay_secs` applies only when
 `node.choices.is_empty()`. `{self}` in a choice's `do_actions` is replaced with `active.npc_id` by
 `substitute_self_in_action()` before queueing. Events: `dialogue.started:{npc_id}`, `dialogue.ended:{dialogue_path}`.

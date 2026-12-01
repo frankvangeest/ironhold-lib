@@ -107,8 +107,8 @@ Entry point for a project. References all other files.
 | `state_machine_path` | `Option<String>` | v3 | Path to `logic/state_machine.ron` — every project's game logic. When absent, no logic file loads for this project at all (no convention-path fallback once a `.project.ron` exists). `ironhold_cli validate` reads this field the same way the runtime does — see `docs/15_authoring_tools.md`. |
 | `model_fixes_path` | `Option<String>` | v1+ | Path to `overrides/model_fixes.ron`. `ironhold_cli validate` reads this field, not the convention path — see `asset_catalog` above. |
 | `global_environment` | `Option<EnvironmentMapConfig>` | — | Project-wide fallback IBL lighting |
-| `global_key_bindings` | `Map<String, String>` | — | Key name → trigger name (e.g. `"Escape": "toggle_pause"`; key presses are the first events the rules read in a frame, see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)). The value is used **as-is** — do not prefix it with `ui.` (unlike a `Button`'s `action:`, this map's value has no `ui.` stripping). Fires `ui.button_pressed:<trigger>`; `ironhold_cli validate` reports a value with no matching rule/transition/binding as `unreachable_trigger`. If several bound keys are pressed in the same frame, their triggers fire in **key-name order** (text order of the key name as written: digits before capitals before lower-case, e.g. `"Escape"` before `"KeyI"`, `"KeyE"` before `"i"`) on every machine. |
-| `global_claimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, fired (as `ui.button_pressed:<trigger>`) only for a pad a **live player owns** — the way a joined gamepad player reaches a pause menu (`"Start": "toggle_pause"`). Mirror image of `global_unclaimed_gamepad_bindings`; project file only. Each trigger fires at most once per frame across all pads; works while paused. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) and [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game). |
+| `global_key_bindings` | `Map<String, String>` | — | Key name → trigger name (e.g. `"Escape": "toggle_pause"`; key presses are the first events the rules read in a step, see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)). The value is used **as-is** — do not prefix it with `ui.` (unlike a `Button`'s `action:`, this map's value has no `ui.` stripping). Fires `ui.button_pressed:<trigger>`; `ironhold_cli validate` reports a value with no matching rule/transition/binding as `unreachable_trigger`. If several bound keys are pressed in the same frame, their triggers fire in **key-name order** (text order of the key name as written: digits before capitals before lower-case, e.g. `"Escape"` before `"KeyI"`, `"KeyE"` before `"i"`) on every machine. |
+| `global_claimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, fired (as `ui.button_pressed:<trigger>`) only for a pad a **live player owns** — the way a joined gamepad player reaches a pause menu (`"Start": "toggle_pause"`). Mirror image of `global_unclaimed_gamepad_bindings`; project file only. Each trigger fires at most once per rendered frame across all pads; works while paused. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) and [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game). |
 | `global_unclaimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, project-wide. **Not a general gamepad analogue of `global_key_bindings`** — only ever fires on a gamepad not currently assigned to any live player (a player whose `gamepad_index` hasn't resolved to a real controller yet does not reserve one), intended for join-style triggers. Fires `ui.button_pressed:<trigger>` (value used as-is, same as `global_key_bindings`); covered by `ironhold_cli validate`'s `unreachable_trigger` check. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) below. If one pad presses several bound buttons in the same frame, only the first **by button name** is serviced (text order, e.g. `"East"` before `"South"`). Across all unclaimed pads only **one** trigger is serviced per frame (lowest pad first), so two players pressing Join together join one at a time. |
 | `primitive_default_color` | `Option<(f32,f32,f32)>` | — | Default sRGB color for all `kind: "primitive"` prefabs that omit their own `color`. Falls back to grey `(0.7, 0.7, 0.7)` when absent. |
 | `stats_path` | `Option<String>` | — | Path to a `stats.ron` file. When absent, the stat system is inactive for this project. `ironhold_cli validate` reads this field, not the `stats/stats.ron` convention path (falls back to checking the convention path only when this field itself is unset). |
@@ -1169,7 +1169,7 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 |-------|-----------|
 | `intent.slot.{key}:{entity}` | Before the slot's `do_actions` are committed — allows rules to intercept, redirect, or suppress the ability |
 | `action_bar.pressed:{key}` | Slot activated (key, `gamepad_key` or click) and passed all gate checks — fires even when a rule later cancels the intent; use for unconditional UI/telemetry |
-| `action_bar.activated:{key}` | Slot `do_actions` committed (not suppressed); cooldown starts at the same time — use to react to confirmed ability execution. **Note:** rules on this event fire one frame after the slot's own `do_actions` (the event is emitted after the interpreter chain runs). |
+| `action_bar.activated:{key}` | Slot `do_actions` committed (not suppressed); cooldown starts at the same time — use to react to confirmed ability execution. **Note:** rules on this event fire one step after the slot's own `do_actions` (the event is emitted after the interpreter chain runs). |
 | `action_bar.on_cooldown:{key}` | Slot activated (key, `gamepad_key` or click) while on cooldown |
 | `action_bar.insufficient_resource:{key}` | Slot activated (key, `gamepad_key` or click) but cost stat too low |
 | `action_bar.no_target:{key}` | `{target}` used in `do_actions` but no target is selected |
@@ -3342,7 +3342,7 @@ scene_unclaimed_gamepad_bindings: {
 > mirror image: a match only fires on a pad a live player **owns**, as `ui.button_pressed:<trigger>`,
 > and keeps working while the game is paused (so the button that pauses also resumes). A pad is
 > claimed or unclaimed on any given frame, never both, so `"Start": "join"` in `global_unclaimed_gamepad_bindings` and
-> `"Start": "toggle_pause"` in `global_claimed_gamepad_bindings` never conflict. Each trigger fires **at most once per frame**
+> `"Start": "toggle_pause"` in `global_claimed_gamepad_bindings` never conflict. Each trigger fires **at most once per rendered frame**
 > however many players press it, so two players pressing Start together do not toggle twice. Avoid
 > buttons the player's own `InputMap` or an action-bar slot already uses. See
 > [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game).
@@ -3362,10 +3362,10 @@ because nothing downstream can tell which of two same-frame join presses a bound
 so allowing both through could produce a second player with no pad bound at all, permanently (v1
 has no hot-leave to fix a bad join after the fact).
 
-**The join trigger must be produced synchronously, in the same frame's binding match** — i.e. a
+**The join trigger must be produced synchronously, in the same step's binding match** — i.e. a
 direct `( event: "ui.button_pressed:<trigger>", do_actions: [ JoinPlayer ] )` binding, not a chain
 that routes through `EmitEvent` into a second binding or a delayed event. The pad identity is only valid
-for the one step that reads the trigger (a join through a chain keeps no pad: bind the join **directly**); a `JoinPlayer` that fires a frame later still joins, just with
+for the one step that reads the trigger (a join through a chain keeps no pad: bind the join **directly**); a `JoinPlayer` that fires a step later still joins, just with
 no gamepad bound (falls back to the join prefab's own authored default), which can look like a
 confusing "sometimes gamepad join doesn't work" bug if a project's rules aren't wired directly.
 
@@ -3383,9 +3383,9 @@ instead (see the `InputMap` fields table above).
 
 **`Action::JoinPlayer` additionally binds the pressing pad directly to the new player** when
 triggered by a gamepad (a keyboard-triggered join never inherits a pad identity from an earlier
-frame — the identity is reset every frame it isn't freshly captured) — mirrors the
+step — the identity is reset every step it isn't freshly captured) — mirrors the
 `PlayerIndex`-override behavior above (step 5), but for the controller instead. This is the exact
-same controller that pressed the join button, assigned immediately with no extra frame of delay —
+same controller that pressed the join button, assigned immediately with no extra step of delay —
 not merely a `gamepad_index` seed that gets re-resolved later. **This does not disable that
 player's keyboard scheme** — gamepad and keyboard input are checked additively (`||`), never
 exclusively, everywhere in this engine, so a gamepad-joined player can freely mix their join
@@ -4046,7 +4046,7 @@ column.
 | `SetEntityVisible(entity: "id", visible: bool)` | Shows (`true`) or hides (`false`) a spawned entity by its spawn ID. The entity stays in the ECS — colliders and behavior FSM keep running. World-space labels tracking that entity (stat bar, stat label, and per-entity `label:`) auto-hide automatically — all three spawn as the same underlying `WorldLabel` component, which `world_label_screen_pos_system` hides whenever its tracked entity's own `Visibility` is `Hidden`. Uses `{self}` in behavior files. For `ui:` nodes use [`SetUiVisible`](#setuivisible). |
 | `SetUiVisible(id: "ui_id", visible: bool)` | Shows (`true`) or hides (`false`) a scene `ui:` node by its `id`; a `Group` hides its whole subtree and its siblings close the gap. See [SetUiVisible](#setuivisible) below for start-hidden, overlays and what it cannot hide. Example: `SetUiVisible(id: "station_b", visible: false)` (`assets/projects/ui_demo`, the Hide B / Show B buttons). |
 | `PauseGame` / `ResumeGame` / `TogglePause` | Hold / release / flip the simulation (physics, NPCs, the player, timers, particles, animations and gameplay input freeze; the UI, your rules and audio keep running). `PauseGame` is a **request** — `game.paused` / `game.resumed` fire only when your pause takes effect or ends. No-ops if already in that state (no counting). A Replace-mode `LoadScene` automatically resumes; overlay actions never do. Put `PauseGame` in a state's `entry_actions` and `ResumeGame` in the same state's `exit_actions`. See [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game). |
-| `EmitEventAfterDelay(event: "name", delay_secs: f32)` | Fires a `GameEvent::Trigger("name")` after `delay_secs` seconds (counted in 1/64 s steps, see [Timing resolution](#timing-resolution)). One-shot — fires once then is removed. Cleared on `Action::LoadScene` so delayed events do not leak across scene transitions. Uses `{self}` substitution in behavior files. The delay is frozen while the game is paused (see [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game)) but keeps counting in any other FSM state, so a rule that must catch it belongs in the top-level `global_on:`, not a state's `on:` list (a state-scoped rule silently misses an event that lands while that state is not active). A delayed event cannot be cancelled; for a per-entity despawn timer prefer `SetDespawnTimer`. |
+| `EmitEventAfterDelay(event: "name", delay_secs: f32)` | Fires a `GameEvent::Trigger("name")` after `delay_secs` seconds (counted in 1/64 s steps, see [Timing resolution](#timing-resolution)). One-shot — fires once then is removed. Thrown away when the scene is replaced, so delayed events do not leak across scene transitions (also one queued after the `LoadScene` in the same list). Uses `{self}` substitution in behavior files. The delay is frozen while the game is paused (see [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game)) but keeps counting in any other FSM state, so a rule that must catch it belongs in the top-level `global_on:`, not a state's `on:` list (a state-scoped rule silently misses an event that lands while that state is not active). A delayed event cannot be cancelled; for a per-entity despawn timer prefer `SetDespawnTimer`. |
 | `SpawnEffect(key: "key", position/entity)` | Spawn a particle burst from `assets.ron effects`. Quality multiplier and budget gating are applied at spawn time. See the Particle System section. |
 | `ProjectDecal(key: "key", …)` | Spawn a flat ground-projected texture quad. See the Ground Decals section. |
 | `SetParticleQuality(Level)` | Set the global quality tier (`High`, `Medium`, `Low`, `Minimal`). Persists across scene transitions. Affects all subsequent `SpawnEffect` calls. |
@@ -4417,7 +4417,7 @@ Named stat definitions for a project. Referenced via `stats_path` in `{name}.pro
 
 Stats persist across scene transitions (the `LoadedStats` resource is not cleared on scene load).
 
-**Order matters in two places.** (1) *Between stats:* the global stats in this file are kept in the order you write them. If two stats cross a threshold in the same step, their events reach `state_machine.ron` in file order — what counts is the stat's position in the file, not the event name (`emit` strings are free-form). (2) *Within one stat:* its `thresholds:` fire in the order listed, so health dropping from 30 to 0 crosses `low` and `depleted` in one frame — list `depleted` before `low` (all shipped `stats.ron` files do). Each event is matched against the state the previous one left behind (a transition taken for the first event can change which transitions the next one still matches; `global_on` reactions always run). **Scope:** this covers the global stats in this file only — a modifier expiring is read in the frame it happens, while any threshold crossing it causes is read at the start of the next frame (see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)); per-entity `stat_templates` stats come after the global ones (their relative order between entities is not yet guaranteed).
+**Order matters in two places.** (1) *Between stats:* the global stats in this file are kept in the order you write them. If two stats cross a threshold in the same step, their events reach `state_machine.ron` in file order — what counts is the stat's position in the file, not the event name (`emit` strings are free-form). (2) *Within one stat:* its `thresholds:` fire in the order listed, so health dropping from 30 to 0 crosses `low` and `depleted` in one frame — list `depleted` before `low` (all shipped `stats.ron` files do). Each event is matched against the state the previous one left behind (a transition taken for the first event can change which transitions the next one still matches; `global_on` reactions always run). **Scope:** this covers the global stats in this file only — a modifier expiring is read in the step it happens, while any threshold crossing it causes is read in the next step (see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)); per-entity `stat_templates` stats come after the global ones (their relative order between entities is not yet guaranteed).
 
 **Fields:**
 
@@ -4910,7 +4910,7 @@ steps on a 30 fps laptop and a 144 Hz monitor.
 - A duration is **rounded up to a whole step** (a `delay_secs` of `0.01` fires after one step). A timer fires on the first step at or
   after its deadline, so it can be up to one step (15.6 ms) late.
 - A timer started by an action begins counting at the next step.
-- A timer that re-arms itself from its own event re-arms one step after it fires (your rules run in the step), so a repeating timer runs one step (15.6 ms) long per cycle on every machine.
+- A timer that re-arms itself from its own event keeps its period: the event is read in the step that fires it and the re-arm counts from the next step, so a repeating 0.25 s timer fires every 16 steps exactly (tested at 30, 64 and 144 Hz).
 - Regeneration and the dark cooldown overlay on a slot update 64 times a second, so a stat bar or cooldown overlay moves in 64 Hz steps on a faster screen.
 - Despawn timers (`SetDespawnTimer`) and dialogue auto-advance count steps too. Camera shake and camera blend `duration_secs`, floating text and damage popups, decal
   `duration_secs`, fades and particles count per rendered frame.
@@ -4935,7 +4935,7 @@ Delayed events, cooldowns, stat regeneration and stat modifier durations count f
 so a stall that makes the game fall behind real time (the slow-motion described below) slows them as well: a cooldown or a delayed event
 takes longer in real time while the game is catching up, exactly like movement.
 
-Everything your rules do (the rule interpreters, the action executor, `Spawn`, timers) runs once per fixed step, so a catch-up frame runs up to this many steps of it back to back: **lower the cap (0.1) if a large wave of spawns or returning to the browser tab causes a long freeze.** The cost: stalls longer than the cap become brief slow motion, and rule chains and despawn timers slow down too. `Spawn` is paced at 2 per step (up to 128 per second on every machine); at the default cap a catch-up burst can create 32 spawns in one frame, at 0.1 at most 12. No shipped project sets the field.
+Everything your rules do (the rule interpreters, the action executor, `Spawn`, timers) runs once per fixed step, so a catch-up frame runs up to cap x 64 steps of it back to back (16 at the default 0.25, 7 at 0.1, rounded up when the previous frame left time over): **lower the cap (0.1) if a large wave of spawns or returning to the browser tab causes a long freeze.** The cost: stalls longer than the cap become brief slow motion, and rule chains and despawn timers slow down too. `Spawn` is paced at 2 per step (up to 128 per second on every machine); at the default cap a catch-up burst can create 32 spawns in one frame, at 0.1 at most 14. No shipped project sets the field.
 
 A stall longer than this cap (a slow asset load, a GC pause, a shader-pipeline-compile hitch) does **not** make the recovery frame run more ticks than this allows — the game falls further behind real time instead (graceful slow-motion), rather than paying one very expensive catch-up frame.
 
@@ -5143,6 +5143,8 @@ player_inventory: ( max_slots: 12 ),   // optional, 1 to 256, default 20
 
 The engine shows a short floating message over the player for each buy outcome: "Bought X!", "Not enough gold!", "Sold out!", "Bag is full!" (over player 1 in co-op; the word after "Not enough" is the merchant's `currency_stat` key exactly as written, so give the stat a name a player can read). They cannot be turned off yet (a rule that calls `BuyItem` shows them too); making them replaceable by a rule is planned. A rule of your own that adds text shows next to them.
 
+**Everything you write runs, in order. `LoadScene` is a request.** When the old scene is replaced, everything it set in motion (timers, delayed events, queued spawns, effects) is thrown away; what is global (variables, shared stats, the bag, music) stays. The actions after a `LoadScene` in the same list still run, in the old scene, which keeps running until the new one is ready.
+
 | | Survives `LoadScene`? |
 |---|---|
 | Player bag | yes |
@@ -5150,6 +5152,9 @@ The engine shows a short floating message over the player for each buy outcome: 
 | A player's own stats (`stat_templates` on the player prefab) | no, they live on the player entity and restart with it |
 | Chest and corpse contents | no, refilled from `initial_items` |
 | Merchant `stock_count` (what is left to buy) | no, refills when the scene loads |
+| Variables (`SetVariable`, ...) and music | yes |
+| Delayed events (`EmitEventAfterDelay`), queued spawns and particle effects | no, thrown away when the old scene is replaced (also ones started after the `LoadScene` in the same list) |
+| An open dialogue, shop or chest panel; the current target | no, closed by the `LoadScene` (one opened after the `LoadScene` in the same list is not: avoid it) |
 
 So a one-of-a-kind item can be bought again after a scene load. Coin items (`currency_stat`) never occupy a bag slot: they become the stat, so `RemoveItem` and `requires_item` on a coin item can never succeed; pay with `ModifyStat` instead. Not supported yet: buy-back (what you sell is gone, and the merchant's stock does not change), restock timers, per-player prices, buying more than one at a time, saving the bag across page reloads. In local co-op there is one shared bag; the shop and the gold footer use player 1's own gold if its prefab has the stat, otherwise the shared pool (the action bar uses each slot owner's own stat).
 
@@ -5249,7 +5254,7 @@ ActionBar((
 - **The count and the dim.** The slot shows how many of the item the bag holds in total, over every stack (`99+` above 99). With none, the number turns grey (`0`) and the slot is dimmed like a slot you cannot afford; a running cooldown still shows on top. It follows the bag the same frame, and a reusable item (`consume: 0`) shows its count too.
 - **Nothing in the bag.** The press is refused: `action_bar.no_item:{key}` fires, nothing is used, **no cooldown starts and no cost is spent**, and `action_bar.pressed`, `intent.slot.*` and `action_bar.activated` do not fire (so a rule on the intent never sees it). Add the `no_item` rule above if you want a message (keep `key_hint` to one or two characters on an item slot: the count sits at the bottom-left and a long hint next to a `99+` would touch it); the dimmed slot and the grey `0` are the only feedback otherwise. An empty slot that is cooling down says `action_bar.on_cooldown` first.
 - **The icon** is resolved exactly as the bag does it: the item's own `icon_sheet`, else the sheet of the scene's `InventoryPanel`, read against that panel's grid. The bar's own `icon_sheet` is not used (it is usually a different sheet). A scene with no `InventoryPanel` has nothing to read the item's sheet from: give the slot its own `icon:` (and `icon_index`), or the slot shows no picture (`--strict` warns when no scene in the project has a panel, and the console says so once per item per run). `icon_index` alone is not enough to switch to your own picture (0 is a real icon), so set `icon:`. `icon_color` overrides the tint on its own.
-- **Limits.** In local co-op `{self}` in the item's `use:` is always player 1, so an item slot on player 2's bar heals player 1. Two slots of the same item (two bars) with one unit left both pass the check in the same frame: both start a cooldown and one use fails with `item.use_failed`. An inventory click bypasses a slot's `cooldown_secs`. The slot's `label` is still not shown (no tooltip yet). Letting the player choose the item is [assignable slots](#assignable-slots).
+- **Limits.** In local co-op `{self}` in the item's `use:` is always player 1, so an item slot on player 2's bar heals player 1. Two slots of the same item (two bars) with one unit left both pass the check in the same step: both start a cooldown and one use fails with `item.use_failed`. An inventory click bypasses a slot's `cooldown_secs`. The slot's `label` is still not shown (no tooltip yet). Letting the player choose the item is [assignable slots](#assignable-slots).
 
 #### Assignable slots
 
@@ -5468,7 +5473,7 @@ Lobbies let players find each other: browse open lobbies, create or join one, wa
 
 ### Online events
 
-Replies arrive a moment after the action, while the game is paused, and survive `LoadScene` — bind them in the top-level `global_on:`, not inside a state's `on:` list. Every refused request still answers with an event (read by the rules one frame after the action), so a state machine never waits on silence. Retry-on-start-up: a sign-in fired before `backend.ron` finished loading answers `backend.busy`; bind `backend.ready` (or `backend.offline`) to know when it is safe.
+Replies arrive a moment after the action, while the game is paused, and survive `LoadScene` — bind them in the top-level `global_on:`, not inside a state's `on:` list. Every refused request still answers with an event (read by the rules one step after the action), so a state machine never waits on silence. Retry-on-start-up: a sign-in fired before `backend.ron` finished loading answers `backend.busy`; bind `backend.ready` (or `backend.offline`) to know when it is safe.
 
 | Event | When |
 |-------|------|
