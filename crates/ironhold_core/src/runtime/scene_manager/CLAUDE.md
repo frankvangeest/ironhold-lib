@@ -268,8 +268,10 @@ Details in `../../capabilities/CLAUDE.md`.
 `PendingEntitySpawns`, and `drain_spawn_queue_system` (end of the interpreter chain) processes at most
 `SPAWNS_PER_TICK = 2` per fixed tick (the drain runs in the tick: at most 128 a second, 4 a frame at 30 fps, up to 32 in a default-delta catch-up burst). This caps wave-spawn WebGPU pipeline-compile stalls (each new mesh+material
 combination is a synchronous `createRenderPipeline()` of roughly 100-300 ms on WASM). Single spawns are transparent: push
-and drain happen in the same tick. `PendingEntitySpawns` is cleared on `Action::LoadScene` so no orphaned spawn
-runs after a transition.
+and drain happen in the same tick. A Replace load has an **old-world window** (`scene_replace.rs`): `LoadScene` is a request, the old
+world keeps ticking until `spawn_scene_v2` tears it down, and that teardown waits (`ReplaceLoad`) until a tick has read the request's `scene.unloading`/`scene.requested`.
+`reset_scene_bound_queues` (delayed events, `PendingEntitySpawns`, queued particles, the pool) runs at the `LoadScene` arm **and** at the teardown, so a `Spawn` queued after `LoadScene` in the
+same list never reaches the new scene; an overlay load is refused while a Replace load is pending. Anything new that holds scene-bound state in a queue joins that helper.
 
 <!-- b:1657.rule -->
 ## Component parity: dynamic spawns match scene-placed entities

@@ -86,7 +86,9 @@ impl ActiveDialogue {
 /// **Always-run, with an in-body gate.** The system sits in the control tick's always-run row, but it is a message reader, so a `run_if` would make it
 /// skip (and later replay) its events. It drains both readers in every tick, then does nothing unless the tick is active (`SimActive`): a control
 /// tick (the clock is held) neither loses a `dialogue_choice:*` click for a later active tick nor replays it after Resume (a held choice click is
-/// dropped, as before). `Res<Time>` is `Time<Fixed>` here, so the auto-advance timer counts a constant 1/64 s per tick.
+/// dropped, as before). It reads `Time<Fixed>` (a constant 1/64 s per tick), never the generic `Time`: in the control tick the generic `Time` is
+/// `Time<Virtual>` (`control_tick_system` runs `FixedMain` by hand), which the in-body gate never lets the timer read, and
+/// `schedule_order_tests` forbids any always-run system to read it.
 pub fn dialogue_tick_system(
     mut active: ResMut<ActiveDialogue>,
     dialogue_assets: Res<Assets<DialogueDef>>,
@@ -94,7 +96,7 @@ pub fn dialogue_tick_system(
     mut action_queue: ResMut<ActionQueue>,
     mut ui_events: MessageReader<UiEvent>,
     mut game_events: MessageReader<GameEvent>,
-    time: Res<Time>,
+    time: Res<Time<Fixed>>,
     tick_active: Res<crate::runtime::sim_tick::SimActive>,
     entity_dialogue_q: Query<(&SpawnId, &DialoguePath)>,
 ) {

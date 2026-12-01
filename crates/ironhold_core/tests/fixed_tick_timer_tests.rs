@@ -250,3 +250,46 @@ fn an_action_bar_event_is_read_before_a_same_step_delayed_event() {
         "the action-bar event is read before the delayed event (D3's order, in the tick), so \"delayed\" runs last"
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A repeating timer (a rule that re-arms the timer from its own event)
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Resource, Default)]
+struct LoopFires(Vec<u64>);
+
+fn record_loop(mut events: MessageReader<GameEvent>, tick: Res<SimTick>, mut fires: ResMut<LoopFires>) {
+    for GameEvent::Trigger(name) in events.read() {
+        if name == "timer.loop" {
+            fires.0.push(tick.0);
+        }
+    }
+}
+
+/// docs/20 "Timing resolution": a timer that re-arms itself from its own event. The delayed event is written in `Emit` and read by the interpreters in
+/// the same tick, so the re-arm is executed in the tick that fired it and counts from the next one: the period is exactly `delay_secs` in whole steps
+/// (0.25 s = 16 steps), not a step more. (An earlier doc sentence said one step more per cycle, from before the interpreters ran in the tick.)
+#[test]
+fn a_timer_that_rearms_itself_from_its_own_event_has_a_period_of_exactly_its_duration_in_steps() {
+    for hz in [64.0, 30.0, 144.0] {
+        let mut app = app_at(hz);
+        app.init_resource::<LoopFires>().add_systems(FixedLast, record_loop);
+        app.insert_resource(LoadedStateMachine(Some(
+            ron::de::from_str::<StateMachineAsset>(
+                "(schema_version: 1, initial_state: \"a\", states: [(name: \"a\")], global_on: [(event: \"timer.loop\", do_actions: [EmitEventAfterDelay(event: \"timer.loop\", delay_secs: 0.25)])])",
+            )
+            .unwrap(),
+        )));
+        app.world_mut().resource_mut::<DelayedEventQueue>().0.push((0.25, "timer.loop".to_string()));
+        for _ in 0..200 {
+            app.update();
+            if app.world().resource::<LoopFires>().0.len() >= 5 {
+                break;
+            }
+        }
+        let fires = app.world().resource::<LoopFires>().0.clone();
+        assert!(fires.len() >= 4, "{hz} Hz: the timer keeps firing: {fires:?}");
+        let periods: Vec<u64> = fires.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(periods.iter().all(|p| *p == 16), "{hz} Hz: every period is 16 steps (0.25 s), got {periods:?} from {fires:?}");
+    }
+}

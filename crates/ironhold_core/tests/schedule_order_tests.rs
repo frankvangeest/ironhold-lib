@@ -828,3 +828,118 @@ fn no_fixed_tick_system_polls_an_input_edge_and_emits_pipeline_messages_without_
         .collect();
     assert!(ungated_outside_ui.is_empty(), "RunFixedMainLoop input pollers outside `CaptureSet::Ui` / `Cursor`: {ungated_outside_ui:?}");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Phase 4c review round: the always-run inventory, the generic `Time` guard and the `push_front_all` guard.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The `ironhold_core` systems of `FixedFirst..FixedLast` that carry **no** run condition (neither their own nor a set's, an anonymous `run_if`
+/// group included): they run in every tick, the control tick (clock held, `SimActive` off) too. `(schedule, system, reason)`. A new ungated system
+/// fails this test until it is listed here with a reason, so "this also runs while paused" is always a decision, never an accident.
+const ALWAYS_RUN: &[(&str, &str, &str)] = &[
+    ("FixedFirst", "latch_sim_active", "writes the latch itself, so it cannot sit behind it"),
+    ("FixedFirst", "enter_fixed_main", "raises the `InFixedMain` guard the capture and tick systems check; it must be set in every tick"),
+    ("FixedLast", "leave_fixed_main", "lowers the `InFixedMain` guard again; the pair brackets every tick, the control tick included"),
+    ("FixedUpdate", "fsm_interpreter_system", "the interpreters read every message once, in the tick: a gated reader would skip and later replay them; Resume, Quit and UI transitions need them while paused"),
+    ("FixedUpdate", "entity_fsm_interpreter_system", "same as the state-machine interpreter: reads the three message streams for the per-entity behaviours"),
+    ("FixedUpdate", "mark_replace_load_announced_system", "ends the old-world window of a Replace load; the control tick must be able to announce it while the game is paused"),
+    ("FixedUpdate", "flush_pending_intent_system", "pushes the action bar's pending intent actions; part of the interpreter -> executor row"),
+    ("FixedUpdate", "default_panel_actions_system", "the built-in Buy/Use for a panel click no rule owns; a click while the bag is open is read in the control tick too (it checks the clock in its body)"),
+    ("FixedUpdate", "action_executor_system", "executes every queued action, Resume, Quit and scene loads included, while the clock is held"),
+    ("FixedUpdate", "stat_effective_value_system", "the second instance (`Execute`) recomputes after ModifyStat/SetStat even in the control tick; the `Stats` instance sits in the gated group"),
+    ("FixedUpdate", "stat_threshold_system", "detects threshold crossings of the actions the executor just ran; a ModifyStat in the control tick must not lose its crossing"),
+    ("FixedUpdate", "drain_spawn_queue_system", "a persistent queue the executor fills; draining it is not a time step (the cap is per tick)"),
+    ("FixedUpdate", "clear_tick_payloads_system", "no payload outlives the first tick that reads its events: it must run in every tick"),
+    ("FixedUpdate", "npc_hit_relay_system", "a message reader: gating it would skip and later replay the events it relays"),
+    ("FixedUpdate", "apply_bar_assignments_system", "applies the assign-mode handoffs of the interpreters' actions; a message reader of the executor's output"),
+    ("FixedUpdate", "target_auto_clear_system", "clears a target that was hidden or despawned, also while paused (a mixed group: a per-system condition would be wrong)"),
+    ("FixedUpdate", "resolve_pending_behaviors_system", "starts a behaviour whose asset finished loading, also while paused"),
+    ("FixedUpdate", "dialogue_tick_system", "the dialogue sim half; it gates its time-driven part in the body because it also reads both message streams"),
+    ("FixedUpdate", "drain_collision_events_system", "moves Rapier's collision messages into the persistent queue at the head of every tick (a message reader: never gated)"),
+];
+
+/// The reports of the fixed schedules that exist in the app (a schedule nobody added a system to is not created).
+fn fixed_reports() -> Vec<(&'static str, UpdateReport)> {
+    use bevy::ecs::schedule::Schedules;
+    let mut out = Vec::new();
+    macro_rules! one {
+        ($label:ident) => {{
+            let mut app = setup_test_app();
+            if app.world().resource::<Schedules>().contains($label) {
+                out.push((stringify!($label), support::inspect_schedule(&mut app, $label)));
+            }
+        }};
+    }
+    one!(FixedFirst);
+    one!(FixedPreUpdate);
+    one!(FixedUpdate);
+    one!(FixedPostUpdate);
+    one!(FixedLast);
+    out
+}
+
+fn ungated_ironhold_systems() -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    for (label, report) in fixed_reports() {
+        for s in &report.systems {
+            if s.name.starts_with("ironhold_core::") && !s.gated {
+                out.push((label, s.short.clone()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_always_run_inventory_is_exactly_the_documented_list() {
+    let mut actual = ungated_ironhold_systems();
+    actual.sort();
+    actual.dedup();
+    let mut documented: Vec<(&str, String)> = ALWAYS_RUN.iter().map(|(sched, name, _)| (*sched, name.to_string())).collect();
+    documented.sort();
+    let missing: Vec<_> = actual.iter().filter(|a| !documented.contains(a)).collect();
+    let stale: Vec<_> = documented.iter().filter(|d| !actual.contains(d)).collect();
+    assert!(
+        missing.is_empty() && stale.is_empty(),
+        "the ungated ironhold systems of FixedFirst..FixedLast changed.\nrunning in every tick (control tick included) but not listed in ALWAYS_RUN: {missing:#?}\nlisted but gated or gone: {stale:#?}"
+    );
+    for (_, name, reason) in ALWAYS_RUN {
+        assert!(reason.len() > 10, "`{name}` needs a reason");
+    }
+}
+
+/// In the control tick `FixedMain` is run by hand from `BeforeFixedMainLoop`: the generic `Time` there is `Time<Virtual>` (delta 0 while paused, the
+/// frame delta on the frame the hold was taken), not `Time<Fixed>`. A system that runs in every tick must therefore never read the generic `Time`.
+#[test]
+fn no_always_run_system_reads_the_generic_time() {
+    for (label, report) in fixed_reports() {
+        for s in &report.systems {
+            if s.name.starts_with("ironhold_core::") && !s.gated {
+                assert!(!s.reads.contains("Time"), "{label}: always-run `{}` reads the generic `Time` (it is `Time<Virtual>` in the control tick)", s.short);
+            }
+        }
+    }
+}
+
+/// `ActionQueue::push_front_all` (the `scene.ready` rules, `scene_ready_order.rs`) assumes the queue is written only inside the tick: a writer in `Update`,
+/// `RunFixedMainLoop` (the capture layer) or `PostUpdate` would interleave with the step's order or push between ticks.
+#[test]
+fn no_system_outside_the_fixed_tick_writes_the_action_queue() {
+    let mut offenders = Vec::new();
+    {
+        let mut app = setup_test_app();
+        let r = support::inspect_schedule(&mut app, Update);
+        offenders.extend(r.systems.iter().filter(|s| s.writes.contains("ActionQueue")).map(|s| format!("Update: {}", s.short)));
+    }
+    {
+        let mut app = setup_test_app();
+        let r = support::inspect_schedule(&mut app, RunFixedMainLoop);
+        offenders.extend(r.systems.iter().filter(|s| s.writes.contains("ActionQueue")).map(|s| format!("RunFixedMainLoop: {}", s.short)));
+    }
+    {
+        let mut app = setup_test_app();
+        let r = support::inspect_schedule(&mut app, PostUpdate);
+        offenders.extend(r.systems.iter().filter(|s| s.writes.contains("ActionQueue")).map(|s| format!("PostUpdate: {}", s.short)));
+    }
+    assert!(offenders.is_empty(), "systems that write the ActionQueue outside the fixed tick: {offenders:?}");
+}

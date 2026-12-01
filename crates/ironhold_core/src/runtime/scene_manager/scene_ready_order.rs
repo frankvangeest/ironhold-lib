@@ -11,7 +11,8 @@
 //!     before the load, `action_bar.activated`, threshold crossings, `game.resumed` of the Retry step), today's UI -> Game order;
 //!  2. all scene events in write order (`Unloading`, `Requested`, `Loaded`, `Ready`);
 //!  3. UI events at or above the stamp (the new scene's first keys and clicks);
-//!  4. game events at or above the stamp (a `backend_glue` reply written after the load counts as new).
+//!  4. game events at or above the stamp (a `backend_glue` reply written in the `Ready` frame, after the stamp, counts as new; one that arrived while the
+//!     scene loaded was read by a tick of the old world, which keeps ticking until the teardown: `scene_replace.rs`).
 //!
 //! Every other step keeps today's UI -> Game -> Scene order. The latest stamp wins and **no interpreter clears it**: `fsm_interpreter_system`
 //! returns early without a `LoadedStateMachine` and `entity_fsm_interpreter_system` without events, so a clear in one of them would make the

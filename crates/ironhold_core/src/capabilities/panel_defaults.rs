@@ -142,7 +142,7 @@ pub fn default_panel_actions_system(
         }
     }
     // Assign mode ends here, in Execute, never during Emit (a click in the mode must still look consumed to `action_bar_input_system`). Handoffs
-    // always travel with an event of the same frame, so anything left over is stale.
+    // always travel with an event of the same step, so anything left over is stale.
     if inventory_ui.assign_end || !inventory_ui.assign_handoff.is_empty() {
         if inventory_ui.assign_end {
             inventory_ui.assign_mode = None;

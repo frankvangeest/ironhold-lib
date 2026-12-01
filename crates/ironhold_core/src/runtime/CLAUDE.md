@@ -72,8 +72,11 @@ A test that runs `input_translator_system` with `run_system_once` goes through `
 only runs when it is `true`). Gate fixed-tick work with `run_if(sim_active)` (the latch), **never a live read of the clock**: a Resume in the middle of
 a tick must run no physics step that tick (Rapier ignores `Time`, so `PhysicsSet::{SyncBackend, StepSimulation, Writeback}` carry the condition
 too). A held clock runs zero normal ticks, but **the control tick** (`control_tick_system`, `CaptureSet::Control`: one `FixedMain` run per frame while
-`!SimClock::is_running() || Time<Virtual>::is_paused()`, a live read) runs every tick system with the latch off. Only the always-run row does anything in it
-(`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half, the collision-queue drain); everything else is gated. The movement chain, `World`,
+`!SimClock::is_running() || Time<Virtual>::is_paused()`, a live read) runs every tick system with the latch off. Only the always-run row does anything in it: the
+interpreters, `flush_pending_intent`, `default_panel_actions`, the executor, the spawn drain, the stat recompute and threshold systems, `npc_hit_relay`,
+`apply_bar_assignments`, `clear_tick_payloads`, `mark_replace_load_announced`, `target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half and
+the collision-queue drain (the list, with a reason each, is `ALWAYS_RUN` in `tests/schedule_order_tests.rs`, which fails on any change to it);
+everything else is gated. The generic `Time` is `Time<Virtual>` in the control tick, so no always-run system may read it (also tested). The movement chain, `World`,
 `ActionBar`, `Interact`, `DelayedEvents`, `Stats` and the `motion`/`mark_dirty_trees` tail carry the latch (set conditions only on groups with no always-run
 member); `Targeting`, `DirectActions` and `Dialogue` are mixed groups (per-system conditions, or an in-body gate for a message reader). **A system under `sim_active` must not own a `MessageReader`** (it would replay or lose its skip window): use a persistent queue
 drained ungated (`CollisionEventQueue`, `NpcHitQueue`) or an in-body gate; the one named exception is `player_movement_system`, whose single

@@ -185,6 +185,9 @@ pub struct SystemReport {
     pub writes: std::collections::BTreeSet<&'static str>,
     /// Resources read by the system's own run conditions (`conflicting_systems()` ignores condition access).
     pub cond_reads: std::collections::BTreeSet<&'static str>,
+    /// The system has a run condition of its own, or sits in a set (an anonymous `run_if` group included) that has one. Ungated systems run in the
+    /// control tick too.
+    pub gated: bool,
 }
 
 /// A read-only picture of the built `Update` schedule (D3 tests). Nothing here runs a frame.
@@ -255,6 +258,8 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             ("LoadedKeyBindings", world.resource_id::<ironhold_core::runtime::LoadedKeyBindings>()),
             ("LoadedGamepadBindings", world.resource_id::<ironhold_core::runtime::LoadedGamepadBindings>()),
             ("CurrentTarget", world.resource_id::<ironhold_core::capabilities::action_bar::CurrentTarget>()),
+            // The generic `Time`: in the control tick it is `Time<Virtual>`, not `Time<Fixed>` (see `control_tick_system`).
+            ("Time", world.resource_id::<Time>()),
         ];
         let label = |access: &bevy::ecs::query::FilteredAccessSet, write: bool| -> BTreeSet<&'static str> {
             let combined = access.combined_access();
@@ -272,6 +277,7 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
         // Step 1: `Schedule::initialize` moves systems and conditions out of the graph, so collect access first.
         schedule.graph_mut().initialize(world);
         let mut systems = Vec::new();
+        let mut system_keys = Vec::new();
         for (key, system, conditions) in schedule.graph().systems.iter() {
             let name = system.name().to_string();
             let access = &schedule.graph().systems.get(key).expect("system exists").access;
@@ -285,8 +291,18 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
                 reads: label(access, false),
                 writes: label(access, true),
                 cond_reads,
+                gated: !conditions.is_empty(),
             });
+            system_keys.push(key);
         }
+        // Every set (an anonymous `run_if` group included) that carries a condition: its members are gated.
+        let gated_sets: std::collections::HashSet<bevy::ecs::schedule::SystemSetKey> = schedule
+            .graph()
+            .system_sets
+            .iter()
+            .filter(|(_, _, conditions)| !conditions.is_empty())
+            .map(|(key, _, _)| key)
+            .collect();
 
         // Set-level run conditions (checked before the build moves them): the gameplay sets must carry none.
         let mut set_conditions: Vec<String> = Vec::new();
@@ -324,6 +340,24 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             .map(|(_, s)| s.name().to_string())
             .collect();
         let exec_names: HashMap<_, _> = schedule.systems().expect("initialized").map(|(k, s)| (k, s.name().to_string())).collect();
+        // Walk each system's ancestors in the set hierarchy: a gated set anywhere above it gates it.
+        for (i, key) in system_keys.iter().enumerate() {
+            let mut stack = vec![bevy::ecs::schedule::NodeId::System(*key)];
+            let mut seen = std::collections::HashSet::new();
+            while let Some(node) = stack.pop() {
+                for parent in schedule.graph().hierarchy().graph().neighbors_directed(node, bevy::ecs::schedule::graph::Direction::Incoming) {
+                    if !seen.insert(parent) {
+                        continue;
+                    }
+                    if let bevy::ecs::schedule::NodeId::Set(set_key) = parent {
+                        if gated_sets.contains(&set_key) {
+                            systems[i].gated = true;
+                        }
+                    }
+                    stack.push(parent);
+                }
+            }
+        }
 
         let mut members: HashMap<String, BTreeSet<String>> = HashMap::new();
         let mut record = |label: &str, set: bevy::ecs::intern::Interned<dyn SystemSet>| {

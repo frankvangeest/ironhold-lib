@@ -297,13 +297,12 @@ impl Plugin for GamePlugin {
             // Scene stream (EmitSet::Scene, first in Emit): the project loader, then the scene spawner.
             .add_systems(Update, (
                 check_project_loaded.run_if(in_state(AppState::LoadingProject)),
-                // spawn_scene_v2 must run BEFORE the message/action pipeline each frame (GameplaySet::Emit comes before
-                // Interpret and Execute).
-                // The action executor sets load_mode (ResMut, immediate) but updates
-                // SceneHandleV2 via commands (deferred). If spawn_scene_v2 ran after the
-                // executor in the same frame it would see load_mode=Overlay with the old
-                // SceneHandleV2, triggering a spurious spawn and resetting load_mode to
-                // Replace before the correct handle is ever visible.
+                // The scene stream stays in `Update`, after the fixed tick of the same frame (fixed-tick plan, Phase 4c): the executor (in the tick)
+                // has already run when this does, and what this writes (`scene.loaded`, `scene.ready`) is read by the next frame's first tick. It runs
+                // first in `Update`'s `Emit`, before the other `Update` writers, so input on a load frame sees one consistent world.
+                // The executor sets load_mode (ResMut, immediate) but updates SceneHandleV2 via commands (applied when the tick's schedule
+                // ends): the handle and the mode are always a consistent pair here, which is why an overlay load is refused while a Replace load
+                // is pending (`scene_replace.rs`): they share the one handle.
                 // It is also the Replace-load auto-resume writer of SimClock and rewrites the key/gamepad bindings, so it
                 // runs before every input system of the frame (Scene -> Game; the UI systems run even earlier, in the capture layer).
                 spawn_scene_v2,
@@ -361,7 +360,7 @@ impl Plugin for GamePlugin {
                 .before(update_dynamic_labels_system))
             // Messages -> actions, in the fixed tick since Phase 4c of the fixed-tick plan (chained: interpreters before the executor). The whole
             // `Interpret`/`Execute`/`PostExecute` row is the always-run row: it also runs in the control tick while the clock is held, so Resume,
-            // Quit, UI transitions and a Replace-load resume are processed. `Res<Time>` is `Time<Fixed>` there. The scene stream, `backend_glue`
+            // Quit, UI transitions and a Replace-load resume are processed. The generic `Time` there is `Time<Virtual>` (the control tick runs `FixedMain` by hand), so no always-run system reads it (`schedule_order_tests`). The scene stream, `backend_glue`
             // and the render-rate tail (below) stay in `Update`.
             // stat_threshold_system runs after action_executor to detect crossings from
             // ModifyStat/SetStat actions executed this tick; emitted GameEvents are read by the next tick's interpreters.
