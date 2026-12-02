@@ -12,7 +12,7 @@ use crate::schema::player::PlayerConfig;
 use crate::runtime::messages::*;
 use crate::runtime::material_factory::MaterialFactory;
 use super::{
-    SceneV2Params, SceneMaterialParams,
+    reset_scene_bound_queues, ReplaceLoad, SceneV2Params, SceneMaterialParams,
     LevelEntity, OverlayEntity, PendingSceneLoadMode,
     LoadedSpawnPoints, LoadedCameraModes, SpawnRegistry, MergedModelFixes,
     ProjectKeyBindings, LoadedKeyBindings, tag_spawned_entity, should_insert_nameplate,
@@ -75,6 +75,8 @@ pub fn spawn_scene_v2(
 
     if !ready_to_spawn { return; }
     if *state.get() == AppState::InGame && !is_overlay { return; }
+    // The old world's window (`scene_replace.rs`): the teardown waits until a tick has read the request's `scene.unloading`/`scene.requested`.
+    if !is_overlay && *params.replace.replace_load == ReplaceLoad::Requested { return; }
 
     let Some(scene) = params.scenes.get(&scene_handle.0) else { return; };
 
@@ -150,6 +152,13 @@ pub fn spawn_scene_v2(
         // Same for a collision queued by the old world's last tick (`entity.entered` of the old scene must not reach the new scene's rules).
         params.collision_queue.0.clear();
         params.collision_messages.clear();
+        // Whatever the old world queued after the `LoadScene` arm cleared the queues (later actions of the same list, the old world's ticks while the
+        // scene loaded) must not reach the new scene. Also ends the old-world window.
+        {
+            let r = &mut params.replace;
+            reset_scene_bound_queues(&mut r.delayed_events, &mut r.pending_spawns, &mut r.pending_particles, &mut r.particle_pool);
+            *r.replace_load = ReplaceLoad::Idle;
+        }
         commands.insert_resource(LoadedSpawnPoints(scene.spawn_points.clone()));
         commands.insert_resource(LoadedCameraModes(scene.camera_modes.clone()));
         spawn_registry.entities.clear();
@@ -1365,6 +1374,9 @@ pub fn spawn_scene_v2(
     // event fires with the overlay's name instead of the main scene's name, breaking
     // rules like `scene.unloading:main → StopMusic`.
     if !is_overlay {
+        // Stamp the UI and game streams where `Ready` is written: what is below the stamp is the old scene's, what follows is the new one's
+        // (`scene_ready_order.rs`; the interpreters read `scene.ready` between the two).
+        params.ready_watermark.stamp(&params.ui_messages, &params.game_messages);
         scene_events.write(SceneEvent::Ready(
             asset_server
                 .get_path(&scene_handle.0)
@@ -2456,6 +2468,7 @@ fn spawn_ui_element_node(
                                 BackgroundColor(Color::srgba(0.18, 0.18, 0.22, 0.95)),
                                 BorderColor::from(crate::capabilities::action_bar::ACTION_SLOT_BORDER),
                                 ActionSlotUi {
+                                    bar_id: bar.id.clone(),
                                     slot_key: key.clone(),
                                     resolved_key,
                                     resolved_gamepad_button,

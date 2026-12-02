@@ -58,9 +58,12 @@ pub struct ActiveDialogue {
     pub current_node_index: usize,
     pub auto_advance_timer: Option<f32>,
     pub handle: Option<Handle<DialogueDef>>,
-    /// Index of the last node that was fully rendered to the panel.
-    /// Set to `None` when the index changes so `dialogue_tick_system` re-renders.
+    /// Index of the last node that was fully rendered to the panel. Owned by the projection (`dialogue_panel_system`, `Update`).
+    /// Set to `None` when the index changes so the panel re-renders.
     pub last_rendered_node: Option<usize>,
+    /// Index of the node the sim half (`dialogue_tick_system`, the fixed tick) has entered and armed the auto-advance timer for.
+    /// Set to `None` when the index changes so the sim half arms the new node. Never read by the projection.
+    pub armed_node: Option<usize>,
 }
 
 impl ActiveDialogue {
@@ -70,19 +73,22 @@ impl ActiveDialogue {
 
 // ─── System ───────────────────────────────────────────────────────────────────
 
-/// Manages the active dialogue conversation each frame.
+/// The **sim half** of the dialogue (fixed-tick plan, Phase 4b): runs in the fixed tick (`EmitSet::Dialogue`, after `DirectActions`, before the
+/// interpreters) and owns `ActiveDialogue`'s conversation state. The panel is a projection of that state and lives in `dialogue_panel_system`.
 ///
 /// Responsibilities:
 /// 1. **Auto-wire** — detects `entity.interacted:{id}` for entities with `DialoguePath`
 ///    and pushes `Action::StartDialogue` so the executor sets `ActiveDialogue`.
-/// 2. **Node rendering** — when `active_dialogue.last_rendered_node` doesn't match
-///    `current_node_index`, updates the panel text and choice buttons.
-/// 3. **Auto-advance** — ticks `auto_advance_timer` and advances when it expires.
-/// 4. **Choice clicks** — reads `UiEvent::ButtonPressed("dialogue_choice:{n}")` and
+/// 2. **Auto-advance** — arms `auto_advance_timer` when a node is entered, ticks it, and advances when it expires.
+/// 3. **Choice clicks** — reads `UiEvent::ButtonPressed("dialogue_choice:{n}")` and
 ///    navigates to the next node, a named jump target, or closes the dialogue.
 ///
-/// Ordering: `EmitSet::Dialogue` (last in `GameplaySet::Emit`, after the game stream and the direct pushers), and
-/// `.after(interactable_system)`; the button events are written before `Update`, in the capture layer.
+/// **Always-run, with an in-body gate.** The system sits in the control tick's always-run row, but it is a message reader, so a `run_if` would make it
+/// skip (and later replay) its events. It drains both readers in every tick, then does nothing unless the tick is active (`SimActive`): a control
+/// tick (the clock is held) neither loses a `dialogue_choice:*` click for a later active tick nor replays it after Resume (a held choice click is
+/// dropped, as before). It reads `Time<Fixed>` (a constant 1/64 s per tick), never the generic `Time`: in the control tick the generic `Time` is
+/// `Time<Virtual>` (`control_tick_system` runs `FixedMain` by hand), which the in-body gate never lets the timer read, and
+/// `schedule_order_tests` forbids any always-run system to read it.
 pub fn dialogue_tick_system(
     mut active: ResMut<ActiveDialogue>,
     dialogue_assets: Res<Assets<DialogueDef>>,
@@ -90,18 +96,11 @@ pub fn dialogue_tick_system(
     mut action_queue: ResMut<ActionQueue>,
     mut ui_events: MessageReader<UiEvent>,
     mut game_events: MessageReader<GameEvent>,
-    game_vars: Res<GameVariables>,
-    loaded_stats: Option<Res<LoadedStats>>,
-    time: Res<Time>,
-    sim: Res<crate::runtime::sim_clock::SimClock>,
+    time: Res<Time<Fixed>>,
+    tick_active: Res<crate::runtime::sim_tick::SimActive>,
     entity_dialogue_q: Query<(&SpawnId, &DialoguePath)>,
-    mut panel_q: Query<(&mut Visibility, &DialoguePanelMarker)>,
-    mut text_q: Query<(&mut Text, &DialogueTextMarker)>,
-    choices_q: Query<Entity, With<DialogueChoicesContainer>>,
-    choice_btn_q: Query<Entity, With<DialogueChoiceBtn>>,
-    mut commands: Commands,
 ) {
-    // ── Collect events upfront (avoids mid-system borrow conflicts) ───────────
+    // ── Collect events upfront (and always drain the readers) ─────────────────
     let interacted_ids: Vec<String> = game_events.read()
         .filter_map(|GameEvent::Trigger(name)| {
             name.strip_prefix("entity.interacted:").map(|s| s.to_string())
@@ -113,17 +112,13 @@ pub fn dialogue_tick_system(
             t.strip_prefix("dialogue_choice:").and_then(|s| s.parse::<usize>().ok())
         })
         .collect();
-    // Real pause: a still-visible dialogue panel stays clickable, but a choice must not act while the sim is held.
-    // (Gated here, not with a system-level `run_if`, which would also stop the panel upkeep below.)
-    let choice_clicks = if sim.is_running() { choice_clicks } else { Vec::new() };
+    // Real pause: while the clock is held (a control tick) nothing in the conversation moves and a choice must not act.
+    if !tick_active.0 {
+        return;
+    }
 
-    // ── Hide panel and handle auto-wire when no dialogue is active ────────────
+    // ── Auto-wire when no dialogue is active ──────────────────────────────────
     if !active.is_active() {
-        for (mut vis, _) in &mut panel_q {
-            if *vis != Visibility::Hidden {
-                *vis = Visibility::Hidden;
-            }
-        }
         for id in &interacted_ids {
             for (spawn_id, path) in &entity_dialogue_q {
                 if &spawn_id.0 == id {
@@ -149,9 +144,6 @@ pub fn dialogue_tick_system(
                 "Dialogue failed to load: {} — {} — closing dialogue for \"{}\"",
                 path, e, active.npc_id
             );
-            for (mut vis, _) in &mut panel_q {
-                *vis = Visibility::Hidden;
-            }
             active.clear();
         }
         return;
@@ -171,8 +163,6 @@ pub fn dialogue_tick_system(
                 match jump_to.as_deref() {
                     Some("__end__") => {
                         active.clear();
-                        set_panel_hidden(&mut panel_q);
-                        despawn_choice_buttons(&choice_btn_q, &mut commands);
                         return;
                     }
                     Some(target_id) => {
@@ -181,13 +171,12 @@ pub fn dialogue_tick_system(
                             Some(idx) => {
                                 active.current_node_index = idx;
                                 active.last_rendered_node = None;
+                                active.armed_node = None;
                                 active.auto_advance_timer = None;
                             }
                             None => {
                                 warn!("Dialogue: jump_to \"{}\" not found in '{}'; closing", tid, active.dialogue_path);
                                 active.clear();
-                                set_panel_hidden(&mut panel_q);
-                                despawn_choice_buttons(&choice_btn_q, &mut commands);
                                 return;
                             }
                         }
@@ -195,6 +184,7 @@ pub fn dialogue_tick_system(
                     None => {
                         active.current_node_index += 1;
                         active.last_rendered_node = None;
+                        active.armed_node = None;
                         active.auto_advance_timer = None;
                     }
                 }
@@ -209,106 +199,138 @@ pub fn dialogue_tick_system(
             active.auto_advance_timer = None;
             active.current_node_index += 1;
             active.last_rendered_node = None;
+            active.armed_node = None;
         }
     }
 
-    // ── Node rendering ────────────────────────────────────────────────────────
+    // ── Entering a node: close past the end, else arm its auto-advance timer ──
     let idx = active.current_node_index;
-    if active.last_rendered_node != Some(idx) {
+    if active.armed_node != Some(idx) {
         if idx >= def.nodes.len() {
             active.clear();
-            set_panel_hidden(&mut panel_q);
-            despawn_choice_buttons(&choice_btn_q, &mut commands);
             return;
         }
-
         let node = &def.nodes[idx];
-        let npc_id = active.npc_id.clone();
-        let speaker_text = node.speaker.replace("{self}", &npc_id);
-        let body_text = node.body.replace("{self}", &npc_id);
-
-        // Show the panel.
-        for (mut vis, _) in &mut panel_q {
-            if *vis != Visibility::Visible {
-                *vis = Visibility::Visible;
-            }
-        }
-
-        // Update speaker and body text labels.
-        for (mut text, role) in &mut text_q {
-            match &role.0 {
-                DialogueTextRole::Speaker => {
-                    if text.0 != speaker_text {
-                        *text = Text::new(speaker_text.clone());
-                    }
-                }
-                DialogueTextRole::Body => {
-                    if text.0 != body_text {
-                        *text = Text::new(body_text.clone());
-                    }
-                }
-            }
-        }
-
-        // Rebuild choice buttons.
-        despawn_choice_buttons(&choice_btn_q, &mut commands);
-
-        let choice_font_size = panel_q.iter()
-            .next()
-            .map(|(_, m)| m.choice_font_size)
-            .unwrap_or(13.0);
-
-        let visible_choices: Vec<(usize, DialogueChoiceDef)> = node.choices.iter()
-            .enumerate()
-            .filter(|(_, c)| evaluate_condition(c.condition.as_ref(), &game_vars, loaded_stats.as_deref()))
-            .map(|(i, c)| (i, c.clone()))
-            .collect();
-
-        if let Ok(container_entity) = choices_q.single() {
-            let npc_id_c = npc_id.clone();
-            let fsize = choice_font_size;
-            commands.entity(container_entity).with_children(|parent| {
-                for (original_idx, choice) in &visible_choices {
-                    let label = choice.label.replace("{self}", &npc_id_c);
-                    let trigger = format!("dialogue_choice:{}", original_idx);
-                    parent.spawn((
-                        Name::new(format!("Choice:{}", original_idx)),
-                        Button,
-                        Node {
-                            width: Val::Percent(100.0),
-                            padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
-                            border: UiRect::all(Val::Px(1.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.10, 0.10, 0.14, 0.90)),
-                        BorderColor::from(Color::srgba(0.28, 0.30, 0.40, 0.75)),
-                        crate::schema::ui::UiAction::Trigger(trigger),
-                        DialogueChoiceBtn(*original_idx),
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Name::new("ChoiceText"),
-                            Text::new(label),
-                            TextFont { font_size: fsize, ..default() },
-                            TextColor(Color::srgba(0.85, 0.88, 0.95, 1.0)),
-                        ));
-                    });
-                }
-            });
-        }
-
         active.auto_advance_timer = if node.choices.is_empty() { node.advance_delay_secs } else { None };
-        active.last_rendered_node = Some(idx);
+        active.armed_node = Some(idx);
     }
+}
+
+/// The **panel projection** of the dialogue (render rate, `Update`, after the executor so a `StartDialogue` shows the same frame): hides the panel
+/// and drops the choice buttons when no dialogue is active, and renders the node the sim half is on (speaker and body text, the choice buttons
+/// whose condition holds). It only mirrors `ActiveDialogue`; the one thing it writes back is `last_rendered_node`, its own bookkeeping.
+pub fn dialogue_panel_system(
+    mut active: ResMut<ActiveDialogue>,
+    dialogue_assets: Res<Assets<DialogueDef>>,
+    game_vars: Res<GameVariables>,
+    loaded_stats: Option<Res<LoadedStats>>,
+    mut panel_q: Query<(&mut Visibility, &DialoguePanelMarker)>,
+    mut text_q: Query<(&mut Text, &DialogueTextMarker)>,
+    choices_q: Query<Entity, With<DialogueChoicesContainer>>,
+    choice_btn_q: Query<Entity, With<DialogueChoiceBtn>>,
+    mut commands: Commands,
+) {
+    // ── No conversation: hide the panel and drop the buttons ──────────────────
+    if !active.is_active() {
+        for (mut vis, _) in &mut panel_q {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
+        }
+        if !choice_btn_q.is_empty() {
+            despawn_choice_buttons(&choice_btn_q, &mut commands);
+        }
+        return;
+    }
+
+    // ── The node the sim half is on ───────────────────────────────────────────
+    let Some(handle) = active.handle.clone() else { return };
+    let Some(def) = dialogue_assets.get(&handle) else { return };
+    let idx = active.current_node_index;
+    if active.last_rendered_node == Some(idx) {
+        return;
+    }
+    // Past the end: the sim half closes the dialogue on its next tick.
+    let Some(node) = def.nodes.get(idx) else { return };
+
+    let npc_id = active.npc_id.clone();
+    let speaker_text = node.speaker.replace("{self}", &npc_id);
+    let body_text = node.body.replace("{self}", &npc_id);
+
+    // Show the panel.
+    for (mut vis, _) in &mut panel_q {
+        if *vis != Visibility::Visible {
+            *vis = Visibility::Visible;
+        }
+    }
+
+    // Update speaker and body text labels.
+    for (mut text, role) in &mut text_q {
+        match &role.0 {
+            DialogueTextRole::Speaker => {
+                if text.0 != speaker_text {
+                    *text = Text::new(speaker_text.clone());
+                }
+            }
+            DialogueTextRole::Body => {
+                if text.0 != body_text {
+                    *text = Text::new(body_text.clone());
+                }
+            }
+        }
+    }
+
+    // Rebuild choice buttons.
+    despawn_choice_buttons(&choice_btn_q, &mut commands);
+
+    let choice_font_size = panel_q.iter()
+        .next()
+        .map(|(_, m)| m.choice_font_size)
+        .unwrap_or(13.0);
+
+    let visible_choices: Vec<(usize, DialogueChoiceDef)> = node.choices.iter()
+        .enumerate()
+        .filter(|(_, c)| evaluate_condition(c.condition.as_ref(), &game_vars, loaded_stats.as_deref()))
+        .map(|(i, c)| (i, c.clone()))
+        .collect();
+
+    if let Ok(container_entity) = choices_q.single() {
+        let npc_id_c = npc_id.clone();
+        let fsize = choice_font_size;
+        commands.entity(container_entity).with_children(|parent| {
+            for (original_idx, choice) in &visible_choices {
+                let label = choice.label.replace("{self}", &npc_id_c);
+                let trigger = format!("dialogue_choice:{}", original_idx);
+                parent.spawn((
+                    Name::new(format!("Choice:{}", original_idx)),
+                    Button,
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.10, 0.10, 0.14, 0.90)),
+                    BorderColor::from(Color::srgba(0.28, 0.30, 0.40, 0.75)),
+                    crate::schema::ui::UiAction::Trigger(trigger),
+                    DialogueChoiceBtn(*original_idx),
+                ))
+                .with_children(|p| {
+                    p.spawn((
+                        Name::new("ChoiceText"),
+                        Text::new(label),
+                        TextFont { font_size: fsize, ..default() },
+                        TextColor(Color::srgba(0.85, 0.88, 0.95, 1.0)),
+                    ));
+                });
+            }
+        });
+    }
+
+    active.last_rendered_node = Some(idx);
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-fn set_panel_hidden(panel_q: &mut Query<(&mut Visibility, &DialoguePanelMarker)>) {
-    for (mut vis, _) in panel_q.iter_mut() {
-        *vis = Visibility::Hidden;
-    }
-}
 
 fn despawn_choice_buttons(
     choice_btn_q: &Query<Entity, With<DialogueChoiceBtn>>,

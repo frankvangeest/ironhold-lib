@@ -22,26 +22,23 @@ player-construction site inserts it; re-check all of them when touching player c
 <!-- b:286 -->
 ## Targeting systems are ordered on purpose
 
-`TargetingPlugin`'s `click_select_system` -> `tab_targeting_system` -> `target_auto_clear_system` are `.chain()`ed in
-`GameStreamSet::Targeting`, which the pipeline declares before `GameStreamSet::ActionBar` and so before both interpreters
-(`runtime/schedule.rs`, asserted by `tests/schedule_order_tests.rs`); `target_indicator_system` and `target_hud_update_system` are
-ordered `.after(target_auto_clear_system)`. **This is load-bearing:** they touch `PlayerTarget`/`CurrentTarget` with no data
-dependency, so an unordered system races the action bar on the frame a target despawns and shows up as flaky tests.
-`aim_target_system` is its last member, `.before(first_person_camera_system)` (never `.after`).
-**Any new system that reads or writes `PlayerTarget`/`CurrentTarget` in `Update` must be ordered explicitly against
-this chain**; a passing test run does not prove an ordering, since the failure is a scheduling race.
+`TargetingPlugin`'s `target_click_apply_system` -> `tab_targeting_system` -> `target_auto_clear_system` -> `aim_target_apply_system` run in the
+fixed tick and are `.chain()`ed in `GameStreamSet::Targeting`, which the pipeline declares before `GameStreamSet::ActionBar` (`runtime/schedule.rs`, asserted by
+`tests/schedule_order_tests.rs`); the crosshair still wins over Tab. The click and the crosshair are decided in the capture layer (`click_select_capture_system`,
+`aim_target_capture_system`: camera, cursor and a Rapier ray) and recorded in `SimInput` by `SpawnId`. **This is load-bearing:** they touch
+`PlayerTarget`/`CurrentTarget` with no data dependency, so an unordered system races the action bar on the frame a target despawns (flaky tests).
+`target_auto_clear_system` is the always-run member (no `run_if`): the others carry `run_if(sim_active)`, so `Targeting` has no set condition.
+`target_indicator_system` and `target_hud_update_system` are `Update` projections and see the frame's final target.
+**Any new system that reads or writes `PlayerTarget`/`CurrentTarget` must be ordered explicitly against this chain** (a passing run does not prove an ordering).
 
 <!-- b:284.rule -->
 ## Mouse-click action-bar slots
 
-A slot click is a third fire source in `action_bar_input_system`, detected per entity as
-`click_fired = i.is_changed() && *i == Interaction::Pressed` on `Option<Ref<Interaction>>` (the `Ref` change flag is
-the edge detector). **The `Option` is load-bearing:** tests spawn a bare `ActionSlotUi`, and a required `Ref` would
-silently drop them from the query. **Do not replace this with a `ClickedSlots`-style resource keyed by slot-key**: a
-stale key re-fires every frame, survives `LoadScene`, and two bars sharing a key fire from one click. Click and key
-collapse into one `keyboard_fired` decision (a click plus a key on one frame activates once), and a click acts for the
-slot's own `owner_player` whichever viewport the cursor is in (the mouse is shared hardware). Clicks are ignored while
-`InspectorEnabled`. In tests, write `Interaction::Pressed` once after a warm-up update, never every frame.
+A slot click is a third fire source in `action_bar_input_system` (a tick system). The press edge is detected in the capture layer
+(`action_bar_click_capture_system`): `i.is_changed() && *i == Interaction::Pressed` on `Ref<Interaction>` (the `Ref` change flag is the edge detector), recorded in
+`SimInput` as `(bar id, slot key)` (cleared after every active tick and by a Replace load); the capture applies the inspector, assign-mode and mouse-button-slot
+checks and keeps running while the clock is held, so a slot still `Pressed` after Resume does not fire. Click and key collapse into one `keyboard_fired`
+decision (a click plus a key on one frame activates once), and a click acts for the slot's own `owner_player` whichever viewport the cursor is in. In tests, write `Interaction::Pressed` once after a warm-up update, never every frame.
 
 <!-- b:323 -->
 ## The bag slot menu (`slot_menu.rs`, item system S4)
@@ -194,7 +191,7 @@ silently un-freeze a frozen pose (a corpse) on the web.
 
 `DialoguePath(String)` is inserted by the scene loader on entities whose `PrefabDef.dialogue` is set;
 `dialogue_tick_system` matches `entity.interacted:{id}` against them and fires `Action::StartDialogue`. It is in
-`EmitSet::Dialogue` (last in `Emit`) and `.after(interactable_system)` (the button events are written before `Update`, in the capture layer). `ActiveDialogue` tracks the current
+`EmitSet::Dialogue` (last in `Emit`) and `.after(interactable_system)`, in `FixedUpdate`; its timer reads `Time<Fixed>`, never the generic `Time`. `ActiveDialogue` tracks the current
 conversation and is cleared on `EndDialogue` and `LoadScene`. `advance_delay_secs` applies only when
 `node.choices.is_empty()`. `{self}` in a choice's `do_actions` is replaced with `active.npc_id` by
 `substitute_self_in_action()` before queueing. Events: `dialogue.started:{npc_id}`, `dialogue.ended:{dialogue_path}`.

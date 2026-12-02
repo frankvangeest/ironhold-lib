@@ -46,8 +46,11 @@ fn hold_menu(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
 }
 
+/// Releases the hold. Since Phase 4c `apply_sim_clock_system` runs in the tick, so `Time<Virtual>` is unpaused by the first tick after the
+/// release, which still latches off (the latch reads `Time<Virtual>` live at its start): that tick is run here, so the next one is active.
 fn release_menu(app: &mut App) {
     app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+    fixed_main(app);
 }
 
 /// A falling ball in a world with gravity, warmed up so Rapier owns it.
@@ -85,7 +88,8 @@ fn the_latch_follows_the_clock_and_gates_the_sim_tick() {
     assert!(!active(&app), "a held clock latches inactive");
     assert_eq!(ticks(&app), running, "an inactive tick does not advance SimTick");
 
-    release_menu(&mut app);
+    // Only `FixedFirst` runs here (no `apply_sim_clock_system` ever paused `Time<Virtual>`), so the plain release is enough.
+    app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
     app.world_mut().run_schedule(FixedFirst);
     assert!(active(&app));
     assert_eq!(ticks(&app), running + 1, "an active tick advances SimTick by one");
@@ -275,7 +279,7 @@ fn pause_then_replace_load_then_resume_latches_active_again() {
     hold_menu(&mut app);
     app.world_mut().run_schedule(FixedFirst);
     assert!(!active(&app));
-    drive_replace_load(&mut app); // `spawn_scene_v2` releases the Menu hold and `apply_sim_clock_system` unpauses `Time<Virtual>`; 4b re-runs this through the frame loop with the control tick in place
+    drive_replace_load(&mut app); // `spawn_scene_v2` releases the Menu hold and `apply_sim_clock_system` unpauses `Time<Virtual>`; the frame-loop version is below
     assert!(app.world().resource::<SimClock>().is_running());
     app.world_mut().run_schedule(FixedFirst);
     assert!(active(&app), "after the load the next tick is active: the pause cannot outlive a Replace load through the latch");
@@ -348,4 +352,60 @@ fn the_movement_chain_is_gated_and_the_speed_update_runs_before_the_movement() {
     let fixed = support::inspect_schedule(&mut app, FixedUpdate);
     let pos = |n: &str| fixed.order.iter().position(|s| s.ends_with(n)).unwrap_or_else(|| panic!("{n} not in FixedUpdate"));
     assert!(pos("update_player_speed_system") < pos("player_movement_system"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Phase 4b: the control tick through the real frame loop (the 4a follow-ups that needed it).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The 4a spike ran the deadlock case with the latch forced by hand. Here the frame loop does it: a pause, a Replace-mode load while held, then
+/// ordinary frames. The control tick runs while the clock is held; `spawn_scene_v2` releases the `Menu` hold in `Update` but only
+/// `apply_sim_clock_system` unpauses `Time<Virtual>` (also in `Update`), so the next frame runs ticks again and `SimTick` advances.
+#[test]
+fn pause_then_replace_load_then_resume_through_the_frame_loop_runs_active_ticks_again() {
+    let mut app = setup_test_app();
+    for _ in 0..4 {
+        app.update();
+    }
+    hold_menu(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().resource::<Time<Virtual>>().is_paused(), "the hold paused Time<Virtual>");
+    let held = ticks(&app);
+    drive_replace_load(&mut app);
+    assert!(app.world().resource::<SimClock>().is_running(), "the Replace load released the Menu hold");
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused(), "and `apply_sim_clock_system` unpaused Time<Virtual> in the load frame");
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(active(&app), "after the load the next tick is active");
+    assert!(ticks(&app) > held, "SimTick advances again through the frame loop: the pause cannot outlive a Replace load");
+}
+
+/// `?static=1` (the screenshot harness) holds the clock for the whole run, so the control tick now runs every frame. The always-run row must not
+/// move anything on its own: no physics step, no timer, no `SimTick`, no event.
+#[test]
+fn a_static_hold_runs_control_ticks_that_move_nothing() {
+    use ironhold_core::capabilities::action_bar::CooldownMap;
+    use ironhold_core::capabilities::motion::Motion;
+    use ironhold_core::runtime::GameEvent;
+    let (mut app, ball) = app_with_falling_ball();
+    app.world_mut().resource_mut::<CooldownMap>().0.insert("1".to_string(), (0.5, 0.5));
+    app.world_mut().resource_mut::<DelayedEventQueue>().0.push((0.5, "test.delayed".to_string()));
+    let spinner = app.world_mut().spawn((Transform::default(), Motion { rotate: Vec3::new(0.0, 2.0, 0.0), ..default() })).id();
+    app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Static);
+    app.update();
+    let at = y(&app, ball);
+    let tick_at = ticks(&app);
+    let events_at = app.world().resource::<Messages<GameEvent>>().len();
+    for _ in 0..20 {
+        app.update();
+    }
+    assert_eq!(y(&app, ball), at, "no physics step under a static hold");
+    assert_eq!(ticks(&app), tick_at, "no SimTick");
+    assert_eq!(app.world().resource::<CooldownMap>().0["1"].0, 0.5, "no cooldown moves");
+    assert_eq!(app.world().resource::<DelayedEventQueue>().0[0].0, 0.5, "no delayed event moves");
+    assert_eq!(app.world().get::<Transform>(spinner).unwrap().rotation, Quat::IDENTITY, "no motion");
+    assert_eq!(app.world().resource::<Messages<GameEvent>>().len(), events_at, "and the control tick emits no event on its own");
 }

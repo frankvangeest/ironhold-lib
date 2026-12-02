@@ -24,7 +24,17 @@ use support::{connect_test_gamepad, press_gamepad_button, setup_test_app};
 #[derive(Resource, Default)]
 struct FixedTicks(u32);
 
+/// Counts the **active** ticks (`run_if(sim_active)`): since fixed-tick Phase 4b a held clock runs one *control* tick per frame, which runs
+/// the always-run row and nothing else, so an ungated counter would see it.
 fn count_fixed_ticks(mut n: ResMut<FixedTicks>) {
+    n.0 += 1;
+}
+
+#[derive(Resource, Default)]
+struct AllTicks(u32);
+
+/// Counts every `FixedMain` run, the control tick included.
+fn count_all_fixed_runs(mut n: ResMut<AllTicks>) {
     n.0 += 1;
 }
 
@@ -141,7 +151,9 @@ fn toggle_pause_flips_the_menu_hold() {
 fn fixed_ticks_stop_while_paused_and_resume_without_a_burst() {
     let mut app = setup_test_app();
     app.init_resource::<FixedTicks>();
-    app.add_systems(FixedUpdate, count_fixed_ticks);
+    app.init_resource::<AllTicks>();
+    app.add_systems(FixedUpdate, count_fixed_ticks.run_if(ironhold_core::runtime::sim_tick::sim_active));
+    app.add_systems(FixedUpdate, count_all_fixed_runs);
     pin_one_tick_per_update(&mut app);
     for _ in 0..4 {
         app.update();
@@ -153,8 +165,15 @@ fn fixed_ticks_stop_while_paused_and_resume_without_a_burst() {
     for _ in 0..5 {
         app.update();
     }
-    assert_eq!(app.world().resource::<FixedTicks>().0, at_pause, "no fixed tick may run while paused");
+    assert_eq!(app.world().resource::<FixedTicks>().0, at_pause, "no active fixed tick may run while paused");
     assert_eq!(app.world().resource::<Time<Virtual>>().delta(), Duration::ZERO, "virtual delta is 0 while paused");
+    // The control tick (Phase 4b) is the one `FixedMain` run per held frame: it runs the always-run row, not the sim.
+    let all_at_pause = app.world().resource::<AllTicks>().0;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<AllTicks>().0, all_at_pause + 3, "exactly one control tick per held frame");
+    assert_eq!(app.world().resource::<FixedTicks>().0, at_pause, "and it is not an active tick");
 
     run(&mut app, Action::ResumeGame);
     for _ in 0..2 {
@@ -295,6 +314,7 @@ fn action_bar_slot_does_not_fire_while_paused_and_fires_after_resume() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((SpawnId("player_01".to_string()), controller(), PlayerTarget::default()));
     app.update();
@@ -485,8 +505,8 @@ fn first_person_mouse_look_does_not_rotate_the_player_while_paused() {
 
 #[test]
 fn slot_still_pressed_on_the_first_frame_after_resume_does_not_fire() {
-    // `action_bar_input_system` is gated in its body (not with `run_if`) so its `Ref<Interaction>` change baseline keeps
-    // advancing while paused: a slot clicked during the pause and still `Pressed` when the game resumes must not fire.
+    // `action_bar_click_capture_system` (the capture layer) is gated in its body (not with `run_if`) so its `Ref<Interaction>` change
+    // baseline keeps advancing while paused: a slot clicked during the pause and still `Pressed` when the game resumes must not fire.
     let mut app = setup_test_app();
     app.update();
     let slot = app
@@ -501,6 +521,7 @@ fn slot_still_pressed_on_the_first_frame_after_resume_does_not_fire() {
                 cooldown_secs: None,
                 cost: None,
                 owner_player: None,
+            bar_id: String::new(),
             },
             Interaction::None,
         ))
@@ -557,8 +578,10 @@ fn delayed_events_freeze_while_paused_and_fire_after_resume() {
 
 #[test]
 fn message_buffers_do_not_grow_while_paused() {
-    // A paused clock runs zero FixedUpdate ticks, which is what normally flips Bevy's message buffers; without
-    // `keep_messages_flowing_while_held` every Messages<T> would grow for the whole pause (and WASM memory never shrinks).
+    // A paused clock runs zero normal FixedUpdate ticks, which is what normally flips Bevy's message buffers; every Messages<T> would grow for the
+    // whole pause (and WASM memory never shrinks). Since Phase 4b the control tick (one `FixedMain` run per held frame) keeps them flowing, and
+    // `keep_messages_flowing_while_held` is only the guard for a frame the control tick did not run: this test pins the combined behaviour,
+    // it does not isolate either of the two (the update signal is idempotent, so removing one of them would not fail it).
     let mut app = setup_test_app();
     pin_one_tick_per_update(&mut app);
     for _ in 0..4 {

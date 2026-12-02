@@ -1998,6 +1998,20 @@ fn test_unclaimed_gamepad_trigger_excludes_pad_mid_flight_via_pending_spawn() {
     );
 }
 
+/// What `PendingJoinGamepad` held when the tick's interpreters were about to run (fixed-tick plan, Phase 4c: the slot is cleared at the end of every
+/// tick's `Execute`, so a test reads it at the tick, not after the frame).
+#[derive(Resource, Default)]
+struct SeenJoinPad(Option<Entity>);
+
+fn record_join_pad(pending: Res<PendingJoinGamepad>, mut seen: ResMut<SeenJoinPad>) {
+    seen.0 = pending.0;
+}
+
+fn watch_join_pad(app: &mut App) {
+    app.init_resource::<SeenJoinPad>();
+    app.add_systems(FixedUpdate, record_join_pad.before(ironhold_core::runtime::GameplaySet::Interpret));
+}
+
 #[test]
 fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     // "Phantom/dead duplicate pad" regression: the documented Xbox 360 dual-registration quirk
@@ -2006,6 +2020,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     // pressed, to prove the never-pressed one is excluded specifically because it never produces
     // a `just_pressed` edge — not merely because only one pad happens to exist in the test.
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2022,7 +2037,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     app.update(); // no press ever sent to either — the phantom never gets one for real
 
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, None,
+        app.world().resource::<SeenJoinPad>().0, None,
         "merely being connected (never pressed) must never trigger a join, even with a second, \
          live-but-idle pad also connected"
     );
@@ -2032,7 +2047,7 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
     press_gamepad_button(&mut app, live, GamepadButton::South);
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(live),
+        app.world().resource::<SeenJoinPad>().0, Some(live),
         "the live pad's press must still be captured correctly once it actually presses"
     );
     let _ = phantom;
@@ -2044,6 +2059,7 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
     // Action::JoinPlayer consumer this frame (e.g. a pause button) must never leave a stale pad
     // identity for a later, unrelated keyboard-triggered join to inherit.
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2060,14 +2076,14 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
     press_gamepad_button(&mut app, gamepad, GamepadButton::Start);
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(gamepad),
+        app.world().resource::<SeenJoinPad>().0, Some(gamepad),
         "detection captures ANY LoadedGamepadBindings match this frame, not only a literal join"
     );
 
     // Next frame: no new press. The resource must reset, not carry the pad forward.
     app.update();
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, None,
+        app.world().resource::<SeenJoinPad>().0, None,
         "PendingJoinGamepad must not survive into a frame with no new qualifying press"
     );
 
@@ -2092,6 +2108,7 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
 #[test]
 fn test_two_gamepads_pressed_same_frame_captures_only_lowest_sorted_index() {
     let mut app = setup_test_app();
+    watch_join_pad(&mut app);
     app.update();
     n_player_catalogs_with_split(
         &mut app, MAX_SPLIT_PLAYERS,
@@ -2113,7 +2130,7 @@ fn test_two_gamepads_pressed_same_frame_captures_only_lowest_sorted_index() {
     app.update();
 
     assert_eq!(
-        app.world().resource::<PendingJoinGamepad>().0, Some(lowest),
+        app.world().resource::<SeenJoinPad>().0, Some(lowest),
         "exactly one pad's press is captured per frame, deterministically the lowest sorted index"
     );
 
@@ -2237,6 +2254,7 @@ fn test_gamepad_action_bar_slot_fires_only_from_owning_players_own_pad() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     // Player 1 is bound to gamepad B directly — not A's. `BoundGamepad` (not the seed-only
@@ -2298,6 +2316,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -2308,6 +2327,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     let mut controller0 = test_character_controller();
@@ -2379,6 +2399,7 @@ fn test_gamepad_action_bar_slot_with_both_key_and_gamepad_key_fires_from_either_
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     let mut controller = test_character_controller();
     controller.inputs.gamepad_index = Some(0);
@@ -2453,6 +2474,7 @@ fn test_action_bar_slot_with_unresolved_gamepad_button_never_fires_from_gamepad_
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     let mut controller = test_character_controller();
     controller.inputs.gamepad_index = Some(0);
@@ -2500,6 +2522,7 @@ fn test_keyboard_only_action_bar_slot_on_cooldown_emits_event_without_gamepad_bi
         cooldown_secs: Some(5.0),
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().resource_mut::<CooldownMap>().0.insert("1".to_string(), (3.0, 5.0));
 
@@ -2540,6 +2563,7 @@ fn test_gamepad_only_action_bar_slot_on_cooldown_emits_event_and_does_not_fire()
         cooldown_secs: Some(5.0),
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().resource_mut::<CooldownMap>().0.insert("1".to_string(), (3.0, 5.0));
 
@@ -3720,7 +3744,7 @@ fn test_click_select_resolves_against_the_viewport_the_cursor_is_actually_over()
     // a naive "first active camera in query iteration order" pick (the old bug's
     // `.find(|c| c.is_active)`) would choose the wrong one regardless of where the cursor
     // actually is — proving the fix picks by viewport-contains-cursor, not iteration order.
-    let right_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default())).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -3728,7 +3752,7 @@ fn test_click_select_resolves_against_the_viewport_the_cursor_is_actually_over()
     );
     app.world_mut().spawn((Camera3d::default(), cam1, t1, g1, SplitViewportSlot(1), test_orbit_camera(right_player)));
 
-    let left_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default())).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3775,7 +3799,7 @@ fn test_click_select_resolves_against_the_other_viewport_when_cursor_moves_there
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let left_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default())).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3783,7 +3807,7 @@ fn test_click_select_resolves_against_the_other_viewport_when_cursor_moves_there
     );
     app.world_mut().spawn((Camera3d::default(), cam0, t0, g0, SplitViewportSlot(0), test_orbit_camera(left_player)));
 
-    let right_player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default())).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -3822,7 +3846,7 @@ fn test_click_select_single_camera_regression_unaffected_by_viewport_fix() {
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let player = app.world_mut().spawn(PlayerTarget::default()).id();
+    let player = app.world_mut().spawn((SpawnId("only_player".to_string()), PlayerTarget::default())).id();
     let (t, g, camera) = ortho_camera_bundle(
         Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 10.0, true, 0, None, UVec2::new(1280, 720),
     );
@@ -3877,7 +3901,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let left_player = app.world_mut().spawn((PlayerTarget::default(), PlayerIndex(0))).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default(), PlayerIndex(0))).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -3885,7 +3909,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     );
     app.world_mut().spawn((Camera3d::default(), cam0, t0, g0, SplitViewportSlot(0), test_orbit_camera(left_player)));
 
-    let right_player = app.world_mut().spawn((PlayerTarget::default(), PlayerIndex(1))).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default(), PlayerIndex(1))).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -5223,6 +5247,7 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -5233,6 +5258,7 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     });
 
     let p1_entity = app.world_mut().spawn((
@@ -5290,6 +5316,7 @@ fn test_action_bar_cost_falls_back_to_global_pool_when_player_has_no_stat_map() 
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 15.0 }),
         owner_player: None,
+            bar_id: String::new(),
     });
     // No StatMap component at all — matches every existing single-player project (and any player
     // prefab that doesn't declare `stat_templates`).
@@ -5334,6 +5361,7 @@ fn test_action_bar_cost_check_uses_own_pool_even_when_global_pool_would_cover_it
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     let p1_entity = app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -5391,6 +5419,7 @@ fn test_action_bar_visual_dim_reflects_owning_players_own_pool_independently() {
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     }).id();
     let overlay1 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "1".to_string() },
@@ -5407,6 +5436,7 @@ fn test_action_bar_visual_dim_reflects_owning_players_own_pool_independently() {
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     }).id();
     let overlay2 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "2".to_string() },
@@ -5463,6 +5493,7 @@ fn test_action_bar_cost_regen_on_one_players_pool_does_not_affect_the_others_dim
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(0),
+            bar_id: String::new(),
     }).id();
     let overlay1 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "1".to_string() },
@@ -5479,6 +5510,7 @@ fn test_action_bar_cost_regen_on_one_players_pool_does_not_affect_the_others_dim
         cooldown_secs: None,
         cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
         owner_player: Some(1),
+            bar_id: String::new(),
     }).id();
     let overlay2 = app.world_mut().spawn((
         CooldownOverlay { slot_key: "2".to_string() },

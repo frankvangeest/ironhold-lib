@@ -338,6 +338,7 @@ fn test_intent_slot_no_rule_fires_slot_do_actions() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
 
     // Player entity (needed so player_query resolves in action_bar_input_system)
@@ -394,6 +395,7 @@ fn test_intent_slot_rule_match_suppresses_slot_do_actions() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
 
     // Player entity
@@ -445,6 +447,7 @@ fn test_intent_slot_rule_match_does_not_start_cooldown() {
         cooldown_secs: Some(5.0),
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -506,6 +509,7 @@ fn test_activated_fires_only_on_commit() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -554,6 +558,7 @@ fn test_activated_fires_only_on_commit() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app2.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -590,6 +595,7 @@ fn test_letter_key_slot_fires_on_its_own_key() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -624,6 +630,7 @@ fn test_function_key_slot_fires_on_its_own_key() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -668,6 +675,7 @@ fn test_lowercase_letter_key_slot_resolves_case_insensitively() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -707,6 +715,7 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -717,6 +726,7 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -771,6 +781,7 @@ fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(0),
+            bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
         slot_key: "2".to_string(),
@@ -781,6 +792,7 @@ fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -842,6 +854,7 @@ fn test_single_player_slot_with_no_owner_still_resolves_via_player_target() {
         cooldown_secs: None,
         cost: None,
         owner_player: None,
+            bar_id: String::new(),
     });
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
@@ -876,6 +889,7 @@ fn test_slot_with_unmatched_owner_player_never_fires() {
         cooldown_secs: None,
         cost: None,
         owner_player: Some(5),
+            bar_id: String::new(),
     });
     // Only player index 0 exists — no PlayerIndex(5) entity in the scene.
     app.world_mut().spawn((
@@ -936,6 +950,7 @@ fn test_rule_overridden_intent_still_resolves_target_against_primary_player_only
         cooldown_secs: None,
         cost: None,
         owner_player: Some(1),
+            bar_id: String::new(),
     });
     // Non-primary player, with its own distinct target.
     app.world_mut().spawn((
@@ -980,6 +995,7 @@ fn click_test_slot(key: &str, keycode: KeyCode, do_actions: Vec<Action>) -> (
             cooldown_secs: None,
             cost: None,
             owner_player: None,
+            bar_id: String::new(),
         },
         Interaction::None,
     )
@@ -1189,9 +1205,12 @@ fn test_click_fires_only_the_clicked_slot_when_two_bars_share_a_key() {
     let mut a = click_test_slot("1", KeyCode::Digit1,
         vec![Action::IncrementVariable("p1_fires".to_string(), 1)]);
     a.0.owner_player = Some(0);
+    // A recorded click names its slot by (bar id, slot key): two bars that share a key are told apart by the bar id the loader sets.
+    a.0.bar_id = "bar_p1".to_string();
     let mut b = click_test_slot("1", KeyCode::Digit1,
         vec![Action::IncrementVariable("p2_fires".to_string(), 1)]);
     b.0.owner_player = Some(1);
+    b.0.bar_id = "bar_p2".to_string();
     let slot_a = app.world_mut().spawn(a).id();
     app.world_mut().spawn(b);
     app.world_mut().spawn((SpawnId("player_01".to_string()), intent_test_player_controller(),

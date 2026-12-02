@@ -4,13 +4,16 @@ use bevy::window::PrimaryWindow;
 use bevy::input::gamepad::Gamepad;
 use crate::runtime::messages::GameEvent;
 use crate::runtime::scene_manager::{SpawnId, PrefabKey, SpawnRegistry};
+use crate::runtime::sim_clock::SimClock;
+use crate::runtime::sim_input::{AimSample, SimInput, SimInputRead, TargetClick};
+use crate::runtime::sim_tick::sim_active;
 use crate::capabilities::action_bar::CurrentTarget;
 use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerIndex, PlayerTarget};
 use crate::schema::player::InputMap;
 use crate::GameVariables;
 use crate::capabilities::inventory::LoadedInventoryUi;
 use crate::capabilities::camera::{
-    camera_priority_key, first_person_camera_system, ActiveCameraMode, CameraTargets, FirstPersonCameraMode,
+    camera_priority_key, ActiveCameraMode, CameraTargets, FirstPersonCameraMode,
     SplitViewportSlot,
 };
 use bevy_rapier3d::prelude::{QueryFilter, ReadRapierContext};
@@ -51,35 +54,34 @@ impl Plugin for TargetingPlugin {
         // orc would pass through to the ground. Projecting the entity origin to the screen
         // and measuring cursor distance is pose-independent and works for every prefab kind.
         //
-        // The three targeting-mutation systems are explicitly chained in their documented
-        // intent order (select/tab-cycle first, auto-clear last) and ordered before
-        // `action_bar_input_system` — all four write/read `PlayerTarget`/`CurrentTarget` with
-        // no prior ordering constraint between them, which let Bevy's scheduler serialize them
-        // in whichever order thread availability happened to pick each run. On the exact frame a
-        // targeted entity despawns, that let `action_bar_input_system` sometimes read a
-        // just-cleared target and sometimes read the stale one depending purely on scheduling
-        // luck — see `planning/backlog.md`'s "Same-frame targeting/action-bar race" bug entry.
-        app.add_systems(Update, (
+        // Fixed-tick plan, Phase 4b: what needs the camera, the cursor or the UI is a **capture** system (`CaptureSet::Ui`, once per
+        // frame, before the tick): the click and the crosshair are resolved there into `SimInput` (`TargetClick`, `AimSample`, both by
+        // `SpawnId`). The tick applies them in the documented order: the click, Tab, the auto-clear, the crosshair (so the crosshair still
+        // wins over Tab, and the auto-clear still runs between them). Click, Tab and the crosshair carry `run_if(sim_active)`; the
+        // auto-clear has none (the pause contract forbids gating it: it must also run in a control tick), so `Targeting` carries NO set condition.
+        // They stay explicitly chained and in `GameStreamSet::Targeting`, which comes before `ActionBar` (the explicit replacement of the old
+        // `.before(action_bar_input_system)` edge; tested in `tests/schedule_order_tests.rs`). History: the unordered four let a just-cleared or
+        // stale target reach the action bar by scheduling luck (`planning/backlog.md`, "Same-frame targeting/action-bar race").
+        app.add_systems(
+            FixedUpdate,
             (
-                // Real pause: both are edge-triggered input systems; `target_auto_clear_system` must keep running.
-                click_select_system.run_if(crate::runtime::sim_clock::sim_running),
-                tab_targeting_system.run_if(crate::runtime::sim_clock::sim_running),
+                target_click_apply_system.run_if(sim_active),
+                tab_targeting_system.run_if(sim_active),
                 target_auto_clear_system,
-                // Crosshair targeting: the last writer of `PlayerTarget` in the chain, and ordered before the
-                // first-person camera system, so it reads the pose the player actually saw last frame (one frame of
-                // deterministic latency; `.after` it would form a cycle once the planned `CameraChainSet` is
-                // moved after `GameplaySet::Execute`).
-                aim_target_system
-                    .run_if(crate::runtime::sim_clock::sim_running)
-                    .before(first_person_camera_system),
+                aim_target_apply_system.run_if(sim_active),
             )
                 .chain()
-                // GameStreamSet::Targeting comes before GameStreamSet::ActionBar (the explicit replacement of the old
-                // `.before(action_bar_input_system)` edge; the guarantee is now a declared set order, tested in
-                // `tests/schedule_order_tests.rs`).
                 .in_set(crate::runtime::schedule::GameStreamSet::Targeting),
-            debug_selectables_system.run_if(resource_exists::<GizmoConfigStore>),
-        ));
+        );
+        app.add_systems(
+            RunFixedMainLoop,
+            (click_select_capture_system, aim_target_capture_system)
+                .chain()
+                // Both write `SimInput`, like the slot click capture before them (no unordered writer pair in the layer).
+                .after(crate::capabilities::action_bar::action_bar_click_capture_system)
+                .in_set(crate::runtime::schedule::CaptureSet::Ui),
+        );
+        app.add_systems(Update, debug_selectables_system.run_if(resource_exists::<GizmoConfigStore>));
     }
 }
 
@@ -182,6 +184,11 @@ pub(crate) fn clear_player_target(
 /// Left-click selects the `ClickSelectable` entity whose screen projection is nearest the
 /// cursor (within `SELECT_PIXEL_RADIUS`). Clicking with nothing nearby clears the target.
 ///
+/// **Capture system** (`CaptureSet::Ui`, once per frame before the tick; fixed-tick plan, Phase 4b): it only *decides* and records a
+/// [`TargetClick`] (players and targets by `SpawnId`); `target_click_apply_system` applies it in the tick. It reads the previous frame's
+/// `GlobalTransform` (the image the player actually clicked), never `fresh_global_transform`. While the clock is held it does nothing (the
+/// `SimInput` capture dropped the latch), so no click selects while paused.
+///
 /// Split-screen scenes have 2+ active `Camera3d` entities at once, each owning its own
 /// on-screen viewport rect (`SplitViewportSlot`). The cursor is only ever meaningfully "in" the
 /// viewport it's actually positioned over, so this picks the active camera whose own
@@ -202,20 +209,24 @@ pub(crate) fn clear_player_target(
 /// player, not zero, so naively taking `.first()` would attribute every click to whichever player
 /// happened to spawn first, silently diverging from the primary-player convention whenever scene
 /// entity order and `player_index` disagree (found by post-implementation review).
-fn click_select_system(
+pub fn click_select_capture_system(
     mouse: Res<ButtonInput<MouseButton>>,
+    clock: Res<SimClock>,
+    virtual_time: Res<Time<Virtual>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(Entity, &Camera, &GlobalTransform, Option<&SplitViewportSlot>, Option<&CameraTargets>), With<Camera3d>>,
-    selectables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&PrefabKey>, Option<&SelectAimHeight>), With<ClickSelectable>>,
+    selectables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&SelectAimHeight>), With<ClickSelectable>>,
     visibility_q: Query<&Visibility>,
-    mut player_targets: Query<(Entity, &mut PlayerTarget, Option<&PlayerIndex>)>,
-    mut current_target: ResMut<CurrentTarget>,
-    mut game_events: MessageWriter<GameEvent>,
-    mut game_vars: ResMut<GameVariables>,
+    players: Query<(Entity, &SpawnId, Option<&PlayerIndex>), With<PlayerTarget>>,
     ui_interactions: Query<&Interaction>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
+    mut sim_input: ResMut<SimInput>,
 ) {
     if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    // Real pause: a click while the clock is held selects nothing.
+    if crate::runtime::sim_clock::clock_held(&clock, &virtual_time) {
         return;
     }
     // Skip world targeting when ui_focus_system gave a UI node the click this frame.
@@ -235,10 +246,9 @@ fn click_select_system(
     else { return };
 
     // Resolve which player this click acts for.
-    let player_count = player_targets.iter().count();
     let single_owner = targets.filter(|t| t.0.len() == 1).and_then(|t| t.0.first().copied());
     let acting_player = single_owner.or_else(|| {
-        player_targets.iter().find(|(_, _, idx)| is_primary_player(*idx)).map(|(e, _, _)| e)
+        players.iter().find(|(_, _, idx)| is_primary_player(*idx)).map(|(e, _, _)| e)
     });
     let Some(acting_player) = acting_player else { return };
     // A player whose first-person camera has `aim_target` is targeted by the crosshair: a click is a shot,
@@ -246,13 +256,11 @@ fn click_select_system(
     if is_aim_driven(acting_player, &aim_cameras) {
         return;
     }
-    let Ok((_, mut player_target, player_index)) = player_targets.get_mut(acting_player) else { return };
-    let is_primary = is_primary_player(player_index);
-    let is_multiplayer = player_count >= 2;
+    let Ok((_, player_id, _)) = players.get(acting_player) else { return };
 
     // Find the nearest visible selectable to the cursor in screen space.
-    let mut best: Option<(f32, String, Option<String>)> = None;
-    for (entity, spawn_id, gt, prefab, aim_height) in &selectables {
+    let mut best: Option<(f32, String)> = None;
+    for (entity, spawn_id, gt, aim_height) in &selectables {
         if visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
             continue;
         }
@@ -260,24 +268,69 @@ fn click_select_system(
         let world = gt.translation() + Vec3::Y * height;
         let Ok(screen) = camera.world_to_viewport(cam_tf, world) else { continue };
         let dist = screen.distance(cursor);
-        if dist <= SELECT_PIXEL_RADIUS && best.as_ref().map_or(true, |(bd, _, _)| dist < *bd) {
-            best = Some((dist, spawn_id.0.clone(), prefab.map(|p| p.0.clone())));
+        if dist <= SELECT_PIXEL_RADIUS && best.as_ref().map_or(true, |(bd, _)| dist < *bd) {
+            best = Some((dist, spawn_id.0.clone()));
         }
     }
 
-    match best {
-        Some((_, id, prefab)) => {
-            game_events.write(GameEvent::Trigger(format!("target.clicked:{}", id)));
-            apply_player_target(
-                &id, prefab.as_deref(), is_primary, is_multiplayer,
-                &mut player_target, &mut current_target, &mut game_vars, &mut game_events,
-            );
-        }
-        None => {
-            // Clicked empty space — clear this player's target.
-            if player_target.0.is_some() {
-                clear_player_target(is_primary, &mut player_target, &mut current_target, &mut game_vars, &mut game_events);
-                info!("Targeting: cleared (clicked empty space)");
+    sim_input.push_target_click(match best {
+        Some((_, target)) => TargetClick::Select { player: player_id.0.clone(), target },
+        // Clicked empty space: clear this player's target (the tick skips a player with none).
+        None => TargetClick::Clear { player: player_id.0.clone() },
+    });
+}
+
+/// The one rule for "this entity may not be a target": it is `Visibility::Hidden` (dead and hidden, a corpse swap in progress).
+fn is_hidden_target(entity: Entity, visibility_q: &Query<&Visibility>) -> bool {
+    visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden)
+}
+
+/// The single validity predicate of a selected target id: the entity exists in the `SpawnRegistry` and is not hidden. Returns the entity when the
+/// target is valid. Shared by the auto-clear and **every applier** (click, crosshair), so a recorded click or a crosshair sample (a level kept across a
+/// frame's ticks, applied again in each of them) can never re-select a target the auto-clear removed a tick earlier (a 30 fps frame runs two ticks).
+fn valid_target(id: &str, registry: &SpawnRegistry, visibility_q: &Query<&Visibility>) -> Option<Entity> {
+    let entity = *registry.entities.get(id)?;
+    (!is_hidden_target(entity, visibility_q)).then_some(entity)
+}
+
+/// Applies the frame's recorded clicks (`SimInput`'s `TargetClick`s) in click order. First in `GameStreamSet::Targeting`, ahead of Tab, the
+/// auto-clear and the crosshair: today's "click -> tab -> auto-clear -> aim" writer order. A selection whose target is gone by now (the tick
+/// can be a few frames after the click) is dropped.
+pub fn target_click_apply_system(
+    input: SimInputRead,
+    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerIndex>)>,
+    registry: Res<SpawnRegistry>,
+    prefab_keys: Query<&PrefabKey>,
+    mut current_target: ResMut<CurrentTarget>,
+    mut game_events: MessageWriter<GameEvent>,
+    mut game_vars: ResMut<GameVariables>,
+    visibility_q: Query<&Visibility>,
+) {
+    let clicks = input.target_clicks();
+    if clicks.is_empty() {
+        return;
+    }
+    let is_multiplayer = players.iter().count() >= 2;
+    for click in clicks {
+        match click {
+            TargetClick::Select { player, target } => {
+                let Some(target_entity) = valid_target(target, &registry, &visibility_q) else { continue };
+                let prefab = prefab_keys.get(target_entity).ok().map(|p| p.0.clone());
+                let Some((_, mut player_target, player_index)) = players.iter_mut().find(|(id, _, _)| &id.0 == player) else { continue };
+                let is_primary = is_primary_player(player_index);
+                game_events.write(GameEvent::Trigger(format!("target.clicked:{}", target)));
+                apply_player_target(
+                    target, prefab.as_deref(), is_primary, is_multiplayer,
+                    &mut player_target, &mut current_target, &mut game_vars, &mut game_events,
+                );
+            }
+            TargetClick::Clear { player } => {
+                let Some((_, mut player_target, player_index)) = players.iter_mut().find(|(id, _, _)| &id.0 == player) else { continue };
+                if player_target.0.is_some() {
+                    let is_primary = is_primary_player(player_index);
+                    clear_player_target(is_primary, &mut player_target, &mut current_target, &mut game_vars, &mut game_events);
+                    info!("Targeting: cleared (clicked empty space)");
+                }
             }
         }
     }
@@ -293,10 +346,11 @@ fn click_select_system(
 /// the same frame — expected, not a bug, exactly like every other per-player keybinding in this
 /// engine (movement, jump, etc.) already behaves when two players share a keyboard.
 pub fn tab_targeting_system(
+    input: SimInputRead,
     keys: Res<ButtonInput<KeyCode>>,
-    mut controllers: Query<(Entity, &CharacterController, &GlobalTransform, &mut PlayerTarget, Option<&PlayerIndex>, Option<&BoundGamepad>)>,
+    mut controllers: Query<(Entity, &CharacterController, &Transform, &mut PlayerTarget, Option<&PlayerIndex>, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
-    targetable: Query<(Entity, &SpawnId, &GlobalTransform), With<Targetable>>,
+    targetable: Query<(Entity, &SpawnId, &Transform), With<Targetable>>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
     prefab_keys: Query<&PrefabKey>,
     visibility_q: Query<&Visibility>,
@@ -317,7 +371,7 @@ pub fn tab_targeting_system(
     *blocked_logged = false;
     let is_multiplayer = controllers.iter().count() >= 2;
 
-    for (player_entity, controller, player_gt, mut player_target, player_index, bound) in &mut controllers {
+    for (player_entity, controller, player_tf, mut player_target, player_index, bound) in &mut controllers {
         // Crosshair-targeted players do not cycle (see `aim_target_system`).
         if is_aim_driven(player_entity, &aim_cameras) {
             continue;
@@ -326,26 +380,29 @@ pub fn tab_targeting_system(
         // unrecognised name keeps the historical fallback to Tab.
         let tab_key = controller.inputs.target_next.as_deref()
             .map(|name| InputMap::parse_key(name).unwrap_or(KeyCode::Tab));
-        let gamepad = bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok());
+        // The edge comes from the `SimInput` latch (a tick may see a press made on an earlier frame); Shift is level state, read live.
+        let pad = bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok());
         let gamepad_target_next = controller.inputs.gamepad_button("target_next");
-        let gamepad_pressed = gamepad.zip(gamepad_target_next)
-            .map(|(gp, btn)| gp.just_pressed(btn))
+        let gamepad_pressed = pad.zip(gamepad_target_next)
+            .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
-        if !tab_key.is_some_and(|k| keys.just_pressed(k)) && !gamepad_pressed {
+        if !tab_key.is_some_and(|k| input.key_just_pressed(k)) && !gamepad_pressed {
             continue;
         }
 
         let reverse = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-        let player_pos = player_gt.translation();
+        // `Transform`, not `GlobalTransform`: the tick reads the simulation's own state (the movement chain and `motion` write `Transform`; the
+        // propagated `GlobalTransform` is the previous frame's image and lags a tick or more on a frame with several ticks).
+        let player_pos = player_tf.translation;
         let range = controller.inputs.target_range;
 
         let mut candidates: Vec<(Entity, String, f32)> = targetable
             .iter()
-            .filter_map(|(entity, spawn_id, gt)| {
-                if visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
+            .filter_map(|(entity, spawn_id, tf)| {
+                if is_hidden_target(entity, &visibility_q) {
                     return None;
                 }
-                let dist = gt.translation().distance(player_pos);
+                let dist = tf.translation.distance(player_pos);
                 if dist <= range { Some((entity, spawn_id.0.clone(), dist)) } else { None }
             })
             .collect();
@@ -389,110 +446,145 @@ fn is_aim_driven(
     })
 }
 
-/// `FirstPersonCameraDef.aim_target`: sets each aiming player's `PlayerTarget` from the **centre of the screen**.
+/// `FirstPersonCameraDef.aim_target`: picks, for each aiming player, the target under the **centre of the screen**.
+///
+/// **Capture system** (`CaptureSet::Ui`; fixed-tick plan, Phase 4b): it reads the camera and a Rapier ray, so it runs once per frame before the
+/// tick and records an [`AimSample`] per aiming player (a level: replaced every frame, kept across the frame's ticks); `aim_target_apply_system`
+/// applies it in the tick. While the clock is held the sample is dropped (the `SimInput` capture clears it).
 ///
 /// Per aiming camera: among the `Targetable` entities within `range` metres of the camera and `radius_deg` of the
 /// view axis, take the one nearest the screen centre (the same screen-space projection and `SelectAimHeight` aim
-/// point `click_select_system` uses, pose-independent so it works on animated GLBs); then, with
+/// point `click_select_capture_system` uses, pose-independent so it works on animated GLBs); then, with
 /// `require_line_of_sight`, only accept it if a single Rapier ray from the camera reaches it (sensors and the
 /// player's own body are ignored), falling back to the next nearest. Ties are broken by `SpawnId`, never by
 /// `Entity` order. The result goes through the same `apply_player_target`/`clear_player_target` as click and Tab
 /// selection, so `{target}`, `target.changed`, the `target_*` variables and the action bar's `{target}` gating
 /// need no change, and a frame that changes nothing writes nothing.
 ///
-/// The camera pose is the previous frame's final `GlobalTransform` (this system runs before
-/// `first_person_camera_system`), which is exactly the picture the player is looking at.
-pub fn aim_target_system(
+/// The camera pose is the previous frame's final `GlobalTransform` (the capture layer runs before `Update`'s camera chain), which is
+/// exactly the picture the player is looking at.
+pub fn aim_target_capture_system(
+    clock: Res<SimClock>,
+    virtual_time: Res<Time<Virtual>>,
     cameras: Query<
         (&Camera, &GlobalTransform, &ActiveCameraMode, &CameraTargets, Option<&Projection>),
         (With<FirstPersonCameraMode>, With<Camera3d>),
     >,
-    targetables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&PrefabKey>, Option<&SelectAimHeight>), With<Targetable>>,
+    targetables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&SelectAimHeight>), With<Targetable>>,
     visibility_q: Query<&Visibility>,
     parents: Query<&ChildOf>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut player_targets: Query<(&mut PlayerTarget, Option<&PlayerIndex>)>,
+    players: Query<&SpawnId, With<PlayerTarget>>,
+    rapier_context: Option<ReadRapierContext>,
+    mut sim_input: ResMut<SimInput>,
+) {
+    // Most scenes have no aiming camera: do no setup (physics context) for them, and keep the sample empty.
+    if !crate::runtime::sim_clock::clock_held(&clock, &virtual_time)
+        && cameras.iter().any(|(_, _, mode, ..)| matches!(mode, ActiveCameraMode::FirstPerson(fp) if fp.aim_target.is_some()))
+    {
+        let rapier = rapier_context.as_ref().and_then(|rc| rc.single().ok());
+        let mut samples: Vec<AimSample> = Vec::new();
+
+        for (camera, cam_tf, mode, targets, projection) in &cameras {
+            let ActiveCameraMode::FirstPerson(fp) = mode else { continue };
+            let Some(aim) = fp.aim_target.as_ref() else { continue };
+            let Some(&owner) = targets.0.first() else { continue };
+            // The camera's own logical viewport; before the camera has one (the first frame, a headless test app)
+            // a full-window first-person camera falls back to the window size.
+            let Some(size) = camera
+                .logical_viewport_size()
+                .or_else(|| windows.single().ok().map(|w| Vec2::new(w.width(), w.height())))
+            else { continue };
+            let fov = match projection {
+                Some(Projection::Perspective(p)) => p.fov,
+                _ => 90.0_f32.to_radians(),
+            };
+            // Angular catch radius -> pixels on this viewport: tan(r) / tan(fov / 2) of the half height.
+            let radius_px = aim.radius_deg.to_radians().tan() / (fov * 0.5).tan().max(f32::EPSILON) * (size.y * 0.5);
+            let center = size * 0.5;
+            let cam_pos = cam_tf.translation();
+            let projector = ViewProjector::new(cam_tf, fov, size); // one matrix inverse per camera, not per target
+
+            // Candidates inside the catch circle and range, nearest the centre first (ties by SpawnId).
+            let mut candidates: Vec<(f32, &str, Entity, Vec3)> = Vec::new();
+            for (entity, spawn_id, gt, aim_height) in &targetables {
+                if entity == owner || visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
+                    continue;
+                }
+                let height = aim_height.map_or(SELECT_AIM_HEIGHT, |h| h.0);
+                let world = gt.translation() + Vec3::Y * height;
+                if world.distance(cam_pos) > aim.range {
+                    continue;
+                }
+                let Some(screen) = projector.project(world) else { continue };
+                let d = screen.distance(center);
+                if d <= radius_px {
+                    candidates.push((d, spawn_id.0.as_str(), entity, world));
+                }
+            }
+            candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(b.1)));
+
+            let chosen = candidates.iter().find(|(_, _, entity, world)| {
+                if !aim.require_line_of_sight {
+                    return true;
+                }
+                let Some(ctx) = rapier.as_ref() else { return true }; // no physics (headless): nothing to block
+                let to = *world - cam_pos;
+                let dist = to.length();
+                if dist < 0.01 {
+                    return true;
+                }
+                let hit = ctx.cast_ray(
+                    cam_pos,
+                    (to / dist).into(),
+                    dist,
+                    true,
+                    QueryFilter::new().exclude_rigid_body(owner).exclude_sensors(),
+                );
+                match hit {
+                    None => true, // the target has no collider on the way: nothing in front of it
+                    Some((hit_entity, _)) => is_self_or_descendant(hit_entity, *entity, &parents),
+                }
+            });
+
+            let Ok(owner_id) = players.get(owner) else { continue };
+            samples.push(AimSample { player: owner_id.0.clone(), target: chosen.map(|(_, id, _, _)| (*id).to_string()) });
+        }
+        sim_input.set_aim(samples);
+    } else if sim_input.has_aim() {
+        sim_input.set_aim(Vec::new());
+    }
+}
+
+/// Applies the frame's crosshair sample in the tick, last in `GameStreamSet::Targeting` (after the click, Tab and the auto-clear): the
+/// crosshair still wins over Tab. A tick that finds the player already on the sampled target writes nothing.
+pub fn aim_target_apply_system(
+    input: SimInputRead,
+    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerIndex>)>,
+    registry: Res<SpawnRegistry>,
+    prefab_keys: Query<&PrefabKey>,
     mut current_target: ResMut<CurrentTarget>,
     mut game_events: MessageWriter<GameEvent>,
     mut game_vars: ResMut<GameVariables>,
-    rapier_context: Option<ReadRapierContext>,
+    visibility_q: Query<&Visibility>,
 ) {
-    // Most scenes have no aiming camera: do no setup (physics context, player count) for them.
-    if !cameras.iter().any(|(_, _, mode, ..)| matches!(mode, ActiveCameraMode::FirstPerson(fp) if fp.aim_target.is_some())) {
+    let samples = input.aim();
+    if samples.is_empty() {
         return;
     }
-    let rapier = rapier_context.as_ref().and_then(|rc| rc.single().ok());
-    let is_multiplayer = player_targets.iter().count() >= 2;
-
-    for (camera, cam_tf, mode, targets, projection) in &cameras {
-        let ActiveCameraMode::FirstPerson(fp) = mode else { continue };
-        let Some(aim) = fp.aim_target.as_ref() else { continue };
-        let Some(&owner) = targets.0.first() else { continue };
-        // The camera's own logical viewport; before the camera has one (the first frame, a headless test app)
-        // a full-window first-person camera falls back to the window size.
-        let Some(size) = camera
-            .logical_viewport_size()
-            .or_else(|| windows.single().ok().map(|w| Vec2::new(w.width(), w.height())))
-        else { continue };
-        let fov = match projection {
-            Some(Projection::Perspective(p)) => p.fov,
-            _ => 90.0_f32.to_radians(),
-        };
-        // Angular catch radius -> pixels on this viewport: tan(r) / tan(fov / 2) of the half height.
-        let radius_px = aim.radius_deg.to_radians().tan() / (fov * 0.5).tan().max(f32::EPSILON) * (size.y * 0.5);
-        let center = size * 0.5;
-        let cam_pos = cam_tf.translation();
-        let projector = ViewProjector::new(cam_tf, fov, size); // one matrix inverse per camera, not per target
-
-        // Candidates inside the catch circle and range, nearest the centre first (ties by SpawnId).
-        let mut candidates: Vec<(f32, &str, Entity, Vec3, Option<&str>)> = Vec::new();
-        for (entity, spawn_id, gt, prefab, aim_height) in &targetables {
-            if entity == owner || visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
-                continue;
-            }
-            let height = aim_height.map_or(SELECT_AIM_HEIGHT, |h| h.0);
-            let world = gt.translation() + Vec3::Y * height;
-            if world.distance(cam_pos) > aim.range {
-                continue;
-            }
-            let Some(screen) = projector.project(world) else { continue };
-            let d = screen.distance(center);
-            if d <= radius_px {
-                candidates.push((d, spawn_id.0.as_str(), entity, world, prefab.map(|p| p.0.as_str())));
-            }
-        }
-        candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(b.1)));
-
-        let chosen = candidates.iter().find(|(_, _, entity, world, _)| {
-            if !aim.require_line_of_sight {
-                return true;
-            }
-            let Some(ctx) = rapier.as_ref() else { return true }; // no physics (headless): nothing to block
-            let to = *world - cam_pos;
-            let dist = to.length();
-            if dist < 0.01 {
-                return true;
-            }
-            let hit = ctx.cast_ray(
-                cam_pos,
-                (to / dist).into(),
-                dist,
-                true,
-                QueryFilter::new().exclude_rigid_body(owner).exclude_sensors(),
-            );
-            match hit {
-                None => true, // the target has no collider on the way: nothing in front of it
-                Some((hit_entity, _)) => is_self_or_descendant(hit_entity, *entity, &parents),
-            }
-        });
-
-        let Ok((mut player_target, player_index)) = player_targets.get_mut(owner) else { continue };
+    let is_multiplayer = players.iter().count() >= 2;
+    for sample in samples {
+        let Some((_, mut player_target, player_index)) = players.iter_mut().find(|(id, _, _)| id.0 == sample.player) else { continue };
         let is_primary = is_primary_player(player_index);
-        match chosen {
-            Some((_, id, _, _, prefab)) => {
-                if player_target.0.as_deref() != Some(*id) {
+        match &sample.target {
+            Some(id) => {
+                if player_target.0.as_deref() != Some(id.as_str()) {
+                    // A target that left the registry or became hidden between capture and this tick (the sample outlives the auto-clear of an
+                    // earlier tick of the same frame) is not selected.
+                    let Some(entity) = valid_target(id, &registry, &visibility_q) else { continue };
+                    let prefab = prefab_keys.get(entity).ok().map(|p| p.0.clone());
                     apply_player_target(
-                        id, *prefab, is_primary, is_multiplayer,
+                        id, prefab.as_deref(), is_primary, is_multiplayer,
                         &mut player_target, &mut current_target, &mut game_vars, &mut game_events,
                     );
                 }
@@ -600,10 +692,7 @@ pub fn target_auto_clear_system(
 ) {
     for (mut player_target, player_index) in &mut controllers {
         let Some(target_id) = player_target.0.clone() else { continue };
-        let should_clear = match registry.entities.get(&target_id) {
-            Some(&entity) => visibility_q.get(entity).is_ok_and(|vis| *vis == Visibility::Hidden),
-            None => true,
-        };
+        let should_clear = valid_target(&target_id, &registry, &visibility_q).is_none();
         if should_clear {
             let is_primary = is_primary_player(player_index);
             clear_player_target(is_primary, &mut player_target, &mut current_target, &mut game_vars, &mut game_events);

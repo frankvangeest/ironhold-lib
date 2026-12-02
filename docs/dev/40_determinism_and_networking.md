@@ -222,26 +222,39 @@ This doc depends on the **Messages → Actions → Execution** model described e
 A polled edge (`just_pressed`) is not safe to read from a `FixedUpdate` system: `ButtonInput` is cleared every frame, but the fixed loop runs 0 to
 16 times per frame, so a press made on a frame with no tick is lost and one made on a frame with two ticks is seen twice (messages do not have
 this problem: their buffers flip only after a tick has run). `runtime/sim_input.rs` is the seam:
-- `sim_input_capture_system` runs once per frame in `RunFixedMainLoop` / `BeforeFixedMainLoop` and unions the frame's key and gamepad edges into
-  `SimInput` (gamepad edges per pad `Entity`, resolved to the owning player in the tick through `BoundGamepad`);
-- `clear_sim_input_edges` runs last in every tick (`FixedLast`), so only the first tick of a frame sees an edge;
-- while the clock is held, or `Time<Virtual>` is paused, capture skips and clears (a held clock runs no tick until the later pause control tick, so
-  latched edges would otherwise fire after Resume);
+- `sim_input_capture_system` runs once per frame in `RunFixedMainLoop` / `BeforeFixedMainLoop` and unions the frame's key, mouse and gamepad edges into
+  `SimInput` (gamepad edges per pad `Entity`, resolved to the owning player in the tick through `BoundGamepad`; each mouse edge with the cursor-lock state
+  at capture time). The capture layer also records the slot clicks, the click-to-target decisions and the crosshair sample (`TargetClick`, `AimSample`, by
+  `SpawnId`, never `Entity`);
+- `clear_sim_input_edges` runs last in every active tick (`FixedLast`), so only the first tick of a frame sees an edge (the crosshair is a level sample and
+  stays for every tick of the frame);
+- while the clock is held, or `Time<Virtual>` is paused, capture skips and clears (the control tick runs only the always-run row, so latched edges would
+  otherwise fire after Resume);
 - held state (`pressed`, sticks) is not latched: it is sampled live at tick time;
 - fixed-tick systems read edges through `SimInputRead`, which panics in debug builds outside `FixedMain` (`InFixedMain`, set in `FixedFirst`,
-  cleared in `FixedLast`). Today only `input_translator_system` (jump, run toggle) reads it; the `Update` readers (interact, action bar,
-  targeting) switch when their schedule moves (`planning/features/gameplay_fixed_tick_pipeline.md`, Phase 4).
+  cleared in `FixedLast`). The readers are `input_translator_system` (jump, run toggle), `interactable_system`, `tab_targeting_system`,
+  `action_bar_input_system` and the two target appliers (`planning/features/gameplay_fixed_tick_pipeline.md`, Phase 4b).
 
 ### The capture layer 🧪
 The six UI/input systems that turn a click or key into a `UiEvent` (`global_input`, `unclaimed_gamepad_trigger`, `button`, `icon_button_click`,
 `inventory_slot_click`, `bar_assign_click`) run once per frame in `RunFixedMainLoop` / `BeforeFixedMainLoop`, in `CaptureSet::Ui`, after
-`CaptureSet::Latch` (`sim_input_capture_system`). The order is load-bearing: the join trigger consumes its press from the latch, which only works
+`CaptureSet::Latch` (`sim_input_capture_system`); the slot-click, click-to-target and crosshair capture follow them in the same set, then
+`cursor_capture_system` (`CaptureSet::Cursor`) and the control tick (`CaptureSet::Control`). The order is load-bearing: the join trigger consumes its press from the latch, which only works
 when the latch already holds it. Rules:
 - capture reads the sim state **as of the last tick** (the clock, open panels, the bindings of the previous frame's load) and writes only
-  messages and payload resources; the `Update` interpreters read them later in the same frame;
+  messages and payload resources; the fixed tick's interpreters read them in the frame's first tick (or the control tick);
 - a Replace-mode scene load clears the latch (`spawn_scene_v2`): a key of the old scene must not reach the new world's first step;
 - no system in the layer queues `Commands` (the sync point before the fixed loop would apply them before the tick);
-- the scene stream, the interpreters, `backend_glue` and `cursor_capture` stay in `Update` until Phase 4;
+- the scene stream and `backend_glue` stay in `Update`, after the tick (the interpreters, the executor, `apply_sim_clock`, the stat recompute and the spawn
+  drain moved into the tick in Phase 4c); what they write is read by the next tick. **`scene.ready` is first:** `spawn_scene_v2` stamps one watermark per
+  stream where it writes `Ready` (`SceneReadyWatermark`), and the interpreters read a `Ready` step in four phases (old UI/game leftovers, the scene events, new
+  UI, new game); the state-machine interpreter front-inserts the first part into the `ActionQueue`. The D5 observation point sees the raw order;
+- **payloads** travel with their event and nothing outlives the first tick that reads it: the bag menu's quantities (`menu_action`, a `Vec`) and the hot-join
+  pad (`PendingJoinGamepad`, one join per tick window) are cleared at the end of every tick's `Execute` (`clear_tick_payloads_system`);
+- **the control tick** (`sim_tick::control_tick_system`) runs `FixedMain` once per frame while the clock is held (`!SimClock::is_running() ||
+  Time<Virtual>::is_paused()`, a live read), so the always-run row (`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half, the collision
+  drain) keeps working; everything else sits behind the `SimActive` latch, `SimTick` does not advance, and `FixedPostUpdate`'s message-update signal still
+  fires. Events handled in a control tick have no `SimTick` of their own (Phase 5's recorder stamps the control-tick index);
 - `tests/schedule_order_tests.rs` scans `Update`, `FixedUpdate`, `RunFixedMainLoop`, `FixedFirst` and `FixedLast` for ordering edges whose target
   has no system in that schedule (Bevy drops them silently), with a short allowlist.
 

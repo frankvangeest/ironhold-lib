@@ -75,7 +75,7 @@ pub use action_bar::{
 pub use targeting::{TargetingPlugin, ClickSelectable, Targetable, tab_targeting_system};
 pub use dialogue::{
     ActiveDialogue, DialoguePath, DialoguePanelMarker, DialogueTextMarker, DialogueTextRole,
-    DialogueChoicesContainer, DialogueChoiceBtn, dialogue_tick_system,
+    DialogueChoicesContainer, DialogueChoiceBtn, dialogue_tick_system, dialogue_panel_system,
 };
 pub use nameplate::{
     NameplateTag, NameplateAnchor, NameplateAnchorWidget, NameplateSceneConfig,

@@ -213,7 +213,7 @@ fn the_debug_state_exposes_the_sim_tick() {
 #[derive(Resource, Default)]
 struct EmitBar(bool);
 
-/// Stands in for an action-bar event: a `GameEvent` written by the `Update` game stream, in the set the action bar sits in.
+/// Stands in for an action-bar event: a `GameEvent` written by the tick's game stream, in the set the action bar sits in.
 fn emit_bar(mut armed: ResMut<EmitBar>, mut writer: MessageWriter<GameEvent>) {
     if armed.0 {
         armed.0 = false;
@@ -222,14 +222,13 @@ fn emit_bar(mut armed: ResMut<EmitBar>, mut writer: MessageWriter<GameEvent>) {
 }
 
 #[test]
-fn a_delayed_event_is_now_read_before_a_same_frame_action_bar_event() {
-    // The interim order change of fixed-tick Phase 1 (docs/30 "What the rules read in a frame"): a delayed event fires in the tick,
-    // which runs before `Update`, so the interpreters read it before the `Update` game stream's action-bar event. Before the change
-    // `DelayedEvents` followed `ActionBar` in `Update`, so the bar event came first. The FSM runs both rules, so the *last* executed
+fn an_action_bar_event_is_read_before_a_same_step_delayed_event() {
+    // The interim inversion of fixed-tick Phase 1 is gone since Phase 4b: the action bar and the delayed events are both in the tick, in D3's order
+    // (`ActionBar` before `DelayedEvents`), so the bar event is read first and the delayed event last. The FSM runs both rules, so the *last* executed
     // action tells which event was read last.
     let mut app = app_at(64.0);
     app.init_resource::<EmitBar>()
-        .add_systems(Update, emit_bar.in_set(ironhold_core::runtime::schedule::GameStreamSet::ActionBar));
+        .add_systems(FixedUpdate, emit_bar.in_set(ironhold_core::runtime::schedule::GameStreamSet::ActionBar));
     let fsm = StateMachineAsset {
         schema_version: 1,
         initial_state: "a".to_string(),
@@ -247,7 +246,50 @@ fn a_delayed_event_is_now_read_before_a_same_frame_action_bar_event() {
     app.update();
     let debug = app.world().resource::<ironhold_core::DebugState>();
     assert_eq!(
-        debug.last_action, "Log(\"bar\")",
-        "the delayed event (written by the tick) must be read before the action-bar event (written in Update), so \"bar\" runs last"
+        debug.last_action, "Log(\"delayed\")",
+        "the action-bar event is read before the delayed event (D3's order, in the tick), so \"delayed\" runs last"
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A repeating timer (a rule that re-arms the timer from its own event)
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Resource, Default)]
+struct LoopFires(Vec<u64>);
+
+fn record_loop(mut events: MessageReader<GameEvent>, tick: Res<SimTick>, mut fires: ResMut<LoopFires>) {
+    for GameEvent::Trigger(name) in events.read() {
+        if name == "timer.loop" {
+            fires.0.push(tick.0);
+        }
+    }
+}
+
+/// docs/20 "Timing resolution": a timer that re-arms itself from its own event. The delayed event is written in `Emit` and read by the interpreters in
+/// the same tick, so the re-arm is executed in the tick that fired it and counts from the next one: the period is exactly `delay_secs` in whole steps
+/// (0.25 s = 16 steps), not a step more. (An earlier doc sentence said one step more per cycle, from before the interpreters ran in the tick.)
+#[test]
+fn a_timer_that_rearms_itself_from_its_own_event_has_a_period_of_exactly_its_duration_in_steps() {
+    for hz in [64.0, 30.0, 144.0] {
+        let mut app = app_at(hz);
+        app.init_resource::<LoopFires>().add_systems(FixedLast, record_loop);
+        app.insert_resource(LoadedStateMachine(Some(
+            ron::de::from_str::<StateMachineAsset>(
+                "(schema_version: 1, initial_state: \"a\", states: [(name: \"a\")], global_on: [(event: \"timer.loop\", do_actions: [EmitEventAfterDelay(event: \"timer.loop\", delay_secs: 0.25)])])",
+            )
+            .unwrap(),
+        )));
+        app.world_mut().resource_mut::<DelayedEventQueue>().0.push((0.25, "timer.loop".to_string()));
+        for _ in 0..200 {
+            app.update();
+            if app.world().resource::<LoopFires>().0.len() >= 5 {
+                break;
+            }
+        }
+        let fires = app.world().resource::<LoopFires>().0.clone();
+        assert!(fires.len() >= 4, "{hz} Hz: the timer keeps firing: {fires:?}");
+        let periods: Vec<u64> = fires.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(periods.iter().all(|p| *p == 16), "{hz} Hz: every period is 16 steps (0.25 s), got {periods:?} from {fires:?}");
+    }
 }

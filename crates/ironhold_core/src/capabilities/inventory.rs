@@ -76,11 +76,13 @@ pub struct LoadedInventoryUi {
     /// The bag slot menu that is open, if any (item system S4). Lives here so a Replace-mode scene load, which resets this whole
     /// resource, closes it. Written by `inventory_slot_click_system`; closed by `slot_menu_sync_system` when it goes stale.
     pub slot_menu: Option<crate::capabilities::slot_menu::SlotMenu>,
-    /// Event prefix (`sell_stack:` / `destroy_item:`), item key and quantity of the stack a menu row just acted on (Yes on
-    /// "Sell N" or Destroy). `default_panel_actions_system` takes it the same frame to give `SellItem`/`DestroyItem` the clicked
-    /// stack's quantity; a button that fires the same event without a menu has none and acts on every unit. The prefix keeps an
-    /// authored `sell_stack:x` press on the same frame from taking a menu's `destroy_item:x` quantity.
-    pub menu_action: Option<(&'static str, String, u32)>,
+    /// Event prefix (`sell_stack:` / `destroy_item:`), item key and quantity of every stack a menu row acted on since the last tick (Yes on
+    /// "Sell N" or Destroy), in click order. A `Vec` pushed in capture together with its event (fixed-tick plan, Phase 4c): on a frame with no
+    /// tick two clicks both wait, each keeping its own quantity. `default_panel_actions_system` takes the first entry for its prefix and key
+    /// when it reads the matching event, to give `SellItem`/`DestroyItem` the clicked stack's quantity; a button that fires the same event
+    /// without a menu has none and acts on every unit. The prefix keeps an authored `sell_stack:x` press on the same frame from taking a
+    /// menu's `destroy_item:x` quantity. Every leftover is cleared at the end of every tick's `Execute` (`clear_tick_payloads_system`).
+    pub menu_action: Vec<(&'static str, String, u32)>,
     /// Assign mode (item system S6): an item waiting for a click on an assignable action bar slot. Here so a Replace-mode scene load, which
     /// resets this whole resource, cancels it. Started by the bag menu's "Put on bar" or by picking a filled assignable slot up; ended in
     /// Execute by `default_panel_actions_system` (`assign_end`) or derived-cancelled by `bar_assign_sync_system`.

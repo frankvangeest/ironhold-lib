@@ -70,7 +70,8 @@ impl BoundPanelEvents {
 }
 
 /// Pushes `BuyItem` / `UseItem` / `SellItem` / `DestroyItem` for a Buy, inventory-slot or bag-menu click that no `state_machine.ron` binding owns.
-/// `GameplaySet::Execute`, after `flush_pending_intent_system` and before the executor: a sanctioned `ActionQueue` pusher.
+/// `GameplaySet::Execute` of the fixed tick (always-run: also in the control tick), after `flush_pending_intent_system` and before the executor: a
+/// sanctioned `ActionQueue` pusher.
 /// A click on an item with no `use:` block runs no default (the event still reached any rule).
 pub fn default_panel_actions_system(
     mut ui_events: MessageReader<UiEvent>,
@@ -141,7 +142,7 @@ pub fn default_panel_actions_system(
         }
     }
     // Assign mode ends here, in Execute, never during Emit (a click in the mode must still look consumed to `action_bar_input_system`). Handoffs
-    // always travel with an event of the same frame, so anything left over is stale.
+    // always travel with an event of the same step, so anything left over is stale.
     if inventory_ui.assign_end || !inventory_ui.assign_handoff.is_empty() {
         if inventory_ui.assign_end {
             inventory_ui.assign_mode = None;
@@ -163,10 +164,10 @@ fn take_handoff(ui: &mut LoadedInventoryUi, key: &str, assign: bool) -> Option<A
 /// The quantity the bag menu chose for this verb (`prefix`) and `key` (the clicked stack), taken once. A click with no menu behind it (an authored
 /// button, a test) has none, and `sell_stack:` / `destroy_item:` then act on every unit of the item.
 fn take_menu_quantity(ui: &mut LoadedInventoryUi, prefix: &str, key: &str) -> (u32, bool) {
-    if ui.menu_action.as_ref().is_some_and(|(p, k, _)| *p == prefix && k == key) {
-        if let Some((_, _, count)) = ui.menu_action.take() {
-            return (count, false);
-        }
+    // The first entry for this verb and stack: two clicks that wait for one tick are read in click order, each with its own quantity.
+    if let Some(at) = ui.menu_action.iter().position(|(p, k, _)| *p == prefix && k == key) {
+        let (_, _, count) = ui.menu_action.remove(at);
+        return (count, false);
     }
     (1, true)
 }
@@ -280,11 +281,11 @@ pub fn inventory_slot_click_system(
                     match menu.confirm {
                         Some(MenuConfirm::SellStack) => {
                             emit(SELL_STACK_PREFIX, key);
-                            inventory_ui.menu_action = Some((SELL_STACK_PREFIX, menu.item_key.clone(), menu.count));
+                            inventory_ui.menu_action.push((SELL_STACK_PREFIX, menu.item_key.clone(), menu.count));
                         }
                         Some(MenuConfirm::Destroy) => {
                             emit(DESTROY_ITEM_PREFIX, key);
-                            inventory_ui.menu_action = Some((DESTROY_ITEM_PREFIX, menu.item_key.clone(), menu.count));
+                            inventory_ui.menu_action.push((DESTROY_ITEM_PREFIX, menu.item_key.clone(), menu.count));
                         }
                         // Every unit over every stack: the action's own `all: true`, no menu quantity to carry.
                         Some(MenuConfirm::SellAll) => emit(SELL_ALL_PREFIX, key),

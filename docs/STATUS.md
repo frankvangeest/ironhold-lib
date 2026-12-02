@@ -1,6 +1,6 @@
 # Project Status
 
-_Last updated: 2026‑10‑11_
+_Last updated: 2026‑12‑01_
 
 ## Legend
 - ✅ Implemented
@@ -17,7 +17,7 @@ _Last updated: 2026‑10‑11_
 | 0.2       | Event/Action Bus refactor         |   ✅   | Message→Interpreter→Action→Executor fully wired with project-level logic rules. |
 | 0.3       | Global Logic (FSM v1)             |   ✅   | Named logic states and full `StateMachineAsset` (states, transitions, entry/exit, in-state `on`, `global_on`, any-state transitions). `3rd_person_game_demo` migrated to FSM. |
 | 0.4       | Entity Logic (FSM v1)             |   ✅   | Per-entity `StateMachineAsset` behaviors (`.behavior.ron`), `{self}` substitution, `entity_fsm_interpreter_system`, `TriggerZone` and `Interactable` capabilities, `PlayAnimationOn`/`EmitEvent` actions. `entity_logic_demo` example project. |
-| 0.5       | Deterministic Tick + Replay       |   ⛔   | Not implemented. |
+| 0.5       | Deterministic Tick + Replay       |   🟡   | The gameplay logic runs on the 64 Hz fixed tick (input, rules, action executor, timers, targeting, dialogue, the control tick while paused); the same inputs reach the rules in the same order at any frame rate. Rendering, audio, particles, scene loading and the online backend stay on the frame clock (the old scene keeps running while a new one loads). Replay, the state hash and recording of scene-load and online-reply timing are not implemented. |
 | 0.6       | Networking Prototype              |   ⛔   | Not implemented. |
 
 ---
@@ -91,7 +91,7 @@ _Last updated: 2026‑10‑11_
 - `Action::PauseGame` / `ResumeGame` / `TogglePause` — hold / release / flip the simulation (a real pause; emits `game.paused` / `game.resumed`)
 - `Action::Quit` — requests app exit
 - `Action::Log(String)` — logs a message (debug/telemetry)
-- `Action::Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn to `PendingEntitySpawns`; processed at max 2/frame by `drain_spawn_queue_system` to cap WebGPU pipeline-compile stalls on WASM; `id` auto-generated if omitted; `position` (x,y,z) takes precedence over `spawn_point` (scene-defined named point); defaults to world origin if neither is given; `yaw_deg` rotates around the Y axis
+- `Action::Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn to `PendingEntitySpawns`; processed at max 2 per 1/64 s step (128 per second) by `drain_spawn_queue_system` to cap WebGPU pipeline-compile stalls on WASM; `id` auto-generated if omitted; `position` (x,y,z) takes precedence over `spawn_point` (scene-defined named point); defaults to world origin if neither is given; `yaw_deg` rotates around the Y axis
 - `Action::PreloadPrefab(String)` — loads a prefab's GLB model early and stores the `Handle<Scene>` in `PreloadedGlbHandles` to prevent asset-server eviction; fire on `scene.ready` to eliminate the WASM GLB-decode stall on first spawn
 - `Action::Despawn(String)` — removes a previously spawned entity by its spawn ID
 - `Action::PlayAnimation(String)` — plays a named animation/clip

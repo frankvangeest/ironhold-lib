@@ -87,6 +87,19 @@ impl SimClock {
     }
 }
 
+/// The single definition of "the clock is held" for everything that decides whether the simulation may move **this frame**: `SimClock` says stopped,
+/// or `Time<Virtual>` is paused (the two lag one tick apart: a hold taken this frame pauses `Time<Virtual>` in the tick, a release un-pauses it there).
+/// Capture systems, the input latch and the control tick's trigger all use this one function, so they cannot drift apart. Gameplay systems that
+/// only need the designer-facing answer keep using [`SimClock::is_running`] / [`sim_running`].
+pub fn clock_held(clock: &SimClock, virtual_time: &Time<Virtual>) -> bool {
+    !clock.is_running() || virtual_time.is_paused()
+}
+
+/// [`clock_held`] for code that may run in a minimal app: a missing resource reads as "not held" (a test app that never pauses).
+pub fn clock_held_if_present(clock: Option<&SimClock>, virtual_time: Option<&Time<Virtual>>) -> bool {
+    clock.is_some_and(|c| !c.is_running()) || virtual_time.is_some_and(|t| t.is_paused())
+}
+
 /// Run condition for edge-triggered gameplay input systems: false while any hold is set.
 pub fn sim_running(clock: Res<SimClock>) -> bool {
     clock.is_running()
@@ -94,13 +107,16 @@ pub fn sim_running(clock: Res<SimClock>) -> bool {
 
 /// Keeps every `Messages<T>` buffer flowing while the sim is held.
 ///
-/// Bevy only swaps/clears message buffers after a `FixedUpdate` pass (`signal_message_update_system` runs in
-/// `FixedPostUpdate`), and a paused `Time<Virtual>` runs zero fixed ticks, so without this every buffer
+/// Since fixed-tick Phase 4b the control tick (one `FixedMain` run per held frame) already fires the update signal, so this is redundant but
+/// harmless (the signal is idempotent: one swap per frame however often it is armed); it stays as the guard for a held frame the control tick
+/// did not run. Bevy only swaps/clears message buffers after a `FixedUpdate` pass (`signal_message_update_system` runs in
+/// `FixedPostUpdate`), and a paused `Time<Virtual>` runs zero *normal* fixed ticks; without this every buffer
 /// (pointer hits, cursor/mouse motion, asset events, `UiEvent`/`GameEvent`) would grow for the whole pause: several MB
 /// per minute on a pause screen that may sit open for ten minutes, and WASM linear memory never shrinks. Re-arming the
 /// signal each held frame makes the update system run every frame, exactly as it does when there is no fixed
-/// timestep. Messages written in `Update` while held therefore age out normally; the messages `FixedUpdate`
-/// consumers read are themselves written in `FixedUpdate`, so none is lost. Any future hold (`Static`, `FocusLoss`)
+/// timestep. Messages written in `Update` while held therefore age out normally. Since Phase 4c the interpreters (in the tick) also read messages
+/// written in `Update` (`SceneEvent`s, the backend's replies); none is lost, because the update signal is idempotent (one swap per frame, however often it is
+/// armed) and the control tick reads every held frame, so a message written in frame N is still in the previous buffer when frame N+1's control tick runs. Any future hold (`Static`, `FocusLoss`)
 /// gets this for free because it only looks at `is_running`. A `run_if`-gated `Update` system that owns a
 /// `MessageReader` must still drain it before returning, or it replays the backlog on resume.
 pub fn keep_messages_flowing_while_held(clock: Res<SimClock>, registry: Option<ResMut<MessageRegistry>>) {

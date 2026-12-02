@@ -280,7 +280,7 @@ waves: {
 - **Kill-based step gating**: some games wait for all step-N enemies to die before spawning step N+1. This is "kill-gated waves" vs "time-gated waves". v1 is time-gated. Kill-gated requires a mode flag on `WaveStepDef` (`wait_for_kills: bool`); deferred to a follow-up pass if designers request it.
 - **Wave state in behavior files**: can a per-entity behavior file check whether a wave is running? Not in v1 — behavior files work via events, not resource inspection. A designer can wire `wave.started:{id}` → `EmitEvent` to a state that behavior files can react to.
 - **Concurrent waves**: multiple `StartWave` actions on different wave IDs are fully independent. All run simultaneously. The only shared resource is `ActiveWaves` (HashMap keyed by wave ID).
-- **Spawn queue interaction**: wave spawns go through `Action::Spawn` → `PendingEntitySpawns` → `drain_spawn_queue_system` (max 2 per frame). A step spawning 10 entities at once takes 5 frames to fully spawn. The wave system should account for this: step N is "fired" when the spawns are enqueued, not when all entities appear. This is acceptable for v1.
+- **Spawn queue interaction**: wave spawns go through `Action::Spawn` → `PendingEntitySpawns` → `drain_spawn_queue_system` (max 2 per 1/64 s tick). A step spawning 10 entities at once takes 5 ticks to fully spawn (about 80 ms, on every machine). The wave system should account for this: step N is "fired" when the spawns are enqueued, not when all entities appear. This is acceptable for v1.
 
 ---
 

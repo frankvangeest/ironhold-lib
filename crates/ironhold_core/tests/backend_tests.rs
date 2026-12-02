@@ -186,7 +186,9 @@ fn an_undeclared_leaderboard_fails_with_the_operations_own_event() {
 
 #[test]
 fn online_actions_before_sign_in_fail_per_operation_and_while_connecting_say_busy() {
-    let mut app = app_with(fake());
+    // Since Phase 4c the glue (`Update`) runs after the executor (tick) in the same frame, so the request is sent and polled in the frame of the
+    // action: a latency of 3 polls keeps the sign-in in flight for the next action.
+    let mut app = app_with(FakeBackend::from_config(&config()).with_latency(3));
     set_var(&mut app, "score", "1");
     act(&mut app, submit("best"));
     act(&mut app, list("best"));

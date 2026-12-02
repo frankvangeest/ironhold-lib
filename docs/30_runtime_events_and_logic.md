@@ -46,7 +46,7 @@ This section is factual and reflects what exists right now.
   - `LoadScene(path)` loads a scene asset and transitions to `LoadingScene`.
   - `LoadSceneOverlay(path)` / `UnloadOverlay` load/unload overlay scenes (e.g. pause menu).
   - `Quit` requests app exit (writes `AppExit::Success`).
-  - `Spawn { prefab, id, position, spawn_point, yaw_deg }` / `Despawn(id)` spawn/remove prefab instances by ID; spawn is frame-paced (max 2/frame) to cap WASM pipeline-compile stalls.
+  - `Spawn { prefab, id, position, spawn_point, yaw_deg }` / `Despawn(id)` spawn/remove prefab instances by ID; spawn is paced (max 2 per 1/64 s step, so up to 128 per second on every machine) to cap WASM pipeline-compile stalls; a slow machine that runs several steps in one frame creates more spawns per frame (30 fps: 4), and after a stall up to 32 (see `max_frame_delta_secs` in `docs/20_data_formats.md`).
   - `PreloadPrefab(key)` loads a prefab's GLB early (fire on `scene.ready`) to prevent the first-spawn decode stall on WASM.
   - `PlayAnimation(clip)` plays an animation on available controllers.
   - `PlayAnimationOn { target, clip, start_at_fraction, freeze }` plays an animation on a specific entity by spawn ID; `start_at_fraction` (0.0–1.0) seeks into the clip's duration before playback, `freeze` pauses it there instead of continuing — see [Spawn-already-posed pattern](20_data_formats.md) in `docs/20_data_formats.md`.
@@ -204,7 +204,7 @@ Actions represent explicit operations the runtime can execute.
 - `ModifyStat(key: "key", delta: -25.0)` — adds `delta` to a stat, clamped to `[min, max]`. Negative delta resets the regen cooldown. **Dot-routing:** `"spawn_id.stat_name"` targets that entity's `StatMap` component; a key with no dot targets the global `LoadedStats` resource. In behavior files, `{self}` in `key` is substituted with the entity's spawn ID (e.g. `ModifyStat(key: "{self}.health", delta: -35.0)`).
 - `SetStat(key: "key", value: 100.0)` — sets a stat to an absolute value, clamped to `[min, max]`. Decreasing the value resets the regen cooldown. Same dot-routing and `{self}` substitution as `ModifyStat`.
 
-After either action executes, the engine checks the stat thresholds in the same frame, and any false→true crossing reaches your rules at the start of the **next** frame (see [Same-frame event order](#same-frame-event-order)).
+After either action executes, the engine checks the stat thresholds in the same step, and any false→true crossing reaches your rules in the **next** step (see [Same-frame event order](#same-frame-event-order)).
 
 **Global stats** (defined in `stats.ron`, persisted in `LoadedStats`): addressed without a dot, e.g. `"player_health"`.  
 **Instance stats** (defined in `stat_templates` on a `PrefabDef`, stored in `StatMap` component): addressed with a dot, e.g. `"goblin_01.health"`.
@@ -214,15 +214,16 @@ See `docs/20_data_formats.md` — `stats.ron` and `Instance stats (stat_template
 #### Entity visibility / timing actions ✅
 - `ShowDamagePopup { entity, amount }` ✅ — spawns a floating `+N` / `-N` world-space label above the entity with the given spawn ID; style (font size, duration, rise speed, colours) configured via `damage_popup_style` in `.project.ron`; `{self}` is substituted in behavior contexts
 - `SetEntityVisible { entity, visible }` ✅ — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts
-- `EmitEventAfterDelay { event, delay_secs }` ✅ — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up; see `docs/20_data_formats.md`, "Timing resolution"); cleared on `LoadScene`; `{self}` substituted in behavior contexts
+- `EmitEventAfterDelay { event, delay_secs }` ✅ — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up; see `docs/20_data_formats.md`, "Timing resolution"); thrown away when the scene is replaced (also one queued after the `LoadScene` in the same list); `{self}` substituted in behavior contexts
 
 #### UI actions
 - `SetUiVisible { id, visible }` ✅ — shows or hides a scene `ui:` node by its `id` (a `Group` hides its subtree and takes no space while hidden); every node with that id, base scene and overlay alike; no match is a silent no-op; resets on `LoadScene`; not for panels or the `ActionBar` (validate rejects them). See `docs/20_data_formats.md#setuivisible`
 
-### Action semantics (planned)
-- Actions are executed in a defined order per tick/frame.
-- Actions should be **idempotent** where reasonable.
-- Action execution should be observable for debugging and replay.
+### Action semantics
+- Actions are executed in a defined order per step: the order they were queued in (see [What order your actions run in](#same-frame-event-order)).
+- **Everything you write runs, in order. `LoadScene` is a request.** When the old scene is replaced, everything it set in motion (timers, delayed events, queued spawns, effects) is thrown away; what is global (variables, shared stats, the bag, music) stays. The actions after a `LoadScene` in the same list still run, in the old scene, which keeps running until the new one is ready (see "While a scene loads" below).
+- Prefer actions that are safe to run twice (`SetVariable`, `SetStat`, `SetUiVisible`) over ones that accumulate (`IncrementVariable`, `ModifyStat`) where you can.
+- `DebugState` and the console log show every executed action (`last_action`); replay of recorded input is planned, not built.
 
 ## Project logic: `state_machine.ron`
 The heart of data-driven behavior is `logic/state_machine.ron`, which maps incoming messages to actions.
@@ -317,8 +318,9 @@ bind the pause key in `global_key_bindings` (or a pad button in `global_claimed_
 **What freezes while paused:** physics, the player, NPCs and monster AI, motion (`rotate`/`bob`), particles, animations,
 cooldowns, `EmitEventAfterDelay` and `SetDespawnTimer` timers, stat regeneration and over-time effects, camera movement
 (including first-person and flycam mouse look), and the interact / loot / targeting / action-bar inputs. **What keeps
-running:** the UI (buttons, the overlay), your rules (`global_on`, state `on:` bindings), scene loading, and audio. The
-pause lands on the frame *after* the action runs.
+running:** the UI (buttons, the overlay), your rules (`global_on`, state `on:` bindings), scene loading, and audio. Dialogue
+auto-advance and dialogue choice clicks are frozen too, and so is camera shake. The pause lands on the step after the action runs (about 1/64 s). While paused your rules run once per
+rendered frame instead of 64 times a second, which you cannot notice.
 
 Things to know when you author one:
 
@@ -326,7 +328,7 @@ Things to know when you author one:
   starts running even if you forgot `ResumeGame`. (`LoadSceneOverlay`/`ToggleOverlay`/`UnloadOverlay` never resume.) The
   load always wins: `[LoadScene("x"), PauseGame]` in one list ends with the new scene **running**, because the scene spawns
   a few frames after both actions ran and releases the pause then. To start a scene paused, run `PauseGame` from that
-  scene's `scene.ready:<scene>` rule.
+  scene's `scene.ready:<scene>` rule (the scene is drawn for about 1/60 s before the pause takes effect).
 - **"Main menu" from the pause menu.** A Replace-mode `LoadScene` un-pauses, but the FSM stays in `paused` until the new
   scene's `scene.ready` transition moves it, so give that scene an any-state transition
   (`( on: "scene.ready:start_menu", to: "menu" )`). Otherwise `playing`'s rules never fire again and the pause key acts
@@ -336,8 +338,8 @@ Things to know when you author one:
   the backdrop (inventory, shop, chest) still work. Bind gameplay triggers in the `playing` state's `on:` (not `global_on`),
   and close open panels on entry (`CloseInventory`, `CloseShop`, `CloseContainer`) as the demos do.
 - **Do not put run-start actions in `playing`'s `entry_actions`.** Unpausing re-enters `playing`, so a health/score reset or a
-  `PlayMusicLoop` there would fire on every unpause. Put them in a `scene.ready:<scene>` rule (it fires once per run and never
-  for an overlay), as `primitive_world` and `3rd_person_game_demo` do.
+  `PlayMusicLoop` there would fire on every unpause. Put them in a `scene.ready:<scene>` rule (it fires once per run, never
+  for an overlay, and before the new scene's entities start their behaviors), as `primitive_world` and `3rd_person_game_demo` do.
 - **Death while paused.** Threshold events (`stat.player_health.depleted`) arrive once and never re-fire. Handle them in
   `global_on`, or give the transition a `from: "paused"` row too, so a death that lands on the pause frame is not dropped.
 - **Do not arm a timer from the pause menu.** An `EmitEventAfterDelay` armed in a paused state never fires until the game is
@@ -345,8 +347,10 @@ Things to know when you author one:
   other pause mistakes (a paused state with no `ResumeGame` in its `exit_actions`, `TogglePause` in an entry/exit list, ...).
 - **Audio keeps playing.** Do not use `ToggleMute` (it un-mutes a player who had muted) or `StopMusic` followed by
   `PlayMusicLoop` (the track restarts) in the pause entry/exit. React to `game.paused`/`game.resumed` if you want to duck.
-- **Same frame:** a keyboard pause and a joined pad's pause button pressed in the same frame produce two `toggle_pause` events and
-  cancel out (the once-per-frame dedupe is per binding map); see [Same-frame event order](#same-frame-event-order).
+- **Same step:** a keyboard pause and a joined pad's pause button pressed in the same step (within about 1/64 s) produce two `toggle_pause` events and
+  cancel out (the once-per-step dedupe is per binding map); see [Same-frame event order](#same-frame-event-order). An action-bar key, slot click, gamepad
+  button, interact key or click-to-target pressed in the same step as the pause key is handled before the rules read the pause key, so it still fires and
+  the pause takes effect one step later.
 - **Keys and pads.** Bind a pause key in `global_key_bindings` (`"Escape": "toggle_pause"`; add `"KeyP"` too, since a browser
   can swallow Escape in fullscreen). A joined gamepad player's own buttons never reach `global_unclaimed_gamepad_bindings`,
   so use `global_claimed_gamepad_bindings: { "Start": "toggle_pause" }` (project file). Per-scene bindings in an *overlay*
@@ -363,48 +367,72 @@ For each event, in this order:
 3. The first matching `transitions` entry — changes state, running the source state's `exit_actions` then the destination state's `entry_actions`.
 
 Only the first matching transition fires per event; all matching `global_on`/in-state bindings fire. When several events arrive in the
-same frame, see [Same-frame event order](#same-frame-event-order) for the order they are read in.
+same step, see [Same-frame event order](#same-frame-event-order) for the order they are read in.
 
 ### Same-frame event order
 
-**Design so the order does not matter.** When several things happen in the same frame the engine always handles them in the
+**Design so the order does not matter.** When several things happen in the same step the engine always handles them in the
 same order (on the same build and in the browser), but your logic is easiest to read, and to keep working, if it does not depend
 on it. The interpreter takes the **first matching** transition for each event and applies it immediately, so the order can change
 where the state machine ends up. (One thing is *not* fixed yet: the order **between entities**, for example two behaviors
-reacting in the same frame or two coins collected in the same physics tick, still follows the engine's internal entity order.)
+reacting in the same step or two coins collected in the same physics tick, still follows the engine's internal entity order.)
 
-**What the rules read in a frame, in order**
+**What the rules read in a step, in order** (a *step* is 1/64 s of game time; while the game is paused, one rendered frame)
 
 1. **Key presses, gamepad buttons, UI buttons** (all UI events are read before any game event):
    key presses (`global_key_bindings` and `scene_key_bindings`) first, then gamepad triggers (a joined player's
    `global_claimed_gamepad_bindings`, then the unclaimed-pad join trigger), then buttons and icon buttons, then the bag's slot and menu
    clicks and the action bar's assign-mode clicks.
 2. **Game events**:
-   1. *carried over from the previous frame*: `action_bar.activated:*`, the events your actions emitted (`EmitEvent`, combat,
+   1. *carried over from the previous step*: `action_bar.activated:*`, the events your actions emitted (`EmitEvent`, combat,
       `container.*`, `inventory.*`, `dialogue.*`, `audio.*`), then `game.paused` / `game.resumed`, then stat **threshold**
-      crossings (`stat.*.depleted`, `.low`, ...). Thresholds and the pause events are always read one frame after the action
+      crossings (`stat.*.depleted`, `.low`, ...), then, last of this group, the online backend's replies (they are written after the frame's
+      steps, so the next step reads them). Thresholds and the pause events are always read one step after the action
       that caused them;
-   2. *the steps of this frame* (the game advances in steps of 1/64 s: a fast screen shows several frames per step, a slow one
-      runs two or more steps in a frame, up to 16 after a stall; none while paused): player movement, collectibles, trigger zones, NPC reactions, then delayed
-      events (`EmitEventAfterDelay`), then a modifier expiring (regeneration emits no event of its own; a threshold it crosses
-      is read next frame, see 2.1). When a frame runs two steps their events arrive together, in step order;
-   3. *this frame*: clicking an entity to target it and Tab, the action bar, the interact key, then the backend's replies.
+   2. *this step's own events* (the game advances in steps of 1/64 s: a fast screen shows several frames per step, a slow one
+      runs two or more steps in a frame, up to 16 after a stall; while paused, one step per rendered frame): `cursor.lock_lost` first (web, first person: the browser took the mouse
+      back), then player movement, collectibles, trigger zones, NPC reactions, then
+      clicking an entity to target it and Tab, the action bar, the interact key, then delayed events (`EmitEventAfterDelay`), then a modifier
+      expiring (regeneration emits no event of its own; a threshold it crosses is read next step, see 2.1). A frame that runs two steps runs them one
+      after the other: the second step reads what the first one produced, as in 2.1 (a frame's keys and clicks go to the first step);
 
-   **Changed (interim):** delayed events and modifier expiries are now read *before* that frame's targeting, action
-   bar and interact events (they used to come after them). Key presses, gamepad buttons and UI buttons are UI events and are still
-   read first. A rule that depended on "the interact key wins over a delayed event in the same frame" can now see the opposite
-   order. A later update restores one fixed order; until then, do not write rules that depend on which of the two comes first.
+   **Order restored:** a click on an entity, Tab, the action bar and the interact key are read in the step, in front of the delayed events
+   and modifier expiries, which is the order they always had before the game moved to steps. Key presses, gamepad buttons and UI buttons
+   are UI events and are still read first.
 
    **Fixed (input):** a jump press, or a press of the run key in `Toggle` run mode, now counts exactly once at every frame rate. Before, it could
    be lost on a fast screen (a frame with no step) and counted twice on a slow one (a frame with two steps, so the run toggle switched on and
    straight off again). A press is applied by the next step, at most 1/64 s later. Holding a key down, and the movement and `Hold`-mode run
    state, are not affected.
 
-3. **Scene events** last: last frame's `scene.requested` / `scene.unloading`, then this frame's `scene.loaded` / `scene.ready`.
+   **Input latency (every input):** every key, button and click reaches your rules up to 1/64 s (about 16 ms) later on screens faster than 64 Hz, because the
+   rules run in the next step and a frame can run no step; at 60 Hz or below nothing changes, apart from a rare uneven frame. (This includes the
+   action-bar keys and slot clicks, the interact key, a click on an entity to target it, Tab, and every UI button.) **How long a chain takes:** each hop
+   in a chain (an event your actions emit, read by another rule) takes one step, 1/64 s (about 16 ms), on every machine. On a 60 Hz screen that is the same as
+   before. On a 144 Hz screen a long chain reacts slightly later (five hops: about 78 ms instead of 35 ms), on a 30 fps machine sooner. While paused, your rules
+   run once per rendered frame. A click and a press are
+   never lost or counted twice: a frame with no step keeps them for the next step, and a frame with two steps hands them to the first.
+
+3. **Scene events** last: `scene.requested` / `scene.unloading`, then `scene.loaded` / `scene.ready`. `scene.unloading` and `scene.requested` are read by a step
+   of the **old** scene, the step after the `LoadScene` (the new scene is not put in place before a step has read them, even on a screen faster than 64 Hz).
+   **One exception, the step in which a new scene becomes ready: its scene events come first.** That step reads, in order: what the *old* screen still had waiting
+   (a button of the old UI clicked while the new scene loaded, events from the Retry step itself, such as `game.resumed`), then the scene events (`scene.loaded`, `scene.ready`),
+   then the keys, buttons and game events that arrived since the new scene appeared. So `scene.ready:<scene>` is always the first thing the new scene's rules see,
+   at every frame rate. Only a reply from the online backend that arrives in the very frame the new scene appears is read after `scene.ready`; a reply that arrived while the scene
+   loaded was read by the old scene's steps.
+
+**While a scene loads: the old world.** `LoadScene` is a request. The old scene keeps running (its steps, timers and input) until the new scene is ready and replaces it, which can take
+several frames. The `scene.unloading:<scene>` and `scene.requested:<scene>` rules run in that old scene, so they can still read its state. Actions that follow the `LoadScene` in the same list
+still run, in the old scene, and what they set in motion (a `Spawn`, an `EmitEventAfterDelay`, a `SpawnEffect`) is thrown away with the old scene. A `LoadSceneOverlay` or `ToggleOverlay` while a
+scene load is pending is ignored (with a console warning): load an overlay from the new scene's `scene.ready` rule. What survives is what is global: variables, shared stats, the bag, music.
 
 **What happens to input when a new scene loads.** Key and gamepad presses made while a scene is loading (from the `LoadScene` until the new
 scene appears, including the frame it appears) are ignored, and so are clicks on the bag and the action bar. Keys and buttons work again on the next
-frame. By then the new scene's `scene.ready` rules have already run, so a key uses the new scene's bindings and state. A pause you left open is
+frame. The new scene is drawn once (about 1/60 s: one frame at 60 Hz, up to three at 144 Hz) before its `scene.ready` rules take effect, and those
+rules run before anything else the new scene's input or entities do, so a key uses the new scene's bindings and state. A button of the *old* screen that was
+clicked while the new scene loaded is still handled, before the new scene's `scene.ready`, in the old state. **A `SetUiVisible` or `PauseGame` in a `scene.ready`
+rule therefore flashes: the node is visible (or the game runs) for that moment.** There is no way to avoid this flash yet; a start-hidden flag for UI nodes
+is planned. A pause you left open is
 already released (a Replace-mode `LoadScene` does this, an overlay never does). Timers, regeneration and cooldowns start counting at the next
 step (1/64 s) and camera smoothing one frame later.
 
@@ -415,26 +443,35 @@ scene is loading no longer does anything (it could destroy every unit of the ite
 
 **What order your actions run in** (the order actions are queued is the order they execute; one exception: a `UseItem`'s own effects run right after it, see 5):
 
-1. a spawned entity's behavior starting, and a `SetDespawnTimer` running out;
+1. a spawned entity's behavior starting (its `entry_actions`), and a `SetDespawnTimer` running out;
 2. dialogue (`StartDialogue` on interact, and a chosen dialogue choice's actions);
 3. your `state_machine.ron` rules, then each entity's own `.behavior.ron`;
 4. the action bar's own slot actions;
 5. the engine's built-in `BuyItem` / `UseItem` / `SellItem` / `DestroyItem` for a Buy, bag-menu or inventory-slot click that no `state_machine.ron` binding owns (after the action bar's, and a use's own effects jump the queue and run right after the `UseItem`).
 
-So a slot's built-in `do_actions` run *after* every `state_machine.ron` reaction to the same frame, and dialogue actions run
-*before* them. A skill key and the pause key pressed in the same frame still fire the skill: the pause lands after the slot's
-actions were queued, and the input gate only closes the next frame.
+**One exception, the step a new scene becomes ready:** its `scene.ready` rules run first, before any of its entities' behaviors start, so a reset you do in
+`scene.ready` is already visible to their `entry_actions` (an entity's *own* `scene.ready` reaction still runs after its `entry_actions`).
+
+So a slot's built-in `do_actions` run *after* every `state_machine.ron` reaction to the same step, and dialogue actions run
+*before* them. An action-bar key, slot click, gamepad button, interact key or click-to-target pressed in the same step as the pause key still fires: the engine handles
+those inputs before the rules read the pause key, so the pause takes effect one step later, on every screen (the 64 Hz and faster case no longer differs).
+A rule on `intent.slot.<n>:<player>` that lives in a state's `on:` list is read one step after the key, so if a pause landed in that same step it no longer matches and the slot's built-in
+`do_actions` run instead: bind such an override in `global_on`.
+
+**A blind spot to know about.** Every rule of a step is matched against the step's events *before* any of the step's actions run. A rule therefore never sees the effect of an action queued
+in the same step (a stat, a variable, a spawn, a scene load: a state transition is the one thing that applies at once, to the rules after it). Chain through an event
+(`EmitEvent`) if a second rule must see the result: it reads it one step later.
 
 **Worked examples**
 
-- *Esc and the Resume button in the same frame* (different triggers, as in the demos): Esc is read first, so it un-pauses, and the
+- *Esc and the Resume button in the same step* (different triggers, as in the demos): Esc is read first, so it un-pauses, and the
   Resume transition (which only matches while paused) no longer applies. If a key and a button share **one** trigger and both fire in
-  the same frame they cancel each other out (rare: give overlay buttons their own trigger, like `resume`; a keyboard pause and a
+  the same step they cancel each other out (rare: give overlay buttons their own trigger, like `resume`; a keyboard pause and a
   joined pad's pause button pressed together do the same).
-- *Damage in one frame, Esc in the next:* Esc is read first (UI events come before game events), so the state machine is already
+- *Damage in one step, Esc in the next:* Esc is read first (UI events come before game events), so the state machine is already
   `paused` when `stat.player_health.depleted` arrives. A transition written `from: "playing"` then silently misses the death. Handle
   must-not-lose events in `global_on`, or give the transition a `from: "paused"` row too (`primitive_world` does).
-- *Esc and a `playing`-scoped click in the same frame:* if Esc moves the state machine to `paused` first, the click's rule (written
+- *Esc and a `playing`-scoped click in the same step:* if Esc moves the state machine to `paused` first, the click's rule (written
   in `playing`'s `on:`) does not match. That is usually what you want (the pause wins). A reaction in `global_on` would still fire,
   and also while paused, which is why [Pausing the game](#pausing-the-game) says to keep gameplay triggers in `playing`'s `on:`.
 - *One key bound in `global_key_bindings` and also on an action-bar slot:* the key binding's rule always reacts first (a key is read
@@ -442,9 +479,8 @@ actions were queued, and the input gate only closes the next frame.
 
 **Rules that follow:** timers, stat thresholds, NPC and physics events arrive in *any* state (the menu, game over, a dialogue
 state, and `paused` for events produced just before the pause), so handle them in `global_on` or author the transition from
-every state they can land in. The action bar's resource check sees the regeneration up to the latest step (regeneration is counted in 1/64 s steps). An NPC's AI sees its own `stat.*.health.depleted` in the same frame your rules do, and the AI goes first. Particle
-effects are cleared once, when a scene is requested; an old scene's emitters may keep spawning until the new scene appears, so do
-not `SpawnEffect` in the same list as `LoadScene`: use the new scene's `scene.ready:<scene>` rule.
+every state they can land in. The action bar's resource check sees the regeneration up to the latest step (regeneration is counted in 1/64 s steps). An NPC's AI sees its own `stat.*.health.depleted` in the same step your rules do, and the AI goes first. A `SpawnEffect` in the
+same list as `LoadScene` runs in the old scene and is thrown away with it: start effects for the new scene from its `scene.ready:<scene>` rule.
 
 See also: [Per-event evaluation order](#per-event-evaluation-order), [Pausing the game](#pausing-the-game), and in
 [20_data_formats.md](20_data_formats.md) the key bindings, the action bar's same-frame slot order and the `stats.ron` order notes.
@@ -479,10 +515,9 @@ Rules that matter when you wire them:
 - Leaderboard and score events carry the id you wrote (`score.submitted:best`), and the reason for a failure goes to the variable
   `backend.last_error`, which a `Label` can show. **Lobby failures work the other way round:** the suffix *is* the reason
   (`lobby.join_failed:full`, a fixed set of words), the reason is also in `lobby.last_error`, and they do not write `backend.last_error`.
-- A real reply is visible the **same frame** it is produced: the backend runs after the action bar and the interact key in the game stream
-  (item 2.3 of the frame order above; delayed events and stat events of the same frame were read earlier, item 2.2), so a rule on `leaderboard.listed:best` already sees the new `leaderboard.best.*`
-  variables. A **refusal** (`backend.offline`, `backend.busy`, `score.submit_failed:{lb}` for "not signed in") is emitted by the action
-  itself, so it counts as an event your actions emitted (item 2.1) and rules read it one frame later.
+- A real reply is produced after the frame's steps and read by the **next** step (item 2.1 of the order above; a reply that arrives while a scene loads is read by the old scene's steps, and only one that arrives in the frame the new scene appears is read after
+  the new scene's `scene.ready`). The engine writes the `leaderboard.best.*` variables first, so a rule on `leaderboard.listed:best` already sees them. A **refusal** (`backend.offline`, `backend.busy`, `score.submit_failed:{lb}` for "not signed in") is emitted by the action
+  itself, so it counts as an event your actions emitted (item 2.1) and rules read it one step later.
 - Replies are per-player input from outside the game. They never change shared game state by themselves; a rule that reacts to
   one runs on that player's machine only.
 - Requests with the same kind (`SignIn` twice, two `SubmitScore` to one leaderboard) never run in parallel: the second answers
@@ -593,20 +628,20 @@ Old `rules.ron` muscle memory (`( on: "x", do_actions: [...] )`) produces a plau
 
 See `docs/20_data_formats.md`'s "Removed: rules.ron" callout for the wrong-vs-right side-by-side.
 
-## Execution model (planned)
+## Execution model
 
-### Interpreter 🧭
-Transforms messages into actions using the rule set for the current scene/project.
+### Interpreter ✅
+Transforms messages into actions using the rule set for the current scene/project (`fsm_interpreter_system` and `entity_fsm_interpreter_system`, once per step).
 
-### Executor 🧭
+### Executor ✅
 Applies actions to the world. Key design points:
 - The executor is the **single place** where side effects happen.
-- The executor can be made deterministic/fixed-step later.
+- The executor runs in the fixed step, so the same inputs give the same actions on every frame rate.
 
-### Ordering & determinism notes 🧭
-- For determinism, prefer a **fixed tick** for gameplay actions.
+### Ordering & determinism notes ✅
+- Gameplay runs on a **fixed tick** (64 steps per second): your rules, the action executor, timers, input, targeting and dialogue all run per step, so the same inputs reach your rules in the same order at any frame rate (there is no replay or state hash yet, and scene loads and online replies are not recorded). Rendering, audio, particle simulation and scene loading stay on the frame clock.
 - Separate deterministic gameplay actions from non-deterministic presentation effects.
-- The order of same-frame events and actions is fixed and documented: see [Same-frame event order](#same-frame-event-order).
+- The order of same-step events and actions is fixed and documented: see [Same-frame event order](#same-frame-event-order).
 
 (See `docs/dev/40_determinism_and_networking.md` for design notes.)
 
@@ -629,9 +664,9 @@ Applies actions to the world. Key design points:
   - `GameEvent::Trigger` and collectible sensors implemented ✅
   - Zone enter/exit events (`zone.entered:<id>`) 🧭
 
-- **Milestone: Deterministic core hooks** 🧭
-  - Fixed tick loop for gameplay
-  - Replayable input stream
+- **Milestone: Deterministic core hooks** 🟡
+  - Fixed tick loop for gameplay ✅ (rules, executor, timers, input; scene loading and the online backend stay on the frame clock)
+  - Replayable input stream 🧭
 
 ## Non-goals (for now)
 - Fully deterministic rendering/audio 🧭
@@ -653,7 +688,7 @@ Applies actions to the world. Key design points:
 - `ToggleOverlay(String)` — opens overlay if none is active, closes if one is; `ironhold_cli validate` checks this path exists on disk too
 - `Quit` — writes `AppExit::Success`
 - `Log(String)` — emits an `info!` log line
-- `Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn (processed max 2/frame by `drain_spawn_queue_system`); `id` auto-generated if omitted, and supports `{self}`/`{target}` substitution plus `{new_id}` — a fresh counter value resolved at spawn time so a repeated `{self}` (e.g. a monster that always respawns under the same id) doesn't force the same derived id every time; see the `{new_id}` substitution note below for what it does and doesn't guarantee; `position: (x,y,z)` sets an explicit world position; `spawn_point: "name"` looks up a named point from the scene's `spawn_points` map; defaults to world origin when neither is given; `yaw_deg: f` rotates around the Y axis in degrees
+- `Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn (processed max 2 per 1/64 s step by `drain_spawn_queue_system`, up to 128 per second on every machine); `id` auto-generated if omitted, and supports `{self}`/`{target}` substitution plus `{new_id}` — a fresh counter value resolved at spawn time so a repeated `{self}` (e.g. a monster that always respawns under the same id) doesn't force the same derived id every time; see the `{new_id}` substitution note below for what it does and doesn't guarantee; `position: (x,y,z)` sets an explicit world position; `spawn_point: "name"` looks up a named point from the scene's `spawn_points` map; defaults to world origin when neither is given; `yaw_deg: f` rotates around the Y axis in degrees
 - `PreloadPrefab(String)` — loads a prefab's GLB model and stores the handle in `PreloadedGlbHandles`; fire on `scene.ready` to eliminate the WASM GLB-decode stall on first spawn (handles cleared on `LoadScene`)
 - `PreloadGlb(String)` — the model-catalog equivalent of `PreloadPrefab`: takes a key from `assets.ron` `models:` (use it for animation-source GLBs that have no prefab entry); the handle is stored and cleared the same way
 - `Despawn(String)` — removes a previously spawned entity by its spawn ID
@@ -674,7 +709,7 @@ Applies actions to the world. Key design points:
 - `ShowFloatingText { entity, text, offset? }` — spawns a floating text label (warm yellow) above the entity; rises and fades like `ShowDamagePopup`; use for status messages, selection feedback, etc.; `{self}` and `{target}` substituted in both `entity` and `text`. Optional `offset: (x, y, z)` overrides the default spawn height from `damage_popup_style.spawn_offset` — set a different Y to prevent two simultaneous texts from stacking at the same position (e.g. ability name fires at default height, kill confirmation fires at `offset: (0.0, -0.02, 0.0)`)
 - `SetEntityVisible { entity, visible }` — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts
 - `SetUiVisible { id, visible }` — shows or hides a scene `ui:` node (or `Group` subtree) by its `id`; every node with that id, base scene and overlay alike; unknown id is a silent no-op; not for panels or the `ActionBar` (validate rejects them); no `{self}`/`{target}` substitution
-- `EmitEventAfterDelay { event, delay_secs }` — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up); cleared on `LoadScene` so no delayed events survive scene transitions; `{self}` substituted in behavior contexts
+- `EmitEventAfterDelay { event, delay_secs }` — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up); thrown away when the scene is replaced, so no delayed event survives a scene transition (not even one queued after the `LoadScene` in the same list); `{self}` substituted in behavior contexts
 - `SpawnEffect { key, position, entity }` — bursts a particle effect from `AssetCatalog.effects`; `entity` (spawn ID) takes precedence over `position` (world coords); the effect def `offset` is added to the resolved position; `{self}` substituted in behavior contexts; silently skips on unknown key or unresolvable entity; see `docs/20_data_formats.md` for `EffectDef` fields. **WASM:** sphere particles and flame sprite particles (`uv_distort > 0` or `uv_scroll_speed > 0`) compile separate WebGPU pipelines — fire one warmup burst per variant on `scene.ready` at `position: Some((0.0, -100.0, 0.0))` to pre-compile both pipelines before the player can interact.
 - `SetTarget(String)` — sets `CurrentTarget` to the given spawn ID; emits `target.changed:{id}` and `target.changed`; `{target}` in subsequent rule actions resolves to this ID
 - `ClearTarget` — clears `CurrentTarget`; emits `target.cleared`; also cleared automatically on `LoadScene`
@@ -701,7 +736,7 @@ Applies actions to the world. Key design points:
 - `ListLobbies` / `CreateLobby { name, max_players }` / `JoinLobby { row }` / `LeaveLobby` / `StartLobby` — the lobby flow (`features: [Lobbies]` and `lobby_names` in `backend.ron`); `JoinLobby` joins the row the last list showed (1-10), `StartLobby` is host only. Answers are the `lobby.*` events (a failure is the generic event, then the same with `:<reason>`) and the `lobby.*` variables; see [Lobbies](20_data_formats.md#lobbies)
 
 ### Infrastructure ✅
-- `ActionQueue` — FIFO queue processed each frame by `action_executor_system` (push order equals execution order; the only exception is `UseItem`'s effects, which the executor inserts at the front)
+- `ActionQueue` — FIFO queue processed each step by `action_executor_system` (push order equals execution order; the only exception is `UseItem`'s effects, which the executor inserts at the front)
 - `LogicState` resource — tracks the current named state (default `""`); checked by `fsm_interpreter_system` (the per-entity `entity_fsm_interpreter_system` tracks its own state independently, via `EntityFsmState`)
 - `DebugState` resource — tracks `frame`, `app_state`, `last_action`, `scene`, `logic_state`, `score`, `window_size`, `ui_scale`, `sim_tick`; serialised to DOM on WASM for browser testing
 - `StateMachineAsset` loaded from `logic/state_machine.ron` via `fsm_interpreter_system`; every project uses this — `state_machine_path` in the project config points to it
@@ -857,7 +892,7 @@ Spawn(prefab: "zombie_corpse", id: "{self}_corpse_{new_id}")
 |---|---|---|---|
 | `CharacterController` | `components.movement` | `player.jumped` | Emitted on every jump; bind sound/effect in `state_machine.ron` |
 | `TriggerZone` | `trigger_zone: ( radius: 2.0 )` | `entity.entered:{id}` / `entity.exited:{id}` | Rapier sphere sensor; runs in `FixedUpdate`. Ghost collider — excluded from player ground detection, so it can never be stood on and never suppresses grounding on the real floor beneath/near it |
-| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in `Update` |
+| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in the fixed step, the press is latched like every other input |
 | `Interactable` (with `requires_item`) | `interactable: ( radius: 2.5, requires_item: "old_key" )` | `entity.interact_blocked:{id}` | Same trigger as above, but the player's `PlayerInventory` lacks `requires_item`'s key — fires instead of `entity.interacted:{id}` |
 
 ### Respawn pattern (hide + delayed re-emit)

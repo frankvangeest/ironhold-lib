@@ -51,7 +51,7 @@ Deliverables:
 
 ### Beta 0.5 — “Deterministic Tick + Replay”
 Goal: prepare for multiplayer.
-- Fixed tick schedule for gameplay
+- Fixed tick schedule for gameplay (done: the whole gameplay pipeline runs on the 64 Hz tick since fixed-tick plan Phase 4c; the replay capture is still to do)
 - Deterministic RNG resource
 - InputAction stream capture + replay (offline)
 - Snapshot/restore for core gameplay state (minimal)

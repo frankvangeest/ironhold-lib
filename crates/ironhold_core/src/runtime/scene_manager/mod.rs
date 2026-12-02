@@ -22,6 +22,8 @@ pub mod item_actions;
 pub mod action_substitution;
 pub mod fsm_interpreter;
 pub mod entity_fsm_interpreter;
+pub mod scene_ready_order;
+pub mod scene_replace;
 
 pub use project_loader::*;
 pub use scene_loader::*;
@@ -29,6 +31,8 @@ pub use entity_spawner::*;
 pub use action_executor::*;
 pub use fsm_interpreter::*;
 pub use entity_fsm_interpreter::*;
+pub use scene_ready_order::SceneReadyWatermark;
+pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
 
@@ -78,14 +82,14 @@ pub struct ProjectClaimedGamepadBindings(pub std::collections::BTreeMap<String, 
 #[derive(Resource, Default, Clone)]
 pub struct LoadedGamepadBindings(pub std::collections::BTreeMap<String, String>);
 
-/// Carries which unclaimed gamepad (if any) triggered a `LoadedGamepadBindings` match this
-/// frame, so `Action::JoinPlayer`'s executor can bind that specific pad to the new player's
-/// `InputMap.gamepad_index` instead of leaving it at whatever the join prefab statically
-/// authored. **Frame-scoped, not sticky**: `unclaimed_gamepad_trigger_system` unconditionally
-/// resets this to `None` at the start of every run, only setting it when a qualifying press is
-/// found that same frame — so a gamepad-bound trigger with no `Action::JoinPlayer` consumer this
-/// frame (e.g. a pause button) can never leave a stale pad identity for a later, unrelated
-/// keyboard-triggered join to inherit. See `planning/features/gamepad_hot_join.md`.
+/// Carries which unclaimed gamepad (if any) triggered a `LoadedGamepadBindings` match, so `Action::JoinPlayer`'s executor can bind
+/// that specific pad to the new player's `InputMap.gamepad_index` instead of leaving it at whatever the join prefab statically
+/// authored. **Tick-window-scoped, not sticky** (fixed-tick plan, Phase 4c): `unclaimed_gamepad_trigger_system` (capture, once per frame
+/// before the ticks) sets it and emits the matching `UiEvent` only while it is empty (**one join per tick window**), and
+/// `clear_tick_payloads_system` clears it at the end of every tick's `Execute`. So a gamepad-bound trigger with no `Action::JoinPlayer`
+/// consumer (a pause button, a join with no bound rule) can never leave a stale pad identity for a later, unrelated keyboard-triggered join
+/// to inherit. It stays an `Option<Entity>` (the pad is a local hardware identity; a replay records the join as an input and re-binds).
+/// See `planning/features/gamepad_hot_join.md`.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct PendingJoinGamepad(pub Option<Entity>);
 
@@ -293,7 +297,7 @@ pub struct DelayedEventQueue(pub Vec<(f32, String)>);
 
 /// Pre-resolved spawn data waiting to be executed. `Action::Spawn` enqueues here instead of
 /// calling `spawn_prefab_instance` inline. `drain_spawn_queue_system` processes at most
-/// `SPAWNS_PER_FRAME` items per frame, spreading WebGPU pipeline compile stalls across
+/// `SPAWNS_PER_TICK` items per fixed tick, spreading WebGPU pipeline compile stalls across
 /// frames when many prefabs are spawned at once (e.g. a wave spawn).
 #[derive(Resource, Default)]
 pub struct PendingEntitySpawns(pub std::collections::VecDeque<QueuedSpawn>);
@@ -338,9 +342,10 @@ impl Default for ActiveTonemapping {
 ///
 /// Not explicitly cleared on `Action::LoadScene` (unlike `ActiveViewBox`) — `spawn_scene_v2`
 /// unconditionally re-inserts it on every scene load, so it's never stale by the time anything
-/// reads it. This relies on `PendingEntitySpawns` also being cleared on `Action::LoadScene`: no
-/// spawn queued against the old scene can drain (and read this resource) after the transition,
-/// so there's no window where a dynamic spawn sees the previous scene's depth-scale config.
+/// reads it. This relies on `PendingEntitySpawns` being cleared again at the Replace teardown
+/// (`reset_scene_bound_queues`, `scene_replace.rs`): the `LoadScene` arm clears it too, but a `Spawn` that
+/// follows `LoadScene` in the same step (or in a later tick of the old world) is queued afterwards, and
+/// only the teardown guarantees that no spawn of the old scene drains (and reads this resource) in the new one.
 #[derive(Resource, Default, Clone)]
 pub struct LoadedLabelDepthScale(pub Option<crate::schema::scene_v2::LabelDepthScaleDef>);
 
@@ -686,6 +691,13 @@ pub struct SceneV2Params<'w> {
     pub collision_queue: ResMut<'w, crate::capabilities::physics::CollisionEventQueue>,
     /// ... and the ones Rapier wrote in the last tick but the next tick's drain has not moved yet.
     pub collision_messages: ResMut<'w, Messages<bevy_rapier3d::prelude::CollisionEvent>>,
+    /// Where `SceneEvent::Ready` is written the two other streams are stamped, so the interpreters read the new scene's `scene.ready` before
+    /// its input (fixed-tick plan Phase 4c, `scene_ready_order.rs`). Same 16-param ceiling reason.
+    pub ready_watermark: ResMut<'w, SceneReadyWatermark>,
+    /// The old-world window and the teardown reset of a Replace load (`scene_replace.rs`). Same 16-param ceiling reason.
+    pub replace: ReplaceTeardownParams<'w>,
+    pub ui_messages: Res<'w, Messages<crate::runtime::messages::UiEvent>>,
+    pub game_messages: Res<'w, Messages<crate::runtime::messages::GameEvent>>,
 }
 
 /// Bundles scene-load state resources to keep `action_executor_system` under Bevy's 16-param limit.
@@ -710,6 +722,10 @@ pub struct SceneStateParams<'w, 's> {
     pub stat_map_query: Query<'w, 's, (&'static SpawnId, &'static mut crate::schema::stats::StatMap)>,
     pub global_transforms: Query<'w, 's, &'static GlobalTransform>,
     pub delayed_events: ResMut<'w, DelayedEventQueue>,
+    /// The particle pool, for `reset_scene_bound_queues` at the `LoadScene` arm (`scene_replace.rs`).
+    pub particle_pool: ResMut<'w, crate::capabilities::particle_renderer::ParticlePool>,
+    /// The old-world window of a Replace load; also read by the overlay loads (refused while one is pending).
+    pub replace_load: ResMut<'w, ReplaceLoad>,
     pub project_config: Option<Res<'w, ProjectConfig>>,
     pub current_target: ResMut<'w, crate::capabilities::action_bar::CurrentTarget>,
     /// Lets `SetTarget` resolve a target's prefab key for the target UI variables.

@@ -40,7 +40,7 @@ grab: native winit grabs synchronously.
 
 ## Mouse-button slots and the capturing click
 
-`ActionSlotUi.resolved_mouse_button` is read by `action_bar_input_system` (`GameStreamSet::ActionBar`) as one more "direct" (shared-hardware) fire source, **gated on `CursorLockState.locked`**. `cursor_capture_system` runs later in the same frame (`GameStreamSet::Interact`), so the click that captures the cursor still sees `locked == false` when the action bar looks at it: that is how the capturing click is swallowed, and it needs no extra state. On the web the lock arrives a frame or more later (the runner reports it), so the same holds. A consequence worth knowing: the Resume button's click while paused is seen with the game still paused, so the player needs a second click to capture (logged in the backlog).
+`ActionSlotUi.resolved_mouse_button` is read by `action_bar_input_system` (`GameStreamSet::ActionBar`) as one more "direct" (shared-hardware) fire source, **gated on `CursorLockState.locked`**. Since fixed-tick Phase 4b `cursor_capture_system` runs in the capture layer (`CaptureSet::Cursor`), after `sim_input_capture_system` has recorded each mouse edge together with `CursorLockState.locked` **as it was before this frame's `cursor_capture_system` ran**, and the action bar (a tick system) reads that per-edge snapshot, not the live lock state: that is how the capturing click is swallowed, however many frames pass before the next tick. On the web the lock arrives a frame or more later (the runner reports it), so the same holds. A consequence worth knowing: the Resume button's click while paused is seen with the game still paused, so the player needs a second click to capture (logged in the backlog).
 
 ## Aim targeting
 
