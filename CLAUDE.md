@@ -64,7 +64,7 @@ for t in fsm_tests entity_logic_tests scene_lifecycle_tests spawn_tests action_t
          nameplate_tests ui_tests audio_tests stats_tests particle_tests ron_validation ron_lint \
          ui_panel_blocker assets_schema_version_regression local_coop_tests camera_modes_tests \
          gamepad_binding_tests player_slope_jump_tests prop_ground_veto_tests \
-         corpse_loot_interact_tests wall_friction_tests same_frame_order_tests fixed_tick_timer_tests fixed_tick_infra_tests sim_input_tests capture_layer_tests animation_seek_freeze_tests ui_scale_tests determinism_lint pause_tests schedule_order_tests first_person_tests cursor_capture_tests aim_target_tests backend_tests lobby_tests item_transaction_tests; do
+         corpse_loot_interact_tests wall_friction_tests same_frame_order_tests fixed_tick_timer_tests fixed_tick_infra_tests fixed_tick_control_tests fixed_tick_interpreter_tests scene_replace_tests sim_input_tests capture_layer_tests animation_seek_freeze_tests ui_scale_tests determinism_lint pause_tests schedule_order_tests first_person_tests cursor_capture_tests aim_target_tests backend_tests lobby_tests item_transaction_tests; do
   echo "=== $t ==="
   cargo test -p ironhold_core --test "$t" | tail -15
   [ "${PIPESTATUS[0]}" -ne 0 ] && { echo "FAILED: $t"; break; }
