@@ -639,6 +639,37 @@ fn count_of(events: &[String], name: &str) -> usize {
     events.iter().filter(|e| *e == name).count()
 }
 
+
+/// The opt-in `ExecutedActionLog` (D5) records the executed stream, including the actions `UseItem` front-inserts inside the drain,
+/// which a snapshot of the queue taken before the executor cannot see.
+#[test]
+fn the_executed_action_log_records_nested_use_item_actions_in_order() {
+    use ironhold_core::runtime::ExecutedActionLog;
+    let mut app = use_app(&[("potion", 2)]);
+    app.insert_resource(ExecutedActionLog::default());
+    run(&mut app, vec![use_action("potion"), emit_action("after")]);
+    let log: Vec<String> = app.world_mut().resource_mut::<ExecutedActionLog>().take().iter().map(|a| format!("{a:?}")).collect();
+    assert_eq!(
+        log,
+        vec![
+            format!("{:?}", use_action("potion")),
+            format!("{:?}", emit_action("potion.drunk")), // front-inserted by the use, runs before `after`
+            format!("{:?}", emit_action("after")),
+        ],
+        "the nested effect runs right after the use, before what was queued behind it"
+    );
+    assert!(app.world().resource::<ExecutedActionLog>().0.is_empty(), "take() empties the log");
+}
+
+/// Without the resource the executor behaves as before (no panic, no log).
+#[test]
+fn the_executor_runs_without_an_executed_action_log() {
+    let mut app = use_app(&[("potion", 1)]);
+    assert!(app.world().get_resource::<ironhold_core::runtime::ExecutedActionLog>().is_none());
+    let ev = run(&mut app, vec![use_action("potion")]);
+    assert!(has(&ev, "potion.drunk"), "{ev:?}");
+}
+
 #[test]
 fn using_a_potion_consumes_one_and_runs_its_actions_once() {
     let mut app = use_app(&[("potion", 3)]);

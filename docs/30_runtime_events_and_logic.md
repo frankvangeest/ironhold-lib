@@ -375,7 +375,9 @@ same step, see [Same-frame event order](#same-frame-event-order) for the order t
 same order (on the same build and in the browser), but your logic is easiest to read, and to keep working, if it does not depend
 on it. The interpreter takes the **first matching** transition for each event and applies it immediately, so the order can change
 where the state machine ends up. (One thing is *not* fixed yet: the order **between entities**, for example two behaviors
-reacting in the same step or two coins collected in the same physics tick, still follows the engine's internal entity order.)
+reacting in the same step or two coins collected in the same physics tick, still follows the engine's internal entity order. Cases the
+determinism test has confirmed: two chests in interact range (which one opens), two Tab targets at the same distance, two monsters spotting the player or
+dying in the same step, and a monster choosing between two co-op players at the same distance. Do not build rules that depend on which one wins.)
 
 **What the rules read in a step, in order** (a *step* is 1/64 s of game time; while the game is paused, one rendered frame)
 
@@ -639,9 +641,9 @@ Applies actions to the world. Key design points:
 - The executor runs in the fixed step, so the same inputs give the same actions on every frame rate.
 
 ### Ordering & determinism notes ✅
-- Gameplay runs on a **fixed tick** (64 steps per second): your rules, the action executor, timers, input, targeting and dialogue all run per step, so the same inputs reach your rules in the same order at any frame rate (there is no replay or state hash yet, and scene loads and online replies are not recorded). Rendering, audio, particle simulation and scene loading stay on the frame clock.
+- Gameplay runs on a **fixed tick** (64 steps per second): your rules, the action executor, timers, input, targeting and dialogue all run per step, so the same inputs are designed to reach your rules in the same order at any frame rate (not yet measured across frame rates, and ties between entities are not fixed, see above; there is no replay or state hash yet, and scene loads and online replies are not recorded). Rendering, audio, particle simulation and scene loading stay on the frame clock.
 - Separate deterministic gameplay actions from non-deterministic presentation effects.
-- The order of same-step events and actions is fixed and documented: see [Same-frame event order](#same-frame-event-order).
+- The order of same-step events and actions is fixed and documented (except ties between entities, see "Design so the order does not matter"): see [Same-frame event order](#same-frame-event-order).
 
 (See `docs/dev/40_determinism_and_networking.md` for design notes.)
 

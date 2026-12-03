@@ -101,19 +101,55 @@ Mitigations:
   `ironhold_core/src` that is not marked `// det: lookup-only` or `// det: order-independent` (rules and limits:
   `crates/ironhold_core/src/CLAUDE.md`, "Deterministic iteration order on gameplay paths"). Shipped so far:
   the gameplay maps (D1) and the guard plus ordered catalogs (D2); schedule/writer order (D3, `runtime/schedule.rs`) has shipped; entity/query
-  order (D4) is a separate, still-queued item
+  order (D4) is a separate, still-queued item. The two-`App` smoke test (D5, below) found seven query-order sites; each is an
+  `#[ignore = "D4: ..."]` test in `tests/two_app_determinism_tests.rs` that D4 un-ignores as it fixes the site
 
-### Dynamic spawn ids are not reproducible across runs 🧭
-`SpawnRegistry.counter` (backing both `Action::Spawn`'s auto-generated id and the `{new_id}` RON
-substitution token) is a plain per-scene increment, but its *value* on any given spawn depends on
-`ActionQueue` execution order — which mixes `Update`- and `FixedUpdate`-originated events, so it is
-not guaranteed to land on the same number across different machines or frame rates. Unique within
-one session's scene, not reproducible byte-for-byte across runs.
+### Dynamic spawn ids and the spawn counter 🧪
+`SpawnRegistry.counter` (backing both `Action::Spawn`'s auto-generated id and the `{new_id}` RON substitution token) is a plain increment. Since the
+fixed-tick pipeline (Phase 4c) every writer of the `ActionQueue` except the scene load's reset (`spawn_scene_v2`, `Update`) runs in `FixedUpdate`, so the value a spawn gets depends only on the queue order, which
+the pipeline fixes; the D5 smoke test compares the registry counter and the live id set per tick. The queue order itself is only as deterministic as
+the systems that fill it: today a tie between same-prefab entities can still reorder it (the D4 sites below), and then the counter follows.
 
 Mitigations:
-- Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file
-  or network-sync key — key on something author-stable instead (prefab key + a designer-authored
-  slot id).
+- Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file or network-sync key: key on something author-stable
+  instead (prefab key + a designer-authored slot id).
+
+### The two-`App` determinism smoke test (D5) 🧪
+`crates/ironhold_core/tests/two_app_determinism_tests.rs` (recorder and perturbations in `tests/support/determinism.rs`) runs one scripted scenario in
+several fresh `App`s that differ only in things that must not matter, and compares a per-tick record:
+
+- **The record**, keyed by `(SimTick, control_seq)` (a control tick does not advance `SimTick`; a tick with nothing to record is skipped, so the number of
+  idle held frames never shows): the events the interpreters read (through `collect_step_events` with the `SceneReadyWatermark`, so a `scene.ready`
+  step is in interpretation order), a snapshot of the `ActionQueue` just before the executor (`queued`), the actions the executor dispatched
+  (`executed`, from the opt-in `ExecutedActionLog` resource: it includes what `UseItem` front-inserts inside the drain, and also actions it then refused or deferred), and a digest of sim state
+  (transforms, FSM states, NPC state, stats with modifiers and thresholds, global stats, inventories, targets, open panels and the active container,
+  `GameVariables` with sorted keys, the spawn registry and counter, delayed events, pending spawns, the clock; **not** velocities, `ActiveDialogue`,
+  the merchant stock, cooldowns or entities without a `SpawnId`). Floats are compared as bits; no `Entity` id may appear. `Record::hash` is FNV-1a over a canonical encoding, never `DefaultHasher`.
+- **Perturbations**, applied **every tick** (a one-shot perturbation is undone by the first component or spawn the script adds: the despawn-timer and spawn-burst
+  scenarios were green by construction until this was fixed): P1 re-appends every `SpawnId` entity's table row (insert then remove an inert marker; seed 0 is a
+  full reverse, which flips every pair, other seeds shuffle), which changes the order a query walks within an archetype; P2 puts an inert tag on a subset chosen by
+  a hash of the `SpawnId` and the seed (runtime spawns included), which changes the archetype order; P0 churns entity ids before the scene exists (it changes ids
+  only and must change nothing: a test pins that it does not move query order, which is why P0 alone cannot find D4 bugs); P3 runs `FixedUpdate` on the
+  single-threaded executor in one `App` and the multi-threaded one in another (a stand-in for the web build).
+- **Canaries**: a std `HashMap` loop (24 entries) and a query-order loop must both be reported as differences, so the harness can fail and can see query
+  order. A recorder-invariance test checks the recorder adds no conflict and does not change the final state.
+- **Scenarios**: S2 loads the real `3rd_person_game_demo` main scene headless (recipe: `init_asset::<ColorMaterial>()`, one `app.update()` before
+  `LoadingScene`, the real catalogs, and path-loaded behaviours **replaced by pre-added handles**: a path load is dropped in a headless `App`, which
+  would leave every behaviour inert and the test falsely green). Ties are built by mirroring entities around a player at bit-equal distances.
+  S3 is a Replace load with delayed events and spawns pending.
+
+What a green run does **not** prove: only the listed scenarios are covered; `Commands` apply order and system topology are not perturbed (installing the recorder
+itself shifts the topological order of unordered systems; the invariance test compares the end state); fresh `App`s share no archetype history; a race between unordered systems on the multi-threaded executor fails at
+random, not every time (the conflict dump `conflict_dump_unordered_fixed_update_pairs_on_sim_state` lists unordered engine pairs that share sim state:
+none today); click-select, gamepad connection order (it sorts by `Entity` index on purpose, so P0 changes it: connect pads before perturbing), asset
+arrival timing (behavior-asymmetry B) and Rapier contact order are outside it. Add a scenario by writing a setup (with `load_demo_scene`) and a script
+and calling `check_ties(setup, script)`; assert in the test that the scenario did something (the tab-target and NPC tests first passed vacuously).
+
+Sites found (each held as an ignored test until D4 sorts it by `SpawnId`; `-- --ignored` shows the diff): stat threshold events (`stats.rs` ~116), NPC event
+emission (`npc.rs` ~236), the NPC's nearest visible player (`npc.rs` ~118-160), `interactable_system` (`interactable.rs` ~79), the Tab-target distance tie
+(`targeting.rs` ~415), `despawn_timer_system` (`despawn_timer.rs` ~53) and the entry actions of behaviours resolving on one tick
+(`resolve_pending_behaviors_system`, `entity_spawner.rs` ~582-616). Not swept (status unknown): the entity FSM outer loop, `dialogue_tick_system`, the stat modifier
+expiry loop (`stats.rs` ~20), `collectible`/`trigger_zone` (Rapier order).
 
 ### Backend responses are per-client inputs 🧭
 Replies from the online backend (sign-in, leaderboard rows, later cloud saves and lobbies) arrive when the server answers, at a
@@ -248,13 +284,13 @@ when the latch already holds it. Rules:
 - the scene stream and `backend_glue` stay in `Update`, after the tick (the interpreters, the executor, `apply_sim_clock`, the stat recompute and the spawn
   drain moved into the tick in Phase 4c); what they write is read by the next tick. **`scene.ready` is first:** `spawn_scene_v2` stamps one watermark per
   stream where it writes `Ready` (`SceneReadyWatermark`), and the interpreters read a `Ready` step in four phases (old UI/game leftovers, the scene events, new
-  UI, new game); the state-machine interpreter front-inserts the first part into the `ActionQueue`. The D5 observation point sees the raw order;
+  UI, new game); the state-machine interpreter front-inserts the first part into the `ActionQueue`. The D5 recorder reads through the same step reader, so it sees interpretation order;
 - **payloads** travel with their event and nothing outlives the first tick that reads it: the bag menu's quantities (`menu_action`, a `Vec`) and the hot-join
   pad (`PendingJoinGamepad`, one join per tick window) are cleared at the end of every tick's `Execute` (`clear_tick_payloads_system`);
 - **the control tick** (`sim_tick::control_tick_system`) runs `FixedMain` once per frame while the clock is held (`!SimClock::is_running() ||
   Time<Virtual>::is_paused()`, a live read), so the always-run row (`target_auto_clear`, `resolve_pending_behaviors`, the dialogue sim half, the collision
   drain) keeps working; everything else sits behind the `SimActive` latch, `SimTick` does not advance, and `FixedPostUpdate`'s message-update signal still
-  fires. Events handled in a control tick have no `SimTick` of their own (Phase 5's recorder stamps the control-tick index);
+  fires. Events handled in a control tick have no `SimTick` of their own (the D5 recorder keys a record by `(SimTick, control_seq)`);
 - `tests/schedule_order_tests.rs` scans `Update`, `FixedUpdate`, `RunFixedMainLoop`, `FixedFirst` and `FixedLast` for ordering edges whose target
   has no system in that schedule (Bevy drops them silently), with a short allowlist.
 
@@ -271,6 +307,7 @@ This is intentionally short and factual.
 - 🧪 The runtime has a real fixed-tick gameplay+physics schedule (`FixedUpdate`, 64Hz, as of
   `deterministic_fixed_timestep.md` v1) but no canonical input-stream format, snapshot/replay, or
   RNG determinism yet.
+- 🧪 `tests/two_app_determinism_tests.rs` is the in-process determinism smoke test (D5, above); the cross-platform and replay pieces are still planned.
 - 🧭 No networking layer, rollback, or replay tooling is implemented yet.
 
 ## Milestone suggestions

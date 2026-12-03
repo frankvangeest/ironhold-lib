@@ -38,6 +38,9 @@ pub fn action_executor_system(
     mut game_events: MessageWriter<GameEvent>,
 ) {
     while let Some(action) = action_queue.pop() {
+        if let Some(log) = scene_state.executed_log.as_mut() {
+            log.0.push(action.clone());
+        }
         debug.last_action = format!("{:?}", action);
         match action {
             Action::LoadScene(path) => {

@@ -83,12 +83,12 @@
 //!   `SetUiVisible` in `scene.ready` flashes for about 1/60 s); **time resumes the step after** the executor released the pause (`Time<Virtual>` is
 //!   unpaused by `apply_sim_clock_system` in the control tick or the tick that follows the load).
 //!
-//! # Observation points for a two-`App` determinism test (D5)
-//! A recorder reading `MessageReader<UiEvent|GameEvent|SceneEvent>` placed `.in_set(GameplaySet::Interpret)
-//! .after(entity_fsm_interpreter_system)` in `FixedUpdate` sees the streams in the **raw** order (the interpreters reorder a `scene.ready` step: UI
-//! and game leftovers, scene events, new input); an `ActionQueue`
-//! snapshot taken `.after(flush_pending_intent_system).before(action_executor_system)` sees the step's complete push
-//! order. Both reference single-instance systems, so by-name edges are legal there.
+//! # Observation points for a two-`App` determinism test (D5, shipped: `tests/support/determinism.rs`)
+//! The recorder's event reader sits `.after(GameplaySet::Emit).before(GameplaySet::Interpret)` and reads the streams through
+//! `scene_ready_order::collect_step_events` with the `SceneReadyWatermark` (the interpreters reorder a `scene.ready` step; a raw read would not match).
+//! Its `ActionQueue` snapshot sits `.after(default_panel_actions_system).before(action_executor_system)` and sees the step's complete push order,
+//! but not what the executor front-inserts (`UseItem`): the opt-in `ExecutedActionLog` resource records the actions the executor really ran.
+//! The digest runs in `FixedLast`. All of them are ungated, so a control tick is recorded too.
 
 use bevy::prelude::*;
 

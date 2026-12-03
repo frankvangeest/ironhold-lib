@@ -11,6 +11,23 @@ use crate::schema::Action;
 #[derive(Resource, Default)]
 pub struct ActionQueue(pub VecDeque<Action>);
 
+/// Opt-in record of every action `action_executor_system` dispatched, in dispatch order. It is logged when the action is popped, before the `match`: it also holds
+/// actions the executor then refused (a missing target) or only deferred (`Spawn`, `LoadScene`).
+///
+/// Absent by default: the executor does one `Option` check per action and nothing else. A test or the determinism harness inserts it
+/// (`app.insert_resource(ExecutedActionLog::default())`) to read the *executed* stream, which a snapshot of `ActionQueue` taken before
+/// the executor cannot give: `Action::UseItem` front-inserts its item's actions inside the drain (`push_front_all`), so they only show
+/// up here. The reader clears it (`take`); nothing in the engine does. Never read it from gameplay code.
+#[derive(Resource, Default, Debug)]
+pub struct ExecutedActionLog(pub Vec<Action>);
+
+impl ExecutedActionLog {
+    /// Returns what was logged since the last call and empties the log.
+    pub fn take(&mut self) -> Vec<Action> {
+        std::mem::take(&mut self.0)
+    }
+}
+
 impl ActionQueue {
     pub fn push(&mut self, action: Action) {
         self.0.push_back(action);
