@@ -506,3 +506,65 @@ fn the_recorder_does_not_change_the_final_state() {
     };
     assert_eq!(end_state(false), end_state(true));
 }
+
+/// `entity.attacked` with two players at a bit-equal distance: the NPC must pick the lowest `SpawnId` (`nearest_player_pos`, a D4-style tie-break that
+/// already exists). This is the scenario the plan's mutation check breaks.
+#[test]
+fn s2_an_attacked_npc_picks_the_lowest_spawn_id_of_two_equidistant_players() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        let second = app.world_mut().spawn((
+            SpawnId("player_02".to_string()),
+            Transform::default(),
+            player_controller(),
+            PlayerTarget::default(),
+        )).id();
+        app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_02".to_string(), second);
+        place(app, "player_01", Vec3::new(-10.0, 0.0, 0.0));
+        place(app, "player_02", Vec3::new(10.0, 0.0, 0.0));
+        place(app, "snake_01", Vec3::new(0.0, 0.0, 0.0));
+    };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        place(app, "player_01", Vec3::new(-10.0, 0.0, 0.0));
+        place(app, "player_02", Vec3::new(10.0, 0.0, 0.0));
+        place(app, "snake_01", Vec3::new(0.0, 0.0, 0.0));
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::EmitEvent("entity.attacked:snake_01".to_string()));
+        idle(app, 64);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let moved = a.last().unwrap().digest.iter().find(|d| d.starts_with("ent[snake_01]")).cloned().unwrap_or_default();
+    assert!(!moved.contains("pos=00000000,"), "the snake must have moved toward a player, or this test is vacuous: {moved}");
+    check_ties(setup, script);
+}
+
+/// Two players at a bit-equal distance, both inside the snake's detection radius and field of view: `find_nearest_visible_player` keeps the first of
+/// a tie in query order (`npc.rs` ~118-160, strict `<`, no `SpawnId` tie-break), so which player the snake chases follows the row order (D4).
+#[test]
+#[ignore = "D4: NPC nearest visible player tie (npc.rs ~118-160)"]
+fn s2_npc_detection_between_two_equidistant_players() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        let second = app.world_mut().spawn((
+            SpawnId("player_02".to_string()),
+            Transform::default(),
+            player_controller(),
+            PlayerTarget::default(),
+        )).id();
+        app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_02".to_string(), second);
+    };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        // Re-place right before the run: both players mirrored about the snake's forward axis (inside its field of view), the snake at the origin.
+        place(app, "snake_01", Vec3::ZERO);
+        let snake = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities["snake_01"];
+        let (fwd, right) = { let t = app.world().entity(snake).get::<Transform>().unwrap(); (Vec3::from(t.forward()), Vec3::from(t.right())) };
+        place(app, "player_01", fwd * 5.0 - right * 3.0);
+        place(app, "player_02", fwd * 5.0 + right * 3.0);
+        idle(app, 64);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let moved = a.last().unwrap().digest.iter().find(|d| d.starts_with("ent[snake_01]")).cloned().unwrap_or_default();
+    assert!(!moved.contains("pos=00000000,"), "the snake must have reacted to a player, or this test is vacuous: {moved}");
+    check_ties(setup, script);
+}
