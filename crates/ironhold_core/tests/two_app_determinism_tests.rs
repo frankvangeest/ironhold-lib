@@ -371,3 +371,138 @@ fn s2_two_despawn_timers_expire_on_one_tick() {
     assert!(!last.digest.iter().any(|d| d.starts_with("ent[chest_01]")) && !last.digest.iter().any(|d| d.starts_with("ent[chest_swords_01]")), "both chests must have despawned, or this test is vacuous");
     check_ties(setup, script);
 }
+
+// ── S3 and the spawn burst ─────────────────────────────────────────────────────────────────────────────────────────────
+
+use ironhold_core::runtime::scene_manager::ReplaceLoad;
+
+fn spawn_burst(prefix: &str, n: usize) -> Vec<Action> {
+    (0..n)
+        .rev() // the later ids first: a loop that is sorted by luck still shows
+        .map(|i| Action::Spawn {
+            prefab: "enemy_snake".to_string(),
+            id: Some(format!("{prefix}{i}")),
+            position: Some((i as f32 * 2.0, 0.0, 20.0)),
+            spawn_point: None,
+            yaw_deg: None,
+            at_entity: None,
+        })
+        .collect()
+}
+
+/// More spawns than `SPAWNS_PER_TICK` in one batch: the drain order and the ids it assigns must not depend on anything but the queue.
+#[test]
+fn s2_a_spawn_burst_over_the_per_tick_limit() {
+    let setup = load_demo_scene;
+    let script = |app: &mut App| {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        for a in spawn_burst("burst_", 7) {
+            q.push(a);
+        }
+        idle(app, 6);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let last = a.last().unwrap();
+    assert!(last.digest.iter().any(|d| d.starts_with("ent[burst_6]")), "the burst must have spawned (is `enemy_snake` still a prefab?)");
+    check_ties(setup, script);
+}
+
+/// A Replace load with delayed events and spawns pending (Decision 3 of the 4b/4c round: the old scene's queues must not reach the new one).
+#[test]
+fn s3_a_replace_load_with_delayed_events_and_spawns_pending() {
+    let setup = load_demo_scene;
+    let script = |app: &mut App| {
+        {
+            let mut q = app.world_mut().resource_mut::<ActionQueue>();
+            q.push(Action::EmitEventAfterDelay { event: "late.b".to_string(), delay_secs: 2.0 });
+            q.push(Action::EmitEventAfterDelay { event: "late.a".to_string(), delay_secs: 2.0 });
+            for a in spawn_burst("old_", 5) {
+                q.push(a);
+            }
+            q.push(Action::LoadScene("scenes/next.scene.ron".to_string()));
+        }
+        // Frames until the executor's tick has taken the request.
+        for _ in 0..8 {
+            app.update();
+            if *app.world().resource::<ReplaceLoad>() != ReplaceLoad::Idle {
+                break;
+            }
+        }
+        // What the asset server would do once the new scene has loaded: an in-memory scene under the handle the executor inserted.
+        let scene: GameSceneV2 = ron::de::from_str("(schema_version: 2, entities: [], ui: [])").unwrap();
+        let h = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+        app.world_mut().insert_resource(SceneHandleV2(h));
+        idle(app, 6 * 64);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let last = a.last().unwrap();
+    assert!(!last.digest.iter().any(|d| d.starts_with("ent[old_") || d.starts_with("ent[zombie_01]")), "the old world must be gone");
+    assert!(!a.iter().any(|r| r.events.iter().any(|e| e == "late.a")), "a delayed event of the old scene must not fire in the new one");
+    check_ties(setup, script);
+}
+
+// ── The recorder must not change what it observes; the conflict dump ───────────────────────────────────────────────────
+
+fn fixed_report(with_recorder: bool) -> support::UpdateReport {
+    let mut app = setup_test_app();
+    if with_recorder {
+        install_recorder(&mut app);
+    }
+    support::inspect_schedule(&mut app, FixedUpdate)
+}
+
+fn engine_order(r: &support::UpdateReport) -> Vec<String> {
+    r.order.iter().filter(|n| n.contains("ironhold_core::")).cloned().collect()
+}
+
+#[test]
+fn the_recorder_adds_no_ordering_change_and_no_conflict_to_fixed_update() {
+    let without = fixed_report(false);
+    let with = fixed_report(true);
+    // The topological order of *unordered* systems may shift when systems are added (the recorder's registration changes the tie-break), and that
+    // is allowed: unordered systems with no data conflict cannot see each other's order. So compare the set, not the sequence; the conflicts below
+    // prove no unordered pair shares data, and `the_recorder_does_not_change_the_final_state` proves the outcome end to end.
+    let sorted = |r: &support::UpdateReport| { let mut v = engine_order(r); v.sort(); v };
+    assert_eq!(sorted(&without), sorted(&with), "the recorder must not add, remove or rename an engine system");
+    let is_recorder = |n: &str| n.contains("record_");
+    let engine_conflicts = |r: &support::UpdateReport| -> Vec<(String, String, Vec<String>)> {
+        r.conflicts.iter().filter(|(a, b, _)| !is_recorder(a) && !is_recorder(b)).cloned().collect()
+    };
+    assert_eq!(engine_conflicts(&without), engine_conflicts(&with), "the recorder must not change the engine's own conflicts");
+    let own: Vec<_> = with.conflicts.iter().filter(|(a, b, _)| is_recorder(a) || is_recorder(b)).collect();
+    assert!(own.is_empty(), "the recorder must not be ambiguous with any system: {own:#?}");
+}
+
+/// The conflict dump (plan Task): unordered data conflicts between engine `FixedUpdate` systems on simulation state. `schedule_order_tests`
+/// only proves there are none on the message and clock resources; a conflict on `StatMap`, `Transform`, `GameVariables`, ... is a flake
+/// source on the multi-threaded executor. Printed, not asserted: the list is the input for D3/D4 follow-ups (run with `--nocapture`).
+#[test]
+fn conflict_dump_unordered_fixed_update_pairs_on_sim_state() {
+    let r = fixed_report(false);
+    let sim = ["StatMap", "Transform", "GameVariables", "SpawnRegistry", "PlayerTarget", "Inventory", "NpcAgent", "CurrentTarget", "DelayedEventQueue"];
+    let hits: Vec<_> = r
+        .conflicts
+        .iter()
+        .filter(|(a, b, ids)| a.contains("ironhold_core::") && b.contains("ironhold_core::") && ids.iter().any(|i| sim.iter().any(|s| i.contains(s))))
+        .collect();
+    println!("CONFLICT DUMP: {} unordered engine pair(s) conflict on sim state", hits.len());
+    for (a, b, ids) in &hits {
+        println!("  {} <-> {} on {:?}", support::UpdateReport::short(a), support::UpdateReport::short(b), ids);
+    }
+}
+
+/// The end-to-end invariance: the same scripted run with and without the recorder ends in the same digest.
+#[test]
+fn the_recorder_does_not_change_the_final_state() {
+    let end_state = |with_recorder: bool| -> Vec<String> {
+        let mut app = setup_test_app();
+        if with_recorder {
+            install_recorder(&mut app);
+        }
+        app.update();
+        s2_kill_one_script(&mut app);
+        idle(&mut app, 6 * 64);
+        digest(app.world_mut())
+    };
+    assert_eq!(end_state(false), end_state(true));
+}
