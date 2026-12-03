@@ -38,6 +38,14 @@ fn run(
     app.world_mut().remove_resource::<Recorder>().unwrap().records
 }
 
+/// A readable failure: the first differing record, both sides, printed as text (not the escaped `Debug` of an `Option<String>`).
+fn assert_same(what: &str, a: &[Record], b: &[Record]) {
+    if let Some(d) = first_diff(a, b) {
+        panic!("{what}: the two runs differ
+{d}");
+    }
+}
+
 // ── Canaries: the harness must be able to fail ─────────────────────────────────────────────────────────────────────────
 
 #[derive(Resource)]
@@ -124,4 +132,107 @@ fn the_fnv_hash_is_pinned() {
     h.str("ironhold");
     h.u64(42);
     assert_eq!(h.finish(), 3781329231250592360); // cross-checked with an independent FNV-1a implementation (Python)
+}
+
+// ── S2: the real 3rd_person_game_demo main scene ───────────────────────────────────────────────────────────────────────
+// Recipe from the D5 spike (see the plan): `init_asset::<ColorMaterial>`, one frame before `LoadingScene`, real catalogs, and the
+// path-loaded behaviours replaced by pre-added handles (a path load is dropped headless, which would make every FSM inert).
+
+use ironhold_core::runtime::{ActionQueue, LoadedAssetCatalog, LoadedPrefabCatalog, PendingBehavior, PrefabKey, SceneHandleV2};
+use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog};
+use ironhold_core::schema::{Action, AppState, GameSceneV2, ProjectConfig, ProjectConfigHandle, StateMachineAsset};
+
+const DEMO: &str = "../../assets/projects/3rd_person_game_demo";
+
+fn ron_opts() -> ron::Options {
+    ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+}
+
+fn read<T: serde::de::DeserializeOwned>(path: &str) -> T {
+    let s = std::fs::read_to_string(format!("{DEMO}/{path}")).unwrap_or_else(|e| panic!("{path}: {e}"));
+    ron_opts().from_str(&s).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// Loads the demo's main scene and gives every path-loaded behaviour a pre-added asset. Identical in every App.
+fn load_demo_scene(app: &mut App) {
+    app.init_asset::<ColorMaterial>(); // pixel stat bars panic without it
+    let prefabs: PrefabCatalog = read("prefabs/prefabs.ron");
+    let assets: AssetCatalog = read("assets.ron");
+    app.world_mut().insert_resource(LoadedPrefabCatalog(prefabs.clone()));
+    app.world_mut().insert_resource(LoadedAssetCatalog(assets));
+    let cfg = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1,
+        initial_scene: "scenes/main.scene.ron".to_string(),
+        ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(cfg));
+    let scene: GameSceneV2 = read("scenes/main.scene.ron");
+    let h = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(h));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update(); // spawn_scene_v2 runs; the behaviours are still PendingBehavior here (the path load has not been dropped yet)
+    let w = app.world_mut();
+    let pending: Vec<(Entity, String)> = {
+        let mut q = w.query::<(Entity, &PendingBehavior, &PrefabKey)>();
+        q.iter(w).map(|(e, _, k)| (e, k.0.clone())).collect()
+    };
+    assert!(!pending.is_empty(), "the demo scene must have behaviours to pre-add (spike: 6)");
+    for (e, key) in pending {
+        let path = prefabs.prefabs[&key].behavior.clone().unwrap();
+        let fsm: StateMachineAsset = read(&path);
+        let handle = w.resource_mut::<Assets<StateMachineAsset>>().add(fsm);
+        w.entity_mut(e).insert(PendingBehavior(handle));
+    }
+    app.update(); // behaviours resolve, entry actions queue
+}
+
+fn kill_both_zombies(app: &mut App) {
+    // The same tick, the later id first: a loop that happens to be sorted by luck still shows.
+    let mut q = app.world_mut().resource_mut::<ActionQueue>();
+    q.push(Action::ModifyStat { key: "zombie_02.health".to_string(), delta: -500.0 });
+    q.push(Action::ModifyStat { key: "zombie_01.health".to_string(), delta: -500.0 });
+}
+
+fn s2_kill_script(app: &mut App) {
+    load_demo_scene(app);
+    kill_both_zombies(app);
+}
+
+/// FOUND BY D5 (2026-12-03): with two same-prefab monsters dying on one tick, the order of the `stat.<id>.health.depleted` events (and so of
+/// every action and delayed event after them) follows the `StatMap` query order, which row/archetype perturbation changes. Site: the
+/// threshold loop in `stats.rs` (D4). Remove the `ignore` when D4 sorts that loop by `SpawnId`.
+#[test]
+#[ignore = "D4: stat threshold/expiry loop order (stats.rs ~116)"]
+fn s2_two_zombies_die_on_one_tick_identically_under_row_and_archetype_perturbation() {
+    let frames = 6 * 64; // six seconds: death anim, corpse swap, overlap timers
+    let a = run(frames, s2_kill_script, |_| {}, None);
+    assert!(a.iter().any(|r| r.events.iter().any(|e| e.contains("zombie_01"))), "the script must kill something: {:?}", a.len());
+    for (name, seed) in [("P1 seed 11", 11u64), ("P1 seed 22", 22), ("P1 seed 33", 33)] {
+        let b = run(frames, s2_kill_script, |w| perturb_rows(w, seed), None);
+        assert_same(name, &a, &b);
+    }
+    let c = run(frames, s2_kill_script, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None);
+    assert_same("P1+P2+P0", &a, &c);
+}
+
+fn s2_kill_one_script(app: &mut App) {
+    load_demo_scene(app);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::ModifyStat { key: "zombie_01.health".to_string(), delta: -500.0 });
+}
+
+/// No tie, so the order must not matter: one zombie dies, swaps to a corpse (a dynamic spawn with a counter id), overlap timers run.
+#[test]
+fn s2_one_zombie_dies_identically_under_every_perturbation() {
+    let frames = 6 * 64;
+    let a = run(frames, s2_kill_one_script, |_| {}, None);
+    assert!(a.iter().any(|r| r.executed.iter().any(|x| x.contains("Spawn {"))), "the corpse swap must have spawned something");
+    for (name, seed) in [("P1 seed 11", 11u64), ("P1 seed 22", 22)] {
+        assert_same(name, &a, &run(frames, s2_kill_one_script, |w| perturb_rows(w, seed), None));
+    }
+    assert_same("P1+P2+P0", &a, &run(frames, s2_kill_one_script, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None));
+    // P3: single-threaded versus multi-threaded executor (a stand-in for web). A race fails at random: a green run is not proof.
+    let st = run(frames, s2_kill_one_script, |_| {}, Some(ExecutorKind::SingleThreaded));
+    let mt = run(frames, s2_kill_one_script, |_| {}, Some(ExecutorKind::MultiThreaded));
+    assert_same("P3 single vs multi", &st, &mt);
+    assert_same("P3 single vs default", &a, &st);
 }
