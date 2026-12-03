@@ -30,3 +30,16 @@ Facts verified at `1d18ed4` (2026-12-03) while reviewing `planning/features/d5_t
   (entry_actions in query order), `stat_modifier_system` per-entity expiry, collision-queue order (Rapier handle order).
 
 Related: [[deterministic-container-facts]], [[fixed-tick-pipeline-facts]], [[determinism-networking]]
+
+**Code review of the shipped harness (2026-12-03, `feature/d5_two_app_determinism_smoke`):**
+- **One-shot perturbation is erased by runtime inserts.** P1/P2 run once before the script; any query over a component inserted at runtime
+  (`DespawnTimer` via `SetDespawnTimer`, behaviour resolve, corpse/burst spawns) gets row/archetype order from command-apply order = action order,
+  so those sites are green *by construction* (the despawn-timer and burst "tie" tests cannot fail on query order). Fix shape: re-apply P1 every
+  tick from a seeded `FixedFirst` system and/or an `On<Add, SpawnId>` observer.
+- **"Unordered + no data conflict => order unobservable" is false for Commands**: `ApplyDeferred` applies buffers in topological index order, so a
+  registration change (the recorder, a cfg/feature system) reorders spawns/inserts -> rows, archetype creation, ids. `conflicting_systems()` does
+  not see Commands. Cheap evidence: a P4 that registers inert no-op systems to shift tie-breaks.
+- `ExecutedActionLog` logs at pop, before the match: it is "dispatched", including refused (`continue`) and deferred (Spawn, LoadScene) actions.
+- Digest omits `LoadedStats`, `CooldownMap`, `CurrentTarget`, `NpcAgent`, `ActiveDialogue`, `MerchantStockState` (keyed by `Entity`!),
+  velocities, non-`SpawnId` entities. `PlayerTarget` is `Option<String>` (no id leak). `StatMap`/`LoadedStats` are `IndexMap`.
+- The digest lives in `tests/support` and reads RON with `std::fs`: unusable in a browser; the cross-platform harness needs it in core.

@@ -58,3 +58,4 @@
 - [SimInput latch (fixed tick Phase 2)](project_sim_input_latch.md) — capture/frame idle alloc-free; 3 trivial per-tick systems; InFixedMain flag systems now debug-only (fixed in 4b); aim is a level kept across ticks
 - [Capture layer (fixed tick Phase 3)](project_capture_layer.md) — 6 UI systems in RunFixedMainLoop (bevy-forced SingleThreaded); no Commands = no sync point; WASM-neutral
 - [Fixed tick 4b+4c](project_fixed_tick_4bc.md) — control tick = FixedMain/held frame (menus too); SPAWNS_PER_TICK=2 catch-up amplifier (32/frame); idle alloc-free; step-event collect runs 2x
+- [ExecutedActionLog (D5)](project_executed_action_log.md) — opt-in Option<ResMut> in executor; absent = 1 branch/action, ~0 size; real cost is pre-existing last_action format!

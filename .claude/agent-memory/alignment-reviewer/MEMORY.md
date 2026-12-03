@@ -64,3 +64,4 @@
 - [SimInput edge latch (fixed tick Phase 2+3)](sim_input_latch_pattern.md) — RON-neutral latch; Phase 3 capture layer + Replace-load clear; button_system has no AppState gate (load-frame window)
 - [Restriction-lift doc sweep](restriction_lift_doc_sweep.md) — a fix that lifts a "don't combine X+Y" rule must purge every copy; docs/20 field row is the usual miss (trigger_zone mass)
 - [Action trace log level](action_trace_log_level_pattern.md) — per-action logs are debug! behind ?log=debug/RUST_LOG; nothing automated reads log text; designer-doc gap
+- [D5 harness + ExecutedActionLog hook](determinism_harness_observer_hook_pattern.md) — opt-in observer-hook acceptance test; confirmed vs unswept D4 query-order sites; threshold-vs-expiry conflation
