@@ -1,6 +1,6 @@
 # Feature: D5 - in-process two-`App` determinism smoke test
 
-_Status: Ready (plan-review round 1 done 2026-12-03; Frank accepted all recommendations to Open questions 1-6 on 2026-12-03)_
+_Status: Done (2026-12-03)_
 _Planned at: `1d18ed4` (2026-12-03)_
 
 ## What
@@ -193,3 +193,19 @@ and the lowest-index `PendingJoinGamepad` rule; connect pads before any perturba
   action log is identical.
 - Given the D4 sweep, then every named site (including the four the backlog does not name) has a recorded pass or an `#[ignore = "D4: <site>"]` test (per Question 1).
 - Given the new files, then `cargo test -p ironhold_core --test two_app_determinism_tests` passes alone, the full one-at-a-time loop passes, and `cargo check -p ironhold_cli` is clean.
+
+## Results (2026-12-03)
+- Shipped as planned, with the Q2 B engine hook (`ExecutedActionLog`); S1 (synthetic ties) was folded into S2's tie scenarios on the real demo scene. 12 tests run green, 7 `#[ignore = "D4: ..."]` tests hold the findings (all 7 fail when run with `--ignored`).
+- Sites found: stat threshold events, NPC event emission, NPC nearest visible player, `interactable_system`, Tab-target tie, and (after the review made the perturbation continuous) `despawn_timer_system` and `resolve_pending_behaviors` entry actions. Passing with a non-vacuous check: one zombie death and
+  corpse swap (P1, P2, P0, P3), a Replace load with delayed events and spawns pending, an attacked NPC between two
+  equidistant players (mutation check: removing the `SpawnId` tie-break in `nearest_player_pos` fails it).
+- Lessons: two scenarios first passed vacuously (Tab picked nothing; physics bodies settle on different heights, which breaks a bit-equal tie), so every scenario asserts that it did something
+  and places the tied entities right before the action. The recorder shifts the topological order of unordered systems when installed (the invariance test compares the set, the conflicts and the
+  final state instead of the sequence). The conflict dump found no unordered engine pair that shares sim state.
+- Not done (logged in the backlog): cadence equivalence, a gamepad scenario, click-select, `UseItem` through a scenario, the stat-modifier-expiry and `collectible`/`trigger_zone` sites.
+- **Code-review round (2026-12-03):** the architect and debug-detective found that the one-shot perturbation was undone by the first runtime insert (the despawn-timer and burst tests were
+  green by construction) and that runtime spawns had inert path-loaded behaviours. Fixed: P1/P2 re-apply every tick, a seed-0 full reverse, P0 before the scene, a `FixedFirst` swap of every
+  `PendingBehavior` for a pre-added handle, a wider digest (global stats, current target, NPC state, modifier details, panels, container, watermark), vacuity checks on the NPC and interact
+  tests, an entity-id leak test over every section of a real scene, the conflict dump asserted empty. Both tests then went red and are now ignored D4 sites. Mutation check re-run: killed.
+- Sites D5 did not sweep (status unknown): entity FSM outer loop, `dialogue_tick_system`, stat modifier expiry, `collectible`/`trigger_zone`. Acceptance criterion "every named site has a pass or
+  an ignored test" is therefore only partly met; the D4 backlog entry lists them.
