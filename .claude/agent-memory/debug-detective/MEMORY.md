@@ -124,3 +124,5 @@
 - [Playwright queries grant user activation](project_playwright_queries_grant_user_activation.md) — evaluate/inner_text/wait_for_selector set hasBeenActive; AudioContext made after any query starts running
 - [Executor in tick splits scene events](project_executor_in_tick_scene_event_split.md) — 4c: Unloading/Requested read before spawn at <=64 Hz, with Ready at 144 Hz; scene.requested overlay = stuck LoadingScene
 - [Aim sample re-applies hidden target](project_aim_sample_reapplies_hidden_target.md) — 4b applier checks registry not Visibility; multi-tick frame re-selects a just-hidden dummy
+- [Query order != Entity id order](project_query_order_vs_entity_id_perturbation.md) — throwaway spawn/despawn only recycles ids LIFO; reorder rows via marker insert/remove; pad index sorts flip
+- [Headless behavior-by-path loads fail](project_headless_behavior_path_loads_fail.md) — spawn_scene_v2 behaviors never activate in setup_test_app; repo-root file_path makes them async (2-App divergence)
