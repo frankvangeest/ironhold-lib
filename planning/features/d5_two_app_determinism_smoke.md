@@ -94,8 +94,17 @@ tie-break with a unit test of an extracted pure function (a D4 redesign candidat
 **Failure output:** the first differing key, both records, the scenario and the perturbation seeds. A diff, not a bare `assert_eq!`.
 
 ## Tasks
-- [ ] Spike first: (a) can a test `App` run `spawn_scene_v2` for a real project scene (injected `GameSceneV2`/`ProjectConfig`), and which assets are inert;
-      (b) the asset-load barrier. Record the answers here.
+- [x] **Spike result (2026-12-03, throwaway `tests/d5_spike.rs`, deleted):**
+      (a) YES: a `setup_test_app()` App runs the real `3rd_person_game_demo` `scenes/main.scene.ron` through `spawn_scene_v2` and spawns 14 `SpawnId` entities
+      (anvil, chests, loot display, merchant, npc, seal door, 2 snakes, 2 spiders, 2 zombies, ground). Recipe (all four are needed): `init_asset::<ColorMaterial>()`
+      (pixel stat bars panic without it); **one `app.update()` before setting `NextState(LoadingScene)`** (Startup sets `LoadingProject` and overrides it otherwise);
+      insert `LoadedPrefabCatalog`/`LoadedAssetCatalog` parsed from the real RON (IMPLICIT_SOME options) plus `ProjectConfigHandle` and `SceneHandleV2` with
+      pre-added assets; then `InGame` is reached on frame 1. The main scene has no player: spawn players by hand.
+      (b) Path-loaded behaviours are dropped, not delayed: 6 `PendingBehavior` after the spawn frame, 0 pending and 0 resolved a frame later (load fails, entity
+      silently loses its FSM). **Barrier recipe that works deterministically:** right after the spawn frame, before the next `update()`, replace each
+      `PendingBehavior` with a pre-added `Assets<StateMachineAsset>` handle chosen via `PrefabKey` -> `prefab.behavior` (result: 6 resolved on the next frame, entry
+      actions queued). Do this identically in every App. Dialogue assets load by path on first interact (`dialogue.rs:139` checks `Failed`) and are inert the same
+      way: keep dialogue out of S2 unless the harness injects the handle too (decide when writing S2).
 - [ ] Engine hook, separate commit: `ExecutedActionLog` resource plus `Option<ResMut<ExecutedActionLog>>` in `action_executor_system` (use an existing `SystemParam`
       bundle if the parameter limit is hit); test that nested `UseItem` actions appear in order and that the system is unchanged when the resource is absent. Update
       `runtime/CLAUDE.md`/`capabilities` docs as needed. Needs the usual code-review (alignment, architect, debug) since it is engine code.
