@@ -110,6 +110,9 @@ pub fn digest(world: &mut World) -> Vec<String> {
         if let Some(f) = er.get::<EntityFsmState>() {
             let _ = write!(row, " fsm={}", f.current);
         }
+        if let Some(t) = er.get::<ironhold_core::capabilities::player::PlayerTarget>() {
+            let _ = write!(row, " target={:?}", t.0);
+        }
         if let Some(sm) = er.get::<StatMap>() {
             for (k, s) in sm.0.iter() {
                 let _ = write!(row, " stat.{k}={:08x}/{:08x}/m{}", s.current.to_bits(), s.effective.to_bits(), s.active_modifiers.len());

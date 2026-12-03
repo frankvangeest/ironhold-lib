@@ -17,12 +17,12 @@ use support::setup_test_app;
 mod determinism;
 use determinism::*;
 
-/// A run: build an App with the recorder, let `setup` populate it, apply the perturbation, then run `frames` frames.
-fn run(
-    frames: usize,
+/// A run: build an App with the recorder, let `setup` populate it, apply the perturbation, then run `script` (which drives the frames).
+fn run_with(
     setup: impl Fn(&mut App),
     perturb: impl Fn(&mut World),
     executor: Option<ExecutorKind>,
+    script: impl Fn(&mut App),
 ) -> Vec<Record> {
     let mut app = setup_test_app();
     install_recorder(&mut app);
@@ -32,10 +32,22 @@ fn run(
     app.update(); // Startup sets `LoadingProject`; one frame before anything else
     setup(&mut app);
     perturb(app.world_mut());
-    for _ in 0..frames {
-        app.update();
-    }
+    script(&mut app);
     app.world_mut().remove_resource::<Recorder>().unwrap().records
+}
+
+/// `run_with` where the script is just `frames` idle frames.
+fn run(
+    frames: usize,
+    setup: impl Fn(&mut App),
+    perturb: impl Fn(&mut World),
+    executor: Option<ExecutorKind>,
+) -> Vec<Record> {
+    run_with(setup, perturb, executor, |app| {
+        for _ in 0..frames {
+            app.update();
+        }
+    })
 }
 
 /// A readable failure: the first differing record, both sides, printed as text (not the escaped `Debug` of an `Option<String>`).
@@ -235,4 +247,127 @@ fn s2_one_zombie_dies_identically_under_every_perturbation() {
     let mt = run(frames, s2_kill_one_script, |_| {}, Some(ExecutorKind::MultiThreaded));
     assert_same("P3 single vs multi", &st, &mt);
     assert_same("P3 single vs default", &a, &st);
+}
+
+// ── S2 ties: one site each, so a failure names its D4 site ─────────────────────────────────────────────────────────────
+
+use ironhold_core::capabilities::player::{CharacterController, PlayerTarget};
+use ironhold_core::schema::player::InputMap;
+
+fn player_controller() -> CharacterController {
+    let prefabs: PrefabCatalog = read("prefabs/prefabs.ron");
+    let inputs: InputMap = prefabs.prefabs["player_warrior"].components.inputs.clone().expect("player_warrior declares inputs");
+    CharacterController {
+        walk_speed: 5.0, run_speed: 8.0, rot_speed: 2.0, inputs, is_running: false, jump_velocity: 5.94,
+        double_jump_enabled: false, double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1, collider_radius: 0.4,
+        ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0,
+        idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
+    }
+}
+
+fn place(app: &mut App, id: &str, pos: Vec3) {
+    let e = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities[id];
+    app.world_mut().entity_mut(e).get_mut::<Transform>().unwrap().translation = pos;
+}
+
+/// The demo scene plus a player at the origin; each test then mirrors the entities under test around it (bit-equal distances).
+fn with_player(app: &mut App) {
+    load_demo_scene(app);
+    app.world_mut().spawn((
+        SpawnId("player_01".to_string()),
+        Transform::from_translation(Vec3::ZERO),
+        player_controller(),
+        PlayerTarget::default(),
+    ));
+    let player = app.world_mut().query_filtered::<Entity, With<CharacterController>>().single(app.world()).unwrap();
+    app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_01".to_string(), player);
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+    app.update();
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+}
+
+/// Checks a tie scenario against P1 (two seeds) and P1+P2+P0; the A run is unperturbed.
+fn check_ties(setup: impl Fn(&mut App) + Copy, script: impl Fn(&mut App) + Copy) {
+    let a = run_with(setup, |_| {}, None, script);
+    assert!(!a.is_empty());
+    for seed in [11u64, 22, 33] {
+        assert_same(&format!("P1 seed {seed}"), &a, &run_with(setup, |w| perturb_rows(w, seed), None, script));
+    }
+    assert_same("P1+P2+P0", &a, &run_with(setup, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None, script));
+}
+
+fn idle(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+/// FOUND BY D5 (2026-12-03): two NPCs that spot the player on one tick emit `npc.player_spotted:<id>` in query order (`npc.rs` event emission, D4).
+#[test]
+#[ignore = "D4: NPC event emission order (npc.rs ~236)"]
+fn s2_two_npcs_equidistant_from_one_player() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        place(app, "snake_01", Vec3::new(-5.0, 0.0, 0.0));
+        place(app, "snake_02", Vec3::new(5.0, 0.0, 0.0));
+        place(app, "spider_01", Vec3::new(0.0, 0.0, -5.0));
+        place(app, "spider_02", Vec3::new(0.0, 0.0, 5.0));
+    };
+    check_ties(setup, |app| idle(app, 3 * 64));
+}
+
+/// FOUND BY D5 (2026-12-03): one interact press with two containers in range emits `entity.interacted:<id>` in query order, so the
+/// last `OpenContainer` wins differently (`interactable.rs` ~79, D4).
+#[test]
+#[ignore = "D4: interactable_system order (interactable.rs ~79)"]
+fn s2_interact_with_two_chests_in_range() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
+    };
+    check_ties(setup, |app| { idle(app, 2); press(app, KeyCode::KeyF); idle(app, 4); });
+}
+
+/// FOUND BY D5 (2026-12-03): Tab with two targets at a bit-equal distance picks the first in query order (`targeting.rs` ~415: a stable sort by
+/// distance only), so the chosen target follows the row order (D4: tie-break by `SpawnId`).
+#[test]
+#[ignore = "D4: tab-target tie-break (targeting.rs ~415)"]
+fn s2_tab_target_with_two_equidistant_targets() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        place(app, "zombie_01", Vec3::new(-4.0, 0.0, 0.0));
+        place(app, "zombie_02", Vec3::new(4.0, 0.0, 0.0));
+    };
+    // Re-place both right before the press: the physics bodies settle on slightly different heights, which would break the tie.
+    let script = |app: &mut App| {
+        idle(app, 2);
+        place(app, "zombie_01", Vec3::new(-4.0, 0.0, 0.0));
+        place(app, "zombie_02", Vec3::new(4.0, 0.0, 0.0));
+        press(app, KeyCode::KeyT); // the demo's `target_next`
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    assert!(a.iter().any(|r| r.digest.iter().any(|d| d.contains("target=Some"))), "Tab must have picked a target, or this test is vacuous");
+    check_ties(setup, script);
+}
+
+#[test]
+fn s2_two_despawn_timers_expire_on_one_tick() {
+    let setup = load_demo_scene;
+    let script = |app: &mut App| {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        q.push(Action::SetDespawnTimer { entity: "chest_swords_01".to_string(), delay_secs: 1.0 });
+        q.push(Action::SetDespawnTimer { entity: "chest_01".to_string(), delay_secs: 1.0 });
+        idle(app, 3 * 64);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let last = a.last().unwrap();
+    assert!(!last.digest.iter().any(|d| d.starts_with("ent[chest_01]")) && !last.digest.iter().any(|d| d.starts_with("ent[chest_swords_01]")), "both chests must have despawned, or this test is vacuous");
+    check_ties(setup, script);
 }
