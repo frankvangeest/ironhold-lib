@@ -91,6 +91,11 @@ fn record_queue(queue: Res<ActionQueue>, mut rec: ResMut<Recorder>) {
     rec.pending_queued.extend(action_names(&queue));
 }
 
+fn stat_text(s: &ironhold_core::schema::stats::LiveStat) -> String {
+    let mods: Vec<String> = s.active_modifiers.iter().map(|m| format!("{}:{:?}", m.key, m.remaining_secs.map(f32::to_bits))).collect();
+    format!("{:08x}/{:08x}/cd{:08x}/{:?}/{mods:?}", s.current.to_bits(), s.effective.to_bits(), s.regen_cooldown.to_bits(), s.prev_threshold_states)
+}
+
 /// Builds the sim-state digest (sorted rows, floats as bits, no `Entity` ids).
 pub fn digest(world: &mut World) -> Vec<String> {
     let mut rows: Vec<String> = Vec::new();
@@ -113,15 +118,37 @@ pub fn digest(world: &mut World) -> Vec<String> {
         if let Some(t) = er.get::<ironhold_core::capabilities::player::PlayerTarget>() {
             let _ = write!(row, " target={:?}", t.0);
         }
+        if let Some(n) = er.get::<ironhold_core::capabilities::npc::NpcAgent>() {
+            let _ = write!(row, " npc={:?}/wp{}", n.state, n.current_waypoint);
+        }
         if let Some(sm) = er.get::<StatMap>() {
             for (k, s) in sm.0.iter() {
-                let _ = write!(row, " stat.{k}={:08x}/{:08x}/m{}", s.current.to_bits(), s.effective.to_bits(), s.active_modifiers.len());
+                let _ = write!(row, " stat.{k}={}", stat_text(s));
             }
         }
         if let Some(inv) = er.get::<Inventory>() {
             let _ = write!(row, " inv={:?}", inv.slots);
         }
         rows.push(row);
+    }
+    if let Some(g) = world.get_resource::<ironhold_core::schema::stats::LoadedStats>() {
+        for (k, v) in g.0.iter() {
+            rows.push(format!("global_stat[{k}]={}", stat_text(v)));
+        }
+    }
+    if let Some(t) = world.get_resource::<ironhold_core::capabilities::action_bar::CurrentTarget>() {
+        rows.push(format!("current_target={:?}", t.0));
+    }
+    if let Some(w) = world.get_resource::<SceneReadyWatermark>() {
+        rows.push(format!("watermark={w:?}"));
+    }
+    if let Some(u) = world.get_resource::<ironhold_core::capabilities::inventory::LoadedInventoryUi>() {
+        rows.push(format!("open_panels={:?}", u.open_panels));
+    }
+    if let Some(c) = world.get_resource::<ironhold_core::capabilities::inventory::LoadedContainerUi>() {
+        // The container's `SpawnId`, never its `Entity`.
+        let id = c.active_container.and_then(|e| world.get::<SpawnId>(e)).map(|s| s.0.clone());
+        rows.push(format!("active_container={id:?}"));
     }
     if let Some(inv) = world.get_resource::<PlayerInventory>() {
         rows.push(format!("player_inv={:?}", inv.slots));
@@ -187,6 +214,7 @@ pub fn install_recorder(app: &mut App) {
         ),
     );
     app.add_systems(FixedLast, record_close);
+    app.add_systems(FixedFirst, perturb_tick);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -220,9 +248,14 @@ impl Seeded {
 
 /// P1: insert then remove an inert marker on every `SpawnId` entity, in a seeded order. Removal appends the entity at the end of its
 /// table, so the query order within an archetype becomes the seeded order. Call after colliders exist, never before.
+/// Seed `0` is the full reverse of the current order (it flips every same-table pair, where a seeded shuffle flips a given pair only half the time).
 pub fn perturb_rows(world: &mut World, seed: u64) {
     let mut ents: Vec<Entity> = world.query_filtered::<Entity, With<SpawnId>>().iter(world).collect();
-    Seeded(seed).shuffle(&mut ents);
+    if seed == 0 {
+        ents.reverse();
+    } else {
+        Seeded(seed).shuffle(&mut ents);
+    }
     for e in &ents {
         world.entity_mut(*e).insert(PerturbMark);
     }
@@ -232,7 +265,8 @@ pub fn perturb_rows(world: &mut World, seed: u64) {
 }
 
 /// P2: a permanent inert tag on a seeded subset: those entities move to a different archetype, so the archetype order the queries
-/// walk changes (ties between entities of different prefabs). Never apply to physics bodies.
+/// walk changes (ties between entities of different prefabs). `only` picks the entities. Rapier keeps its own handles, so tagging a body after its
+/// collider exists is safe; a Rapier *contact order* difference that shows up as the first differing field is its own finding, not a D4 site.
 pub fn perturb_archetypes(world: &mut World, seed: u64, only: impl Fn(&World, Entity) -> bool) {
     let mut ents: Vec<Entity> = world.query_filtered::<Entity, With<SpawnId>>().iter(world).collect();
     Seeded(seed).shuffle(&mut ents);
@@ -241,6 +275,41 @@ pub fn perturb_archetypes(world: &mut World, seed: u64, only: impl Fn(&World, En
             world.entity_mut(*e).insert(PerturbTag);
         }
     }
+}
+
+/// Continuous perturbation: P1 and P2 re-applied at the start of every tick (`FixedFirst`), so components and entities that appear while the
+/// script runs (a `DespawnTimer`, a spawn burst, a corpse) are perturbed too. A one-shot perturbation is undone by the first runtime insert.
+#[derive(Resource)]
+pub struct ContinuousPerturb {
+    pub seed: u64,
+    pub tag_subset: bool,
+    ticks: u64,
+}
+
+/// Applies the first perturbation now and re-applies it every tick.
+pub fn perturb_continuous(world: &mut World, seed: u64, tag_subset: bool) {
+    world.insert_resource(ContinuousPerturb { seed, tag_subset, ticks: 0 });
+    perturb_tick(world);
+}
+
+fn perturb_tick(world: &mut World) {
+    let Some(mut c) = world.get_resource_mut::<ContinuousPerturb>() else { return };
+    c.ticks += 1;
+    let (seed, tag, ticks) = (c.seed, c.tag_subset, c.ticks);
+    if tag {
+        // A subset chosen by a hash of the `SpawnId` string and the seed: stable per entity, so a runtime spawn is tagged the first tick it is seen.
+        let ents: Vec<(Entity, String)> = world.query_filtered::<(Entity, &SpawnId), Without<PerturbTag>>().iter(world).map(|(e, id)| (e, id.0.clone())).collect();
+        for (e, id) in ents {
+            let mut h = Fnv::new();
+            h.u64(seed);
+            h.str(&id);
+            if h.finish() % 2 == 0 {
+                world.entity_mut(e).insert(PerturbTag);
+            }
+        }
+    }
+    // Seed 0 reverses every tick (a stable flip of every pair); other seeds shuffle with a seed that changes per tick.
+    perturb_rows(world, if seed == 0 { 0 } else { seed ^ ticks.wrapping_mul(0x9e3779b97f4a7c15) | 1 });
 }
 
 /// P0: id churn. Changes `Entity` ids only (never the query order), so it proves no id leaks into a record.
@@ -252,7 +321,7 @@ pub fn perturb_ids(world: &mut World, seed: u64) {
     }
 }
 
-/// P3: the executor kind of `FixedUpdate` (a stand-in for the single-threaded web build).
+/// P3: the executor kind of `FixedUpdate` only (the other schedules stay multi-threaded), so it is a partial stand-in for the single-threaded web build.
 pub fn set_fixed_executor(app: &mut App, kind: ExecutorKind) {
     app.edit_schedule(FixedUpdate, |s| {
         s.set_executor_kind(kind);

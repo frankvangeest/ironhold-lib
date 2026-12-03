@@ -11,7 +11,8 @@ use crate::schema::Action;
 #[derive(Resource, Default)]
 pub struct ActionQueue(pub VecDeque<Action>);
 
-/// Opt-in record of every action `action_executor_system` actually ran, in execution order.
+/// Opt-in record of every action `action_executor_system` dispatched, in dispatch order. It is logged when the action is popped, before the `match`: it also holds
+/// actions the executor then refused (a missing target) or only deferred (`Spawn`, `LoadScene`).
 ///
 /// Absent by default: the executor does one `Option` check per action and nothing else. A test or the determinism harness inserts it
 /// (`app.insert_resource(ExecutedActionLog::default())`) to read the *executed* stream, which a snapshot of `ActionQueue` taken before

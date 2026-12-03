@@ -653,3 +653,6 @@
   `every_ordering_target_resolves_in_its_schedule` scans `Update`, `FixedUpdate`, `RunFixedMainLoop`, `FixedFirst` and `FixedLast` only, so a move to `PostUpdate`, `Last` or `First` is not checked, and an allowlisted `Stats` would also hide another set whose `Debug` name is `Stats`. Iterate every schedule in `Schedules` and key the allowlist by schedule plus set type name.
 - **`button_system` has no `AppState` gate, so an old-scene authored button can fire on a Replace-load frame** _(observed at `7eb8ac6` 2026-11-23, fixed tick Phase 3 review)_
   The capture layer runs before `spawn_scene_v2` despawns the old UI, so a press-release-press inside one frame on the loading screen's old button emits its trigger after `scene.loaded`; it matches every earlier loading frame, but gate it with the same `InGame` check as the bag systems if a designer ever sees a stray trigger on a scene change.
+
+- **`action_executor_system` formats every action for `DebugState.last_action`, in release builds too** _(observed at `5341f81` 2026-12-03)_
+  What: `debug.last_action = format!("{:?}", action)` allocates a `String` per executed action; move it behind `cfg(debug_assertions)` or format it only when the debug overlay reads it. Why: the wasm-perf review of D5 found it costs more than the new `ExecutedActionLog` check; events are not per-frame, so it is low priority.

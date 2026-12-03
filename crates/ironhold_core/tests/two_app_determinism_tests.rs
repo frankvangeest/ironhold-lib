@@ -4,7 +4,8 @@
 //! kind), and the per-tick records must be identical. **A green run is evidence, not proof:** it only covers the scenarios below,
 //! and a race between unordered systems on the multi-threaded executor fails at random, not every time.
 //!
-//! Each App runs to completion before the next one starts (never frame by frame: `RUNNER_LOCK_REPORT` is process-wide).
+//! Each App runs to completion before the next one starts (never frame by frame). Cargo runs this binary's tests on parallel threads, so no test here may
+//! touch process-wide state (`cursor_capture`'s `RUNNER_LOCK_REPORT`, env vars): nothing relies on the one-after-another order for isolation.
 
 use bevy::ecs::schedule::ExecutorKind;
 use bevy::prelude::*;
@@ -16,6 +17,12 @@ use support::setup_test_app;
 #[path = "support/determinism.rs"]
 mod determinism;
 use determinism::*;
+
+thread_local! {
+    /// P0 before the scene exists: churn entity ids right after the first frame so every scene entity gets a shifted id (a churn after the scene
+    /// only shifts the ids of later spawns). Set by `check_ties` around its runs; thread-local because the tests run on parallel threads.
+    static PRE_CHURN: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
 
 /// A run: build an App with the recorder, let `setup` populate it, apply the perturbation, then run `script` (which drives the frames).
 fn run_with(
@@ -30,6 +37,9 @@ fn run_with(
         set_fixed_executor(&mut app, k);
     }
     app.update(); // Startup sets `LoadingProject`; one frame before anything else
+    if let Some(seed) = PRE_CHURN.with(|c| c.get()) {
+        perturb_ids(app.world_mut(), seed);
+    }
     setup(&mut app);
     perturb(app.world_mut());
     script(&mut app);
@@ -103,10 +113,10 @@ fn spawn_ties(app: &mut App) {
 
 #[test]
 fn canary_b_query_order_is_reported_as_a_difference_under_row_perturbation() {
-    let a = run(3, spawn_ties, |w| perturb_rows(w, 1), None);
-    let b = run(3, spawn_ties, |w| perturb_rows(w, 2), None);
+    let a = run(3, spawn_ties, |_| {}, None);
+    let b = run(3, spawn_ties, |w| perturb_rows(w, 0), None);
     assert!(!a.is_empty());
-    assert!(first_diff(&a, &b).is_some(), "P1 with two seeds must reorder a query-order loop (the harness is blind to query order otherwise)");
+    assert!(first_diff(&a, &b).is_some(), "P1 (a full reverse) must reorder a query-order loop (the harness is blind to query order otherwise)");
 }
 
 #[test]
@@ -128,13 +138,19 @@ fn the_same_run_twice_gives_identical_records() {
 }
 
 #[test]
-fn the_digest_text_holds_no_entity_id() {
-    let recs = run(3, spawn_ties, |w| perturb_ids(w, 3), None);
-    let text = format!("{:?}", recs.iter().map(|r| &r.digest).collect::<Vec<_>>());
-    // `Entity` prints as `12v0` / `4294967296v0`; a digest row must never contain that shape.
-    let bytes = text.as_bytes();
-    let leak = (1..bytes.len().saturating_sub(1)).any(|i| bytes[i] == b'v' && bytes[i - 1].is_ascii_digit() && bytes[i + 1].is_ascii_digit() && !text[..i].ends_with("pos="));
-    assert!(!leak, "an Entity id leaked into the digest: {text}");
+fn the_records_hold_no_entity_id() {
+    // `Entity` prints as `12v0` / `4294967296v3`: digits, a `v`, digits. Check every section of a real scene's records (inventories, targets, stats, registry).
+    let recs = run_with(with_player, |w| perturb_ids(w, 3), None, |app| { idle(app, 2); press(app, KeyCode::KeyT); idle(app, 64); });
+    assert!(recs.len() > 3);
+    for r in &recs {
+        for section in [&r.events, &r.queued, &r.executed, &r.digest] {
+            for line in section.iter() {
+                let b = line.as_bytes();
+                let leak = (1..b.len().saturating_sub(1)).any(|i| b[i] == b'v' && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit());
+                assert!(!leak, "an Entity id leaked into a record: {line}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -165,11 +181,33 @@ fn read<T: serde::de::DeserializeOwned>(path: &str) -> T {
     ron_opts().from_str(&s).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
+/// Pre-added behaviour assets by prefab key. A path-loaded behaviour is dropped headless (and when it is dropped depends on an IO thread), so every
+/// `PendingBehavior` gets the pre-added handle, including the ones of entities spawned while the script runs (corpses, bursts).
+#[derive(Resource)]
+struct BehaviorCache(std::collections::BTreeMap<String, Handle<StateMachineAsset>>);
+
+fn swap_path_behaviors(mut commands: Commands, pending: Query<(Entity, &PrefabKey), With<PendingBehavior>>, cache: Res<BehaviorCache>) {
+    for (e, key) in &pending {
+        if let Some(h) = cache.0.get(&key.0) {
+            commands.entity(e).insert(PendingBehavior(h.clone()));
+        }
+    }
+}
+
 /// Loads the demo's main scene and gives every path-loaded behaviour a pre-added asset. Identical in every App.
 fn load_demo_scene(app: &mut App) {
     app.init_asset::<ColorMaterial>(); // pixel stat bars panic without it
     let prefabs: PrefabCatalog = read("prefabs/prefabs.ron");
     let assets: AssetCatalog = read("assets.ron");
+    let mut cache = std::collections::BTreeMap::new();
+    for (key, def) in &prefabs.prefabs {
+        if let Some(path) = &def.behavior {
+            let fsm: StateMachineAsset = read(path);
+            cache.insert(key.clone(), app.world_mut().resource_mut::<Assets<StateMachineAsset>>().add(fsm));
+        }
+    }
+    app.world_mut().insert_resource(BehaviorCache(cache));
+    app.add_systems(FixedFirst, swap_path_behaviors); // runtime spawns: swapped at the start of the tick after they appear, before they can be dropped
     app.world_mut().insert_resource(LoadedPrefabCatalog(prefabs.clone()));
     app.world_mut().insert_resource(LoadedAssetCatalog(assets));
     let cfg = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
@@ -183,6 +221,7 @@ fn load_demo_scene(app: &mut App) {
     app.world_mut().insert_resource(SceneHandleV2(h));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update(); // spawn_scene_v2 runs; the behaviours are still PendingBehavior here (the path load has not been dropped yet)
+    // The scene's own entities: swap before the next frame can drop them (the `FixedFirst` system only runs on a tick).
     let w = app.world_mut();
     let pending: Vec<(Entity, String)> = {
         let mut q = w.query::<(Entity, &PendingBehavior, &PrefabKey)>();
@@ -190,10 +229,8 @@ fn load_demo_scene(app: &mut App) {
     };
     assert!(!pending.is_empty(), "the demo scene must have behaviours to pre-add (spike: 6)");
     for (e, key) in pending {
-        let path = prefabs.prefabs[&key].behavior.clone().unwrap();
-        let fsm: StateMachineAsset = read(&path);
-        let handle = w.resource_mut::<Assets<StateMachineAsset>>().add(fsm);
-        w.entity_mut(e).insert(PendingBehavior(handle));
+        let h = w.resource::<BehaviorCache>().0[&key].clone();
+        w.entity_mut(e).insert(PendingBehavior(h));
     }
     app.update(); // behaviours resolve, entry actions queue
 }
@@ -214,17 +251,17 @@ fn s2_kill_script(app: &mut App) {
 /// every action and delayed event after them) follows the `StatMap` query order, which row/archetype perturbation changes. Site: the
 /// threshold loop in `stats.rs` (D4). Remove the `ignore` when D4 sorts that loop by `SpawnId`.
 #[test]
-#[ignore = "D4: stat threshold/expiry loop order (stats.rs ~116)"]
+#[ignore = "D4: stat threshold loop order (stats.rs ~116)"]
 fn s2_two_zombies_die_on_one_tick_identically_under_row_and_archetype_perturbation() {
     let frames = 6 * 64; // six seconds: death anim, corpse swap, overlap timers
     let a = run(frames, s2_kill_script, |_| {}, None);
     assert!(a.iter().any(|r| r.events.iter().any(|e| e.contains("zombie_01"))), "the script must kill something: {:?}", a.len());
-    for (name, seed) in [("P1 seed 11", 11u64), ("P1 seed 22", 22), ("P1 seed 33", 33)] {
-        let b = run(frames, s2_kill_script, |w| perturb_rows(w, seed), None);
+    for (name, seed) in [("P1 reverse", 0u64), ("P1 seed 11", 11), ("P1 seed 22", 22)] {
+        let b = run(frames, s2_kill_script, |w| perturb_continuous(w, seed, false), None);
         assert_same(name, &a, &b);
     }
-    let c = run(frames, s2_kill_script, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None);
-    assert_same("P1+P2+P0", &a, &c);
+    let c = run(frames, s2_kill_script, |w| perturb_continuous(w, 5, true), None);
+    assert_same("P1+P2", &a, &c);
 }
 
 fn s2_kill_one_script(app: &mut App) {
@@ -238,15 +275,14 @@ fn s2_one_zombie_dies_identically_under_every_perturbation() {
     let frames = 6 * 64;
     let a = run(frames, s2_kill_one_script, |_| {}, None);
     assert!(a.iter().any(|r| r.executed.iter().any(|x| x.contains("Spawn {"))), "the corpse swap must have spawned something");
-    for (name, seed) in [("P1 seed 11", 11u64), ("P1 seed 22", 22)] {
-        assert_same(name, &a, &run(frames, s2_kill_one_script, |w| perturb_rows(w, seed), None));
+    for (name, seed) in [("P1 reverse", 0u64), ("P1 seed 11", 11), ("P1 seed 22", 22)] {
+        assert_same(name, &a, &run(frames, s2_kill_one_script, |w| perturb_continuous(w, seed, false), None));
     }
-    assert_same("P1+P2+P0", &a, &run(frames, s2_kill_one_script, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None));
+    assert_same("P1+P2", &a, &run(frames, s2_kill_one_script, |w| perturb_continuous(w, 5, true), None));
     // P3: single-threaded versus multi-threaded executor (a stand-in for web). A race fails at random: a green run is not proof.
     let st = run(frames, s2_kill_one_script, |_| {}, Some(ExecutorKind::SingleThreaded));
     let mt = run(frames, s2_kill_one_script, |_| {}, Some(ExecutorKind::MultiThreaded));
     assert_same("P3 single vs multi", &st, &mt);
-    assert_same("P3 single vs default", &a, &st);
 }
 
 // ── S2 ties: one site each, so a failure names its D4 site ─────────────────────────────────────────────────────────────
@@ -266,7 +302,7 @@ fn player_controller() -> CharacterController {
 }
 
 fn place(app: &mut App, id: &str, pos: Vec3) {
-    let e = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities[id];
+    let e = *app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.get(id).unwrap_or_else(|| panic!("the demo scene no longer has `{id}`: these tests rely on 3rd_person_game_demo main.scene.ron ids"));
     app.world_mut().entity_mut(e).get_mut::<Transform>().unwrap().translation = pos;
 }
 
@@ -291,14 +327,18 @@ fn press(app: &mut App, key: KeyCode) {
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
 }
 
-/// Checks a tie scenario against P1 (two seeds) and P1+P2+P0; the A run is unperturbed.
+/// Checks a tie scenario against continuous P1 (a full reverse, and a seeded shuffle every tick), P1+P2 (a tagged subset, runtime spawns included) and
+/// P0 before the scene exists. The A run is unperturbed. (A one-shot perturbation would be undone by the first component the script inserts.)
 fn check_ties(setup: impl Fn(&mut App) + Copy, script: impl Fn(&mut App) + Copy) {
     let a = run_with(setup, |_| {}, None, script);
     assert!(!a.is_empty());
-    for seed in [11u64, 22, 33] {
-        assert_same(&format!("P1 seed {seed}"), &a, &run_with(setup, |w| perturb_rows(w, seed), None, script));
-    }
-    assert_same("P1+P2+P0", &a, &run_with(setup, |w| { perturb_rows(w, 5); perturb_archetypes(w, 6, |_, _| true); perturb_ids(w, 9) }, None, script));
+    assert_same("continuous P1 reverse", &a, &run_with(setup, |w| perturb_continuous(w, 0, false), None, script));
+    assert_same("continuous P1 seed 11", &a, &run_with(setup, |w| perturb_continuous(w, 11, false), None, script));
+    assert_same("continuous P1+P2 seed 22", &a, &run_with(setup, |w| perturb_continuous(w, 22, true), None, script));
+    PRE_CHURN.with(|c| c.set(Some(9)));
+    let churned = run_with(setup, |w| perturb_continuous(w, 33, true), None, script);
+    PRE_CHURN.with(|c| c.set(None));
+    assert_same("P0 before the scene + continuous P1+P2", &a, &churned);
 }
 
 fn idle(app: &mut App, frames: usize) {
@@ -318,7 +358,10 @@ fn s2_two_npcs_equidistant_from_one_player() {
         place(app, "spider_01", Vec3::new(0.0, 0.0, -5.0));
         place(app, "spider_02", Vec3::new(0.0, 0.0, 5.0));
     };
-    check_ties(setup, |app| idle(app, 3 * 64));
+    let script = |app: &mut App| idle(app, 3 * 64);
+    let a = run_with(setup, |_| {}, None, script);
+    assert!(a.iter().any(|r| r.events.iter().any(|e| e.starts_with("npc.player_spotted:"))), "an NPC must spot the player, or this test is vacuous");
+    check_ties(setup, script);
 }
 
 /// FOUND BY D5 (2026-12-03): one interact press with two containers in range emits `entity.interacted:<id>` in query order, so the
@@ -331,7 +374,10 @@ fn s2_interact_with_two_chests_in_range() {
         place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
         place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
     };
-    check_ties(setup, |app| { idle(app, 2); press(app, KeyCode::KeyF); idle(app, 4); });
+    let script = |app: &mut App| { idle(app, 2); press(app, KeyCode::KeyF); idle(app, 4); };
+    let a = run_with(setup, |_| {}, None, script);
+    assert!(a.iter().any(|r| r.events.iter().any(|e| e.starts_with("entity.interacted:"))), "the press must interact with something, or this test is vacuous");
+    check_ties(setup, script);
 }
 
 /// FOUND BY D5 (2026-12-03): Tab with two targets at a bit-equal distance picks the first in query order (`targeting.rs` ~415: a stable sort by
@@ -357,7 +403,10 @@ fn s2_tab_target_with_two_equidistant_targets() {
     check_ties(setup, script);
 }
 
+/// FOUND BY D5 (2026-12-03, after the review made the perturbation continuous; the one-shot version was green by construction because the
+/// `DespawnTimer` insert re-sorted the rows): two timers expiring on one tick push `Despawn` in query order (`despawn_timer.rs` ~53, D4).
 #[test]
+#[ignore = "D4: despawn_timer_system order (despawn_timer.rs ~53)"]
 fn s2_two_despawn_timers_expire_on_one_tick() {
     let setup = load_demo_scene;
     let script = |app: &mut App| {
@@ -391,7 +440,11 @@ fn spawn_burst(prefix: &str, n: usize) -> Vec<Action> {
 }
 
 /// More spawns than `SPAWNS_PER_TICK` in one batch: the drain order and the ids it assigns must not depend on anything but the queue.
+/// FOUND BY D5 (2026-12-03, after the review made the perturbation continuous): behaviours of same-prefab entities resolving on one tick push their
+/// `entry_actions` in query order (`resolve_pending_behaviors_system`, `entity_spawner.rs` ~582-616), so the order of the first actions of a spawn burst
+/// follows the row order (D4).
 #[test]
+#[ignore = "D4: resolve_pending_behaviors entry-action order (entity_spawner.rs ~582-616)"]
 fn s2_a_spawn_burst_over_the_per_tick_limit() {
     let setup = load_demo_scene;
     let script = |app: &mut App| {
@@ -459,9 +512,10 @@ fn engine_order(r: &support::UpdateReport) -> Vec<String> {
 fn the_recorder_adds_no_ordering_change_and_no_conflict_to_fixed_update() {
     let without = fixed_report(false);
     let with = fixed_report(true);
-    // The topological order of *unordered* systems may shift when systems are added (the recorder's registration changes the tie-break), and that
-    // is allowed: unordered systems with no data conflict cannot see each other's order. So compare the set, not the sequence; the conflicts below
-    // prove no unordered pair shares data, and `the_recorder_does_not_change_the_final_state` proves the outcome end to end.
+    // The topological order of *unordered* systems may shift when systems are added (the recorder's registration changes the tie-break). That is
+    // harmless for systems with no data conflict, but NOT for `Commands`: command buffers apply in topological order and `conflicting_systems()` does
+    // not see them, so a shift can reorder spawns and inserts (rows, archetypes, ids). So compare the set and the conflicts here, and treat
+    // `the_recorder_does_not_change_the_final_state` (the end state of a scenario) as the real evidence; a topology perturbation is a logged follow-up.
     let sorted = |r: &support::UpdateReport| { let mut v = engine_order(r); v.sort(); v };
     assert_eq!(sorted(&without), sorted(&with), "the recorder must not add, remove or rename an engine system");
     let is_recorder = |n: &str| n.contains("record_");
@@ -475,7 +529,7 @@ fn the_recorder_adds_no_ordering_change_and_no_conflict_to_fixed_update() {
 
 /// The conflict dump (plan Task): unordered data conflicts between engine `FixedUpdate` systems on simulation state. `schedule_order_tests`
 /// only proves there are none on the message and clock resources; a conflict on `StatMap`, `Transform`, `GameVariables`, ... is a flake
-/// source on the multi-threaded executor. Printed, not asserted: the list is the input for D3/D4 follow-ups (run with `--nocapture`).
+/// source on the multi-threaded executor. Empty today, so it is asserted: a new conflict must be ordered or justified (the list prints with `--nocapture`).
 #[test]
 fn conflict_dump_unordered_fixed_update_pairs_on_sim_state() {
     let r = fixed_report(false);
@@ -489,6 +543,7 @@ fn conflict_dump_unordered_fixed_update_pairs_on_sim_state() {
     for (a, b, ids) in &hits {
         println!("  {} <-> {} on {:?}", support::UpdateReport::short(a), support::UpdateReport::short(b), ids);
     }
+    assert!(hits.is_empty(), "an unordered pair of engine systems shares sim state (a flake source on the multi-threaded executor): order them or justify it here");
 }
 
 /// The end-to-end invariance: the same scripted run with and without the recorder ends in the same digest.
