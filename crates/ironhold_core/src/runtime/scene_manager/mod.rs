@@ -726,6 +726,8 @@ pub struct SceneStateParams<'w, 's> {
     pub particle_pool: ResMut<'w, crate::capabilities::particle_renderer::ParticlePool>,
     /// The old-world window of a Replace load; also read by the overlay loads (refused while one is pending).
     pub replace_load: ResMut<'w, ReplaceLoad>,
+    /// Opt-in log of every executed action (`ExecutedActionLog`, tests and the determinism harness); `None` in a game.
+    pub executed_log: Option<ResMut<'w, crate::runtime::ExecutedActionLog>>,
     pub project_config: Option<Res<'w, ProjectConfig>>,
     pub current_target: ResMut<'w, crate::capabilities::action_bar::CurrentTarget>,
     /// Lets `SetTarget` resolve a target's prefab key for the target UI variables.
