@@ -1,6 +1,6 @@
 # Feature: D5 - in-process two-`App` determinism smoke test
 
-_Status: Draft (plan-review round 1 done 2026-12-03; waiting on Frank's answers to Open questions 1-6)_
+_Status: Ready (plan-review round 1 done 2026-12-03; Frank accepted all recommendations to Open questions 1-6 on 2026-12-03)_
 _Planned at: `1d18ed4` (2026-12-03)_
 
 ## What
@@ -31,9 +31,10 @@ The backlog item (2026-10-01) says: run one input sequence through two `App`s, a
    front-inserts the first part). The recorder must record events the way the interpreters read them.
 
 ## Approach
-**Where it lives: test support (no engine code in the base plan).** `tests/support/determinism.rs` (a sibling of `support/mod.rs`) plus
-`tests/two_app_determinism_tests.rs`. The recorder is a test-only system registered in the test `App`. Whether one narrow engine hook for the *executed* action
-stream is added is Open question 2.
+**Where it lives: test support plus one narrow engine hook (Open question 2, answer B).** `tests/support/determinism.rs` (a sibling of `support/mod.rs`) plus
+`tests/two_app_determinism_tests.rs`. The recorder is a test-only system registered in the test `App`. The engine hook is an
+`Option<ResMut<ExecutedActionLog>>` in `action_executor_system` that appends each popped action when the resource exists (no flag, no schedule change, no cost when
+absent), landed as its own small commit with its own test.
 
 **The record, keyed by `(SimTick, control_seq)`** (the control tick does not advance `SimTick`, so a record is keyed by the tick plus the control-tick sequence
 number; a control tick is recorded only when it read an event, queued or ran an action, or changed the digest, so the number of idle held frames never shows):
@@ -41,7 +42,7 @@ number; a control tick is recorded only when it read an event, queued or ran an 
   `SceneReadyWatermark` (a raw read gives a different order on a `scene.ready` step). Record the watermark value too.
 - `actions_queued`: a snapshot of `ActionQueue` taken `.after(default_panel_actions_system).before(action_executor_system)` in `Execute` (both interpreters,
   `flush_pending_intent` and `default_panel_actions` have pushed by then). **Named honestly:** it does not contain what the executor itself front-inserts
-  (`UseItem`'s `use.do_actions`); those show up only in the digest unless Open question 2 adds the executed log.
+  (`UseItem`'s `use.do_actions`); those are captured by the new `ExecutedActionLog` (record field `actions_executed`) and by the digest.
 - `digest`: taken in `FixedLast` (after `PostExecute`, `motion`, Rapier `Writeback` and the spawn drain's commands have applied), a pure `fn(&World) -> Digest`
   of sorted `(section, key, value)` rows with floats as `f32::to_bits` integers: `SimTick`; per `SpawnId` entity (sorted by `SpawnId`) translation and
   rotation; `LogicState`; each entity's `EntityFsmState.current`; `NpcAgent.state`; `PlayerTarget`/`CurrentTarget`; open panels and the active container's
@@ -95,6 +96,9 @@ tie-break with a unit test of an extracted pure function (a D4 redesign candidat
 ## Tasks
 - [ ] Spike first: (a) can a test `App` run `spawn_scene_v2` for a real project scene (injected `GameSceneV2`/`ProjectConfig`), and which assets are inert;
       (b) the asset-load barrier. Record the answers here.
+- [ ] Engine hook, separate commit: `ExecutedActionLog` resource plus `Option<ResMut<ExecutedActionLog>>` in `action_executor_system` (use an existing `SystemParam`
+      bundle if the parameter limit is hit); test that nested `UseItem` actions appear in order and that the system is unchanged when the resource is absent. Update
+      `runtime/CLAUDE.md`/`capabilities` docs as needed. Needs the usual code-review (alignment, architect, debug) since it is engine code.
 - [ ] `tests/support/determinism.rs`: record and digest types, `stable_hash`, the recorder systems and their registration, the script runner, P0-P3, the diff.
 - [ ] `tests/two_app_determinism_tests.rs`: S1, S2, S3, both canaries, one test per perturbation seed.
 - [ ] A recorder-invariance test **inside the new file**: build an App with and one without the recorder, compare `support::inspect_schedule(FixedUpdate)` system
@@ -137,7 +141,15 @@ and the lowest-index `PendingJoinGamepad` rule; connect pads before any perturba
 - **Run time.** A few hundred ticks, three Apps per scenario, debug build; run the file alone in the loop.
 - **Global state.** Do not touch `cursor_capture`'s report channel; no frame-by-frame interleaving of Apps.
 
-## Open questions (for Frank; answer by number; none is folded into the plan yet)
+## Decisions (Frank, 2026-12-03: "I accept recommendations.")
+1. **A**: D5 first with P1/P2; failing scenarios land as `#[ignore = "D4: <site>"]` tests that D4 removes.
+2. **B**: the `ExecutedActionLog` engine hook, as a separate small commit with its own test.
+3. S1 + S2 (pre-added handles) + S3.
+4. Cadence equivalence and idle-frame perturbation: follow-up backlog item, not D5.
+5. P3 (executor kind) and the sim-state conflict dump are in D5.
+6. Log the shared tie-break helper and the sorted-collect pattern as D4's shape; D4's plan is written after D5's findings.
+
+## Open questions (original wording, kept for the reasoning; all answered above)
 1. **Order of D5 and D4.** Both reviewers agree with Option A *only after* the perturbation is fixed as above (with the original id-only perturbation it would have
    landed green against every D4 bug).
    - *A (recommended): D5 first, with P1/P2. Its failing scenarios are D4's task list, landed as `#[ignore = "D4: <site>"]` tests (one visible line per site, removed by D4).* Pros: D4 gets a failing test per site before any fix; we learn which sites are reachable from real content; the harness is proven against real bugs. Cons: D5 is not fully green until D4 lands (the ignored list is the debt); S-M plus the sweep. Impact: D4 becomes mechanical.
