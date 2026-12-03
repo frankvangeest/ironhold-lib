@@ -101,19 +101,48 @@ Mitigations:
   `ironhold_core/src` that is not marked `// det: lookup-only` or `// det: order-independent` (rules and limits:
   `crates/ironhold_core/src/CLAUDE.md`, "Deterministic iteration order on gameplay paths"). Shipped so far:
   the gameplay maps (D1) and the guard plus ordered catalogs (D2); schedule/writer order (D3, `runtime/schedule.rs`) has shipped; entity/query
-  order (D4) is a separate, still-queued item
+  order (D4) is a separate, still-queued item. The two-`App` smoke test (D5, below) found five query-order sites; each is an
+  `#[ignore = "D4: ..."]` test in `tests/two_app_determinism_tests.rs` that D4 un-ignores as it fixes the site
 
-### Dynamic spawn ids are not reproducible across runs 🧭
-`SpawnRegistry.counter` (backing both `Action::Spawn`'s auto-generated id and the `{new_id}` RON
-substitution token) is a plain per-scene increment, but its *value* on any given spawn depends on
-`ActionQueue` execution order — which mixes `Update`- and `FixedUpdate`-originated events, so it is
-not guaranteed to land on the same number across different machines or frame rates. Unique within
-one session's scene, not reproducible byte-for-byte across runs.
+### Dynamic spawn ids and the spawn counter 🧪
+`SpawnRegistry.counter` (backing both `Action::Spawn`'s auto-generated id and the `{new_id}` RON substitution token) is a plain increment. Since the
+fixed-tick pipeline (Phase 4c) every writer of the `ActionQueue` runs in `FixedUpdate`, so the value a spawn gets depends only on the queue order, which
+the pipeline fixes; the D5 smoke test compares the registry counter and the live id set per tick. The queue order itself is only as deterministic as
+the systems that fill it: today a tie between same-prefab entities can still reorder it (the D4 sites below), and then the counter follows.
 
 Mitigations:
-- Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file
-  or network-sync key — key on something author-stable instead (prefab key + a designer-authored
-  slot id).
+- Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file or network-sync key: key on something author-stable
+  instead (prefab key + a designer-authored slot id).
+
+### The two-`App` determinism smoke test (D5) 🧪
+`crates/ironhold_core/tests/two_app_determinism_tests.rs` (recorder and perturbations in `tests/support/determinism.rs`) runs one scripted scenario in
+several fresh `App`s that differ only in things that must not matter, and compares a per-tick record:
+
+- **The record**, keyed by `(SimTick, control_seq)` (a control tick does not advance `SimTick`; a tick with nothing to record is skipped, so the number of
+  idle held frames never shows): the events the interpreters read (through `collect_step_events` with the `SceneReadyWatermark`, so a `scene.ready`
+  step is in interpretation order), a snapshot of the `ActionQueue` just before the executor (`queued`), the actions the executor really ran
+  (`executed`, from the opt-in `ExecutedActionLog` resource: it includes what `UseItem` front-inserts inside the drain), and a digest of sim state
+  (transforms, FSM states, stats, inventories, `GameVariables` with sorted keys, the spawn registry and counter, delayed events, pending spawns, the
+  clock). Floats are compared as bits; no `Entity` id may appear. `Record::hash` is FNV-1a over a canonical encoding, never `DefaultHasher`.
+- **Perturbations**: P1 re-appends every `SpawnId` entity's table row in a seeded order (insert then remove an inert marker), which changes the order
+  a query walks within an archetype; P2 puts an inert tag on a seeded subset, which changes the archetype order; P0 churns entity ids (it changes ids
+  only and must change nothing: a test pins that it does not move query order, which is why P0 alone cannot find D4 bugs); P3 runs `FixedUpdate` on the
+  single-threaded executor in one `App` and the multi-threaded one in another (a stand-in for the web build).
+- **Canaries**: a std `HashMap` loop (24 entries) and a query-order loop must both be reported as differences, so the harness can fail and can see query
+  order. A recorder-invariance test checks the recorder adds no conflict and does not change the final state.
+- **Scenarios**: S2 loads the real `3rd_person_game_demo` main scene headless (recipe: `init_asset::<ColorMaterial>()`, one `app.update()` before
+  `LoadingScene`, the real catalogs, and path-loaded behaviours **replaced by pre-added handles**: a path load is dropped in a headless `App`, which
+  would leave every behaviour inert and the test falsely green). Ties are built by mirroring entities around a player at bit-equal distances.
+  S3 is a Replace load with delayed events and spawns pending.
+
+What a green run does **not** prove: only the listed scenarios are covered; a race between unordered systems on the multi-threaded executor fails at
+random, not every time (the conflict dump `conflict_dump_unordered_fixed_update_pairs_on_sim_state` lists unordered engine pairs that share sim state:
+none today); click-select, gamepad connection order (it sorts by `Entity` index on purpose, so P0 changes it: connect pads before perturbing), asset
+arrival timing (behavior-asymmetry B) and Rapier contact order are outside it. Add a scenario by writing a setup (with `load_demo_scene`) and a script
+and calling `check_ties(setup, script)`; assert in the test that the scenario did something (the tab-target and NPC tests first passed vacuously).
+
+Sites found (each held as an ignored test until D4 sorts it by `SpawnId`): stat threshold events (`stats.rs` ~116), NPC event emission (`npc.rs` ~236),
+the NPC's nearest visible player (`npc.rs` ~118-160), `interactable_system` (`interactable.rs` ~79) and the Tab-target distance tie (`targeting.rs` ~415).
 
 ### Backend responses are per-client inputs 🧭
 Replies from the online backend (sign-in, leaderboard rows, later cloud saves and lobbies) arrive when the server answers, at a
@@ -271,6 +300,7 @@ This is intentionally short and factual.
 - 🧪 The runtime has a real fixed-tick gameplay+physics schedule (`FixedUpdate`, 64Hz, as of
   `deterministic_fixed_timestep.md` v1) but no canonical input-stream format, snapshot/replay, or
   RNG determinism yet.
+- 🧪 `tests/two_app_determinism_tests.rs` is the in-process determinism smoke test (D5, above); the cross-platform and replay pieces are still planned.
 - 🧭 No networking layer, rollback, or replay tooling is implemented yet.
 
 ## Milestone suggestions
