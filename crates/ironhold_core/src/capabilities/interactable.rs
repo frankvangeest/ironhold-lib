@@ -28,6 +28,13 @@ pub struct Interactable {
     pub requires_item: Option<String>,
 }
 
+/// Simulation-owned "hidden by the designer" flag: inserted by `Action::SetEntityVisible(visible: false)` and removed by `visible: true`, never by the engine's
+/// own presentation code. `interactable_system` skips an entity that carries it. It is NOT `Visibility`: the animation guard inserts `Visibility::Hidden` on every
+/// `animation_policy` entity at spawn and reveals it once its asset has loaded, so reading `Visibility` in the fixed tick would make interact depend on asset IO
+/// timing (not replay-deterministic, and different on native and WASM).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct GameplayHidden;
+
 /// Checks each frame whether each player is within range of any `Interactable` entity
 /// and that player's own interact key/button was just pressed. The interact key is read from
 /// each player's own `InputMap.interact` field (default: `"KeyF"`); the gamepad equivalent from
@@ -46,7 +53,7 @@ pub fn interactable_system(
     input: SimInputRead,
     player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>)>,
     gamepad_query: Query<&Gamepad>,
-    interactables: Query<(&Transform, &SpawnId, &Interactable)>,
+    interactables: Query<(&Transform, &SpawnId, &Interactable), Without<GameplayHidden>>,
     mut game_events: MessageWriter<GameEvent>,
     inventory_ui: Res<LoadedInventoryUi>,
     player_inventory: Res<PlayerInventory>,
@@ -62,8 +69,8 @@ pub fn interactable_system(
     }
     *blocked_logged = false;
 
-    // D4: players that pressed this tick, and every interactable, are visited in `SpawnId` order, never query order. Nothing is collected or sorted
-    // unless a press happened. Every in-range interactable still fires (the later of two exclusive actions, e.g. `OpenContainer`, wins).
+    // D4: players that pressed this tick are visited in `SpawnId` order, never query order; nothing is collected or sorted unless a press happened.
+    // R1: each pressing player acts on the NEAREST interactable in range only (a tie goes to the id that sorts first); one hidden by `SetEntityVisible` is skipped.
     let mut pressed_players: Vec<(&Transform, Option<&SpawnId>)> = Vec::new();
     for (player_transform, controller, bound, player_id) in &player_query {
         let keyboard_pressed = controller.inputs.key("interact")
@@ -82,37 +89,34 @@ pub fn interactable_system(
         return;
     }
     pressed_players.sort_by(|a, b| crate::runtime::ordering::cmp_id(a.1.map(|s| s.0.as_str()), b.1.map(|s| s.0.as_str())));
-    let mut sorted_interactables: Vec<(&Transform, &SpawnId, &Interactable)> = interactables.iter().collect();
-    sorted_interactables.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.1.0.as_str()), Some(b.1.0.as_str())));
-
     for (player_transform, _) in pressed_players {
-        let mut hit_any = false;
-        for &(transform, spawn_id, interactable) in &sorted_interactables {
+        let mut nearest: Option<(f32, &SpawnId, &Interactable)> = None;
+        for (transform, spawn_id, interactable) in &interactables {
             let dist = player_transform.translation.distance(transform.translation);
-            if dist <= interactable.radius {
-                let gated_and_missing = interactable.requires_item.as_deref()
-                    .is_some_and(|key| !has_item(&player_inventory.slots, key));
-                if gated_and_missing {
-                    info!("Interact blocked (missing item) on: {}", spawn_id.0);
-                    game_events.write(GameEvent::Trigger(format!(
-                        "entity.interact_blocked:{}",
-                        spawn_id.0
-                    )));
-                } else {
-                    info!("Interacted with: {}", spawn_id.0);
-                    game_events.write(GameEvent::Trigger(format!(
-                        "entity.interacted:{}",
-                        spawn_id.0
-                    )));
-                }
-                // A blocked interact still counts as "hit something" — the press landed on a real
-                // entity and was correctly refused, which is not the same failure as pressing
-                // interact with nothing in range at all (see planning/features/
-                // item_gated_interactable.md's hit_any note).
-                hit_any = true;
+            // `is_finite` is the precondition of `cmp_dist_then_id`; `<=` alone would also reject NaN.
+            if !(dist.is_finite() && dist <= interactable.radius) {
+                continue;
+            }
+            let better = nearest.map_or(true, |(best_dist, best_id, _)| {
+                crate::runtime::ordering::cmp_dist_then_id(dist, Some(spawn_id.0.as_str()), best_dist, Some(best_id.0.as_str())).is_lt()
+            });
+            if better {
+                nearest = Some((dist, spawn_id, interactable));
             }
         }
-        if !hit_any {
+        if let Some((_, spawn_id, interactable)) = nearest {
+            let gated_and_missing = interactable.requires_item.as_deref()
+                .is_some_and(|key| !has_item(&player_inventory.slots, key));
+            // A blocked interact still counts as "hit something": the press landed on the nearest entity and was refused, which is not the same as pressing
+            // interact with nothing in range (see planning/features/item_gated_interactable.md). The nearest wins whatever its gate.
+            if gated_and_missing {
+                info!("Interact blocked (missing item) on: {}", spawn_id.0);
+                game_events.write(GameEvent::Trigger(format!("entity.interact_blocked:{}", spawn_id.0)));
+            } else {
+                info!("Interacted with: {}", spawn_id.0);
+                game_events.write(GameEvent::Trigger(format!("entity.interacted:{}", spawn_id.0)));
+            }
+        } else {
             game_events.write(GameEvent::Trigger("player.attack_missed".to_string()));
         }
     }

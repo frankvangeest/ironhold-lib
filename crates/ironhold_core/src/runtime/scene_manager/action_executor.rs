@@ -837,6 +837,12 @@ pub fn action_executor_system(
                     // The designer's explicit visibility is the last writer: it clears the marker the engine
                     // uses for `hide_own_body`, so a later camera switch does not undo it.
                     commands.entity(e).insert(vis).remove::<crate::capabilities::camera::OwnBodyHidden>();
+                    // R1: the simulation's own "hidden" flag (interact skips it); `Visibility` is presentation state, see `GameplayHidden`.
+                    if visible {
+                        commands.entity(e).remove::<crate::capabilities::GameplayHidden>();
+                    } else {
+                        commands.entity(e).insert(crate::capabilities::GameplayHidden);
+                    }
                     crate::action_trace!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
                 } else {
                     warn!("Action::SetEntityVisible: entity '{}' not found in spawn registry", entity_id);
