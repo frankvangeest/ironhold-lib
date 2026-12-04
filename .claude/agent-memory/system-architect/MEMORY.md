@@ -32,7 +32,7 @@
 - [Bevy 0.19 upgrade](bevy_019_upgrade.md) — wait/don't-upgrade-now; gated on rapier+framepace+bevy_common_assets 0.19; corrected audit (clear_entities/AnimationTargetId/Ref/Skybox N/A); ~5-7d; silent WebGPU+size risks
 - [Deterministic container facts](deterministic_container_facts.md) — D1 BTreeMap/IndexMap choices; D2 det-marker lint + its marker-drift blind spot; WASM std hasher seeds from addresses; Bevy HashMap is FixedHasher
 - [D5 two-App harness facts](d5_two_app_harness_facts.md) — query order is table/archetype order; executor drain hides UseItem; code review: one-shot perturbation erased by runtime inserts, Commands apply in topo order
-- [D4 SpawnId tie-break facts](d4_spawnid_tiebreak_facts.md) — Bevy QueryIter::sort pitfalls; entity FSM entity-major co-cause; collision sites green by construction
+- [D4 SpawnId tie-break facts](d4_spawnid_tiebreak_facts.md) — Bevy QueryIter::sort pitfalls; entity FSM entity-major co-cause; collision sites green by construction; code review: negative-NaN wins total_cmp, sort_unstable mutation undetectable
 - [RNG & determinism](rng_and_determinism.md) — seed RNG in core (ChaCha8Rng) from day one, never thread_rng; getrandom js only needed by the self-seeding path; Beta 0.5 needs seeded RNG anyway
 - [Event pipeline & intent layer](event_pipeline_intent_layer.md) — pipeline IS intent/exec/result; intent layer SHIPPED (action_bar routes through it); per-slot loop (no longer one-slot-per-frame) and per-player cost gate both fixed
 - [Animation seek/freeze constraints](animation_seek_freeze_constraints.md) — bevy_animation 0.18 facts: paused clip is never faded out (permanent blend bug), seek applies only on clip change, must be durable for WASM GLTF respawn

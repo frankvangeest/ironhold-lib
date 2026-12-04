@@ -42,7 +42,7 @@
 - [Fixed-tick Phase 1 timers review](project_fixed_tick_timers_phase1_review.md) — 0.0156 advice < 1/64; re-arm "no drift" false; interim callout cites planning/
 - [Fixed-tick pipeline review](project_fixed_tick_pipeline_review.md) — 4b/4c impl: docs/30 order list still per-frame model; backend 2.3 vs 2.1; ~12 stale "frame" lines
 - [LoadScene clear timing (4c)](project_loadscene_clear_timing.md) — scene.ready LoadScene leaks entry_actions timers/spawns; recommended clear-at-teardown
-- [D4 SpawnId tie-break plan review](project_d4_spawnid_tiebreak_plan_review.md) — fire-all => HIGHEST id wins panel; joined id {prefab}_{n}; stats_demo overlaps
+- [D4 SpawnId tie-break plan+impl review](project_d4_spawnid_tiebreak_plan_review.md) — last id wins panel only within one rule layer; "timers"=despawn only; spacing advice needs > r1+r2
 - [Same-frame event order](project_same_frame_event_order.md) — real order: UI > carry-over > FixedUpdate > Emit chain > Scene; D3 doc listed UI input after carry-over (wrong)
 - [FSM designer traps](project_fsm_designer_traps.md) — `on` x3; initial_state entry skip; transitions carry no actions; struct-variant actions miswritten; stale old-syntax grep recipe
 

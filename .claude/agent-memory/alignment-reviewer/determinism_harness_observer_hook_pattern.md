@@ -23,6 +23,9 @@ game: then it becomes unbounded growth unless something drains it every tick.
 - Already tie-broken precedents: `nearest_player_pos` (SpawnId, mutation-checked), aim-target crosshair
   (targeting.rs ~525, distance then SpawnId).
 
+**Update 2026-12-04:** D4 swept all of the above (incl. expiry, collectible, trigger_zone, entity FSM, resolve_pending);
+see [[spawnid-tiebreak-pattern]]. The "unswept" list is history now.
+
 **How to apply:** designer doc docs/30 "Same-frame event order" carries the between-entities caveat; when D4 lands
 check that caveat and docs/30 line ~644 ("order ... is fixed") are reconciled. Tests depend on
 3rd_person_game_demo content ids (zombie_01, chest_01, snake_01, player_warrior, key T) - demo edits can break them.

@@ -24,4 +24,12 @@ Verified at `094eff6` (2026-12-04) reviewing `planning/features/d4_spawnid_tiebr
   order (NaN): Rust >= 1.81 `sort_by` may panic on it; use `total_cmp`.
 - `dialogue_tick_system` is order-free by inspection (event order drives it; the query is a lookup with `break`).
 
+Code review (2026-12-04, branch at `00e126f`): implementation matched the plan. Facts worth keeping:
+- `f32::total_cmp` orders a **negative** NaN before every number; x86 and WASM produce sign-set (or, on WASM, unspecified-sign)
+  NaNs from `inf-inf`/`0*inf`. So "total_cmp, NaN is safe" holds only for *no panic*; a nearest-wins loop still needs a finite
+  or `<= range` filter. `find_nearest_visible_player` (360-degree FOV, no LOS) has neither; Tab/click/aim filter by `<=`.
+- Collecting `Mut<T>` from `iter_mut()` into a `Vec` does not mark changed; only `DerefMut` does.
+- A `sort_unstable` mutation is undetectable by small tests (std's unstable sort uses insertion sort for short slices, which
+  is stable), so the "stable sort" rule is enforced by review/docs only.
+
 Related: [[d5-two-app-harness-facts]], [[deterministic-container-facts]], [[determinism-networking]]
