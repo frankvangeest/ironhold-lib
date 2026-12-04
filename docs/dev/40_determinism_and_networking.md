@@ -101,14 +101,13 @@ Mitigations:
   `ironhold_core/src` that is not marked `// det: lookup-only` or `// det: order-independent` (rules and limits:
   `crates/ironhold_core/src/CLAUDE.md`, "Deterministic iteration order on gameplay paths"). Shipped so far:
   the gameplay maps (D1) and the guard plus ordered catalogs (D2); schedule/writer order (D3, `runtime/schedule.rs`) has shipped; entity/query
-  order (D4) is a separate, still-queued item. The two-`App` smoke test (D5, below) found seven query-order sites; each is an
-  `#[ignore = "D4: ..."]` test in `tests/two_app_determinism_tests.rs` that D4 un-ignores as it fixes the site
+  order (D4) has shipped (below). The two-`App` smoke test (D5, below) found seven query-order sites, now fixed and un-ignored
 
 ### Dynamic spawn ids and the spawn counter 🧪
 `SpawnRegistry.counter` (backing both `Action::Spawn`'s auto-generated id and the `{new_id}` RON substitution token) is a plain increment. Since the
 fixed-tick pipeline (Phase 4c) every writer of the `ActionQueue` except the scene load's reset (`spawn_scene_v2`, `Update`) runs in `FixedUpdate`, so the value a spawn gets depends only on the queue order, which
 the pipeline fixes; the D5 smoke test compares the registry counter and the live id set per tick. The queue order itself is only as deterministic as
-the systems that fill it: today a tie between same-prefab entities can still reorder it (the D4 sites below), and then the counter follows.
+the systems that fill it: a tie between same-prefab entities is broken by `SpawnId` since D4, so the counter follows a fixed order.
 
 Mitigations:
 - Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file or network-sync key: key on something author-stable
@@ -141,15 +140,27 @@ several fresh `App`s that differ only in things that must not matter, and compar
 What a green run does **not** prove: only the listed scenarios are covered; `Commands` apply order and system topology are not perturbed (installing the recorder
 itself shifts the topological order of unordered systems; the invariance test compares the end state); fresh `App`s share no archetype history; a race between unordered systems on the multi-threaded executor fails at
 random, not every time (the conflict dump `conflict_dump_unordered_fixed_update_pairs_on_sim_state` lists unordered engine pairs that share sim state:
-none today); click-select, gamepad connection order (it sorts by `Entity` index on purpose, so P0 changes it: connect pads before perturbing), asset
+none today); gamepad connection order (it sorts by `Entity` index on purpose, so P0 changes it: connect pads before perturbing), asset
 arrival timing (behavior-asymmetry B) and Rapier contact order are outside it. Add a scenario by writing a setup (with `load_demo_scene`) and a script
 and calling `check_ties(setup, script)`; assert in the test that the scenario did something (the tab-target and NPC tests first passed vacuously).
 
-Sites found (each held as an ignored test until D4 sorts it by `SpawnId`; `-- --ignored` shows the diff): stat threshold events (`stats.rs` ~116), NPC event
-emission (`npc.rs` ~236), the NPC's nearest visible player (`npc.rs` ~118-160), `interactable_system` (`interactable.rs` ~79), the Tab-target distance tie
-(`targeting.rs` ~415), `despawn_timer_system` (`despawn_timer.rs` ~53) and the entry actions of behaviours resolving on one tick
-(`resolve_pending_behaviors_system`, `entity_spawner.rs` ~582-616). Not swept (status unknown): the entity FSM outer loop, `dialogue_tick_system`, the stat modifier
-expiry loop (`stats.rs` ~20), `collectible`/`trigger_zone` (Rapier order).
+Sites D5 found, fixed by D4 (above): stat threshold events, NPC event emission, the NPC's nearest visible player, `interactable_system`, the Tab-target
+distance tie, `despawn_timer_system` and the entry actions of behaviours resolving on one tick (`resolve_pending_behaviors_system`).
+
+### Entity order: ties go to the id that sorts first (D4) 🧭
+`runtime/ordering.rs` is the one pure rule (`cmp_id`: byte order of the id string, no id last; `cmp_dist_then_id`: `f32::total_cmp` on the distance, then the id);
+`SpawnId` derives `Ord` with the same order. A loop whose **writes** (events, actions) follow iteration order **collects them and stable-sorts by the owner's id
+before writing** (`sort_by`, never `sort_unstable`; only when there are two or more, so a quiet tick pays nothing). A loop that **picks a winner** compares
+`(distance, id)`. Fixed: the entity FSM interpreter (entity-major: entities are visited in id order; each entity's own event order is untouched), stat
+threshold events and modifier expiry (per-entity events by owner id, global stats first), NPC event emission and nearest visible player, `interactable_system`
+(players and interactables in id order; fire-all is kept, so the later of two exclusive actions wins), Tab and click select and the crosshair, despawn timers,
+behaviour entry actions, and the `collectible`/`trigger_zone` readers (zone or collectible id, so Rapier's handle order no longer decides). Not Bevy's
+`iter_mut().sort::<&SpawnId>()` (needs a lens inside the query's access, sorts `None` first, allocates a `QueryState` per call and misreads `Changed`/`Added`).
+Residuals, documented rather than fixed: an entity without an id keeps query order among its kind; duplicate ids (a warned collision) keep query order;
+a trigger-zone event carries no player, so two co-op players entering and leaving one zone in a step stay in Rapier order; Rapier's own contact order; and
+entity FSM dispatch is entity-major (event-major would make actions follow the causal event order: backlog). `dialogue_tick_system` is order-free by
+inspection (a lookup with a `break`). `tests/entity_order_tests.rs` feeds the collision queue and the stat systems directly (D5's perturbations do not move
+Rapier handles, so a D5 scenario would pass vacuously); every site was mutation-checked against its test.
 
 ### Backend responses are per-client inputs 🧭
 Replies from the online backend (sign-in, leaderboard rows, later cloud saves and lobbies) arrive when the server answers, at a
