@@ -656,3 +656,14 @@
 
 - **`action_executor_system` formats every action for `DebugState.last_action`, in release builds too** _(observed at `5341f81` 2026-12-03)_
   What: `debug.last_action = format!("{:?}", action)` allocates a `String` per executed action; move it behind `cfg(debug_assertions)` or format it only when the debug overlay reads it. Why: the wasm-perf review of D5 found it costs more than the new `ExecutedActionLog` check; events are not per-frame, so it is low priority.
+
+- **A shared collect-and-sort helper for the D4 sites** _(observed at `00e126f` 2026-12-04, D4 code review)_
+  What: seven sites hand-roll "collect `(id, payload)`, stable-sort, write" with different guards (`len() > 1`, `!is_empty()`, `resolved > 1`), and the stat systems clone the owner id as a `String` where a borrowed `&str` would do; one `ordering::sort_by_owner` over `Vec<(Option<&str>, T)>` would make the rule greppable. Why: drift between the copies is the likely next bug; cosmetic today.
+- **`interactable_system` sorts every interactable on each press** _(observed at `00e126f` 2026-12-04, D4 code review)_
+  What: it collects and sorts all interactables although usually 0-2 are in range; collect only the in-range `(spawn_id, event)` pairs per pressed player and sort those. Why: cheaper and the plan's own pattern; do it together with the nearest-interactable-only redesign (R1), which needs the in-range list anyway.
+- **The entity FSM sorts all behaviour entities on every tick that has an event** _(observed at `00e126f` 2026-12-04, D4 code review)_
+  What: `entity_fsm_interpreter_system` builds and sorts a `Vec` of every behaviour entity per event-step; if behaviour counts grow, cache a sorted `Vec<Entity>` rebuilt on `Added<BehaviorHandle>`/`RemovedComponents`. Why: O(n log n) string compares per event-step, small at today's counts (wasm-perf: tens of microseconds at 500 entities).
+- **The entity FSM allocates a `String` per entity, event and binding for `{self}` patterns, and `stat_*` systems mark every `StatMap` changed every tick** _(observed at `00e126f` 2026-12-04, D4 wasm-perf review; both predate D4)_
+  What: `binding.event.replace("{self}", id)` allocates on every comparison; resolve the patterns once per entity when it spawns. `stat_modifier_system`/`stat_threshold_system` mutate through `Mut<StatMap>` each tick, so every `StatMap` entity is `Changed` each tick and a `Changed<StatMap>` reader never skips. Why: the first is the real hotspot of the entity FSM step; the second defeats change detection for any future reader.
+- **Stat event logs fire in query order while the events are written in id order** _(observed at `00e126f` 2026-12-04, D4 code review)_
+  What: `tick_modifiers`/`fire_threshold_crossings` log at collection time, so when debugging a tie the `info!` lines can disagree with the event stream (`collectible`/`trigger_zone` already log at write time). Why: cosmetic; move the log to the write if a tie ever needs debugging.

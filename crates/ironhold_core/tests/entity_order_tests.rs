@@ -97,13 +97,13 @@ fn collectibles_collected_on_one_tick_are_announced_in_spawn_id_order_whatever_t
 
 // ── trigger_zone_system ──────────────────────────────────────────────────────
 
-/// Three zones entered, and zone `zone_b` also exited, in the given queue order.
-fn zones(order: [usize; 4]) -> Vec<String> {
+/// Three zones touched on one tick (two entered, one exited), the queue holding them in `order` (indices into `all`).
+fn zones(order: [usize; 3]) -> Vec<String> {
     let mut app = bare_app();
     let player = app.world_mut().spawn(controller()).id();
     let zone = |app: &mut App, id: &str| app.world_mut().spawn((TriggerZone, TriggerZoneId(id.to_string()))).id();
     let (zc, za, zb) = (zone(&mut app, "zone_c"), zone(&mut app, "zone_a"), zone(&mut app, "zone_b"));
-    let all = [started(player, zc), started(player, za), started(zb, player), stopped(player, zb)];
+    let all = [started(player, zc), started(zb, player), stopped(player, za)];
     for i in order {
         queue(&mut app, all[i].clone());
     }
@@ -112,18 +112,11 @@ fn zones(order: [usize; 4]) -> Vec<String> {
 }
 
 #[test]
-fn trigger_zone_events_on_one_tick_come_out_in_zone_id_order_and_a_zone_keeps_its_own_order() {
-    // zone_a entered, then zone_b entered and exited (its own order is the queue's: indices 2 then 3), then zone_c entered.
-    let want = vec!["entity.entered:zone_a", "entity.entered:zone_b", "entity.exited:zone_b", "entity.entered:zone_c"];
-    for order in [[0, 1, 2, 3], [3, 2, 1, 0], [1, 0, 2, 3], [2, 0, 3, 1]] {
-        let got = zones(order);
-        // The stable sort keeps one zone's events in queue order: zone_b's entered/exited are 2 and 3, so a queue that holds 3 before 2 yields exited first.
-        let b_in_queue_order: Vec<usize> = order.iter().copied().filter(|i| *i == 2 || *i == 3).collect();
-        let mut expected = want.clone();
-        if b_in_queue_order == [3, 2] {
-            expected.swap(1, 2);
-        }
-        assert_eq!(got, expected, "queue order {order:?}");
+fn trigger_zone_events_on_one_tick_come_out_exits_first_then_enters_each_in_zone_id_order() {
+    // Stepping out of zone_a into zone_b (and zone_c): the exit comes first whatever the ids, so "on exit clear the region, on enter set it" ends inside the new zone.
+    let want = vec!["entity.exited:zone_a", "entity.entered:zone_b", "entity.entered:zone_c"];
+    for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0], [0, 2, 1], [2, 0, 1]] {
+        assert_eq!(zones(order), want, "queue order {order:?}");
     }
 }
 
@@ -137,10 +130,14 @@ fn def(thresholds: Vec<StatThreshold>) -> StatDef {
 fn stat_events(spawn_order: [&str; 2], system_is_modifier: bool) -> Vec<String> {
     let mut app = bare_app();
     for id in spawn_order {
-        let mut stat = LiveStat::new(def(vec![StatThreshold { when: ThresholdCondition::BelowOrEqual(0.0), emit: format!("stat.{id}.crossed") }]));
+        // Two thresholds on one stat, the second one's name sorting BEFORE the first's: a stable sort keeps declaration order inside one owner, an unstable one may not.
+        let mut stat = LiveStat::new(def(vec![
+            StatThreshold { when: ThresholdCondition::BelowOrEqual(0.0), emit: format!("stat.{id}.crossed_z") },
+            StatThreshold { when: ThresholdCondition::BelowOrEqual(0.0), emit: format!("stat.{id}.crossed_a") },
+        ]));
         stat.current = 0.0;
         stat.effective = 0.0;
-        stat.prev_threshold_states = vec![false]; // `LiveStat::new` records the threshold as already met at base 0: reset it so this tick is the crossing
+        stat.prev_threshold_states = vec![false, false]; // `LiveStat::new` records the threshold as already met at base 0: reset it so this tick is the crossing
         stat.active_modifiers.push(ActiveModifier { key: format!("mod_{id}"), remaining_secs: Some(0.0) });
         let mut map = StatMap::default();
         map.0.insert("health".to_string(), stat);
@@ -163,7 +160,7 @@ fn modifier_expiry_events_come_out_in_owner_spawn_id_order_whatever_the_row_orde
 
 #[test]
 fn threshold_events_come_out_in_owner_spawn_id_order_whatever_the_row_order() {
-    let want = vec!["stat.aa.crossed", "stat.zz.crossed"];
+    let want = vec!["stat.aa.crossed_z", "stat.aa.crossed_a", "stat.zz.crossed_z", "stat.zz.crossed_a"];
     assert_eq!(stat_events(["aa", "zz"], false), want);
     assert_eq!(stat_events(["zz", "aa"], false), want);
 }

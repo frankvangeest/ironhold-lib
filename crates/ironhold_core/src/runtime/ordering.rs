@@ -3,7 +3,7 @@
 //! A query walks entities in archetype and table-row order, which changes with spawn history, so a simulation loop that decides an outcome, or orders its
 //! writes (events, actions), by that walk is not deterministic. The rule: **a tie goes to the id that sorts first, by the byte order of the string** (so
 //! `player_10` sorts before `player_2`; a missing id sorts last). Two equal or missing ids compare `Equal`: a *stable* sort then keeps query order, which is the
-//! only residual (a duplicate `SpawnId` is a warned collision, and only hand-built test entities lack one).
+//! only residual (a duplicate `SpawnId` is usually a warned collision; an entity built inside a composite prefab has none, and so do hand-built test entities).
 //!
 //! Pattern for a loop that *writes*: mutate in query order, push `(id, payload)` into a `Vec`, `sort_by` (stable, never `sort_unstable`) with [`cmp_id`] only
 //! when the `Vec` is not empty, then write. Sorting the loops that issue `Commands` also normalises downstream row order; that is a side effect and must not
@@ -21,8 +21,8 @@ pub fn cmp_id(a: Option<&str>, b: Option<&str>) -> Ordering {
     }
 }
 
-/// "Nearest wins, a tie goes to the first id": the distance by `f32::total_cmp` (a total order, so a NaN cannot make `sort_by` panic; callers filter non-finite
-/// positions out first, as `nearest_player_pos` does), then [`cmp_id`].
+/// "Nearest wins, a tie goes to the first id": the distance by `f32::total_cmp` (a total order, so a NaN cannot make `sort_by` panic), then [`cmp_id`].
+/// Callers **must** filter non-finite distances out first (as `nearest_player_pos` and `find_nearest_visible_player` do): a negative NaN sorts before every number.
 pub fn cmp_dist_then_id(dist_a: f32, id_a: Option<&str>, dist_b: f32, id_b: Option<&str>) -> Ordering {
     dist_a.total_cmp(&dist_b).then_with(|| cmp_id(id_a, id_b))
 }

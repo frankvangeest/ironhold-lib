@@ -35,8 +35,9 @@ pub fn trigger_zone_system(
     zones: Query<&TriggerZoneId, With<TriggerZone>>,
     mut game_events: MessageWriter<GameEvent>,
 ) {
-    // Rapier's event order follows its own handle order, which is not stable across spawn history: the events are written in zone-id order (D4; stable, so
-    // one zone keeps its own enter/exit order). The events carry no player, so two players entering and leaving one zone on one tick stay in Rapier order.
+    // Rapier's event order follows its own handle order, which is not stable across spawn history: the events are written exits first, then enters, each
+    // group in zone-id order (D4; stable). Exits first because stepping from one zone into the next is the common case, and "on exit: clear the region; on
+    // enter: set it" must end inside the new zone whatever the ids are. The events carry no player, so two players entering one zone on one tick stay in Rapier order.
     let mut zone_events: Vec<(&str, bool)> = Vec::new();
     for event in collision_events.0.iter() {
         let (e1, e2, started) = match event {
@@ -57,7 +58,8 @@ pub fn trigger_zone_system(
         }
     }
     if zone_events.len() > 1 {
-        zone_events.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.0), Some(b.0)));
+        // `false` (an exit) sorts before `true` (an enter).
+        zone_events.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| crate::runtime::ordering::cmp_id(Some(a.0), Some(b.0))));
     }
     for (id, started) in zone_events {
         if started {

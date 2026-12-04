@@ -121,7 +121,8 @@ fn find_nearest_visible_player<'r>(
     for &(player_entity, player_pos, player_id) in players {
         let to_player = player_pos - npc_pos;
         let dist = to_player.length();
-        if dist < 0.01 { continue; }
+        // A non-finite distance (broken physics) is skipped: `total_cmp` orders a negative NaN before every number, so it would win the comparison below.
+        if !dist.is_finite() || dist < 0.01 { continue; }
 
         // ── FOV check ─────────────────────────────────────────────────────────
         // fov_cos == -1.0  →  cos(180°)  →  360° vision, always passes.
