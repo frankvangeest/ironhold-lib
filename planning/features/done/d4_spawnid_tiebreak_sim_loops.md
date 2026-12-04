@@ -1,6 +1,6 @@
 # Feature: D4 - tie-break simulation loops by `SpawnId`
 
-_Status: Ready (plan-review round 1 done 2026-12-04, Frank accepted every recommendation 2026-12-04)_
+_Status: Done (shipped 2026-12-04; plan-review round 1 and code-review round 1 done, Frank accepted every recommendation, playtest passed 2026-12-04)_
 _Planned at: `094eff6` (2026-12-04)_
 
 ## What
@@ -86,11 +86,11 @@ event-major instead of entity-major (decision 7); R6 owner ids in stat events; R
 
 ## Tasks
 
-- [ ] `runtime/ordering.rs` helper (`&str`), `Ord` on `SpawnId`, migrate `nearest_player_pos` and the aim comparator; unit tests
-- [ ] Fix sites 1-8, then modifier expiry, `collectible`, `trigger_zone`; un-ignore the seven D5 tests
-- [ ] Per-site mutation checks; queue-permutation tests for the collision readers
-- [ ] Tests: full one-file-at-a-time loop, `cargo check -p ironhold_cli`
-- [ ] Docs as listed above
+- [x] `runtime/ordering.rs` helper (`&str`), `Ord` on `SpawnId`, migrate `nearest_player_pos` and the aim comparator; unit tests
+- [x] Fix sites 1-8, then modifier expiry, `collectible`, `trigger_zone`; un-ignore the seven D5 tests
+- [x] Per-site mutation checks; queue-permutation tests for the collision readers
+- [x] Tests: full one-file-at-a-time loop, `cargo check -p ironhold_cli`
+- [x] Docs as listed above
 
 ## Playtest (step 8 mapping, to confirm at that step)
 
@@ -114,6 +114,16 @@ each other, press F between the corpses (the same corpse panel every run). No sh
 
 **Answers (Frank, 2026-12-04): "I accept recommendations."** 1 A, 2 A, 3 A, 4 A (fire-all in id order; the nearest-only redesign R1 is queued directly behind D4, the
 UX reviewer's preference, since Frank accepted the recommendation without naming Icebox), 5 A, 6 A, 7 A (event-major dispatch logged as R5).
+
+## Results (2026-12-04)
+
+- Ten sites fixed: the eight named ones (entity FSM interpreter, NPC event emission, NPC nearest visible player, `interactable_system`, tab-target and click-select, stat
+  threshold events, `despawn_timer_system`, `resolve_pending_behaviors_system`) plus modifier expiry, `collectible` and `trigger_zone` (exits first, then enters, each in
+  zone-id order). The seven D5 `ignore`s are gone (20 two-App tests pass); `tests/entity_order_tests.rs` (4 tests) covers the collision readers and the stat events.
+- One `&str` helper in `runtime/ordering.rs` (`cmp_id`, `cmp_dist_then_id`), `Ord` on `SpawnId`, collect-and-stable-sort everywhere; every site is mutation-killed.
+- Code review round 1 (alignment, architecture, debug-detective, UX): trigger-zone exits-first, a NaN-distance guard, a click-select tie unit test, a two-player interact
+  scenario and doc corrections were fixed; the redesign candidates R1-R10 are in `planning/backlog.md`.
+- Playtest passed (Frank, 2026-12-04).
 
 ## Acceptance criteria
 
