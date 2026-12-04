@@ -1,6 +1,6 @@
 # Feature: Interact with the nearest interactable only (D4 redesign R1)
 
-_Status: Ready (plan-review round 1 done, Frank accepted every recommendation 2026-12-04)_
+_Status: Done (shipped 2026-12-04; plan-review and code-review round 1 done, Frank accepted every recommendation, playtest passed 2026-12-04)_
 _Planned at: `8599d41` (2026-12-04)_
 
 ## What
@@ -52,18 +52,29 @@ min-scan. `SetEntityVisible` (`action_executor.rs` ~833) inserts/removes `Gamepl
 
 ## Tasks
 
-- [ ] Sweep done by the reviewers (below); fix scenes: rewrite the `3rd_person_game_demo/scenes/main.scene.ron` comments (~186, ~217-222, and the wrong "~5.8m" -> ~7.07 m)
-- [ ] `GameplayHidden` marker + `SetEntityVisible` wiring + tests (hidden at spawn by the animation guard does NOT set it)
-- [ ] `interactable_system` nearest-per-player (+ decisions 1, 3, 6, 7); tests: nearest wins, exact tie by id, gated nearest, hidden nearest skipped, only-hidden -> `attack_missed`,
+- [x] Sweep done by the reviewers (below); fix scenes: rewrite the `3rd_person_game_demo/scenes/main.scene.ron` comments (~186, ~217-222, and the wrong "~5.8m" -> ~7.07 m)
+- [x] `GameplayHidden` marker + `SetEntityVisible` wiring + tests (hidden at spawn by the animation guard does NOT set it)
+- [x] `interactable_system` nearest-per-player (+ decisions 1, 3, 6, 7); tests: nearest wins, exact tie by id, gated nearest, hidden nearest skipped, only-hidden -> `attack_missed`,
       two players, exactly one `entity.interacted` per press; mutation checks (revert to fire-all fails; dist-only `<` fails under P1; marker check removed fails)
-- [ ] D5 `s2_interact_with_two_chests_in_range`: split into an exact-tie scenario (re-place the chests right before the press, expect `chest_01` only) and a nearer-wins one
-- [ ] `corpse_loot_interact_tests::two_corpses_in_range_does_not_soft_lock_interact`: rewrite (the nearer corpse opens)
-- [ ] Docs: docs/20 `interactable` row (~2082), `inputs.interact` (~2298), `gamepad_interact` (~2305), `SetEntityVisible` row (~4048); docs/30 ~100, ~104, ~495, ~502-506 (incl.
+- [x] D5 `s2_interact_with_two_chests_in_range`: split into an exact-tie scenario (re-place the chests right before the press, expect `chest_01` only) and a nearer-wins one
+- [x] `corpse_loot_interact_tests::two_corpses_in_range_does_not_soft_lock_interact`: rewrite (the nearer corpse opens)
+- [x] Docs: docs/20 `interactable` row (~2082), `inputs.interact` (~2298), `gamepad_interact` (~2305), `SetEntityVisible` row (~4048); docs/30 ~100, ~104, ~495, ~502-506 (incl.
       the recipe and the co-op shared-key note), ~923, corpse key note ~1176-1181; `STATUS.md` ~57, ~116; `docs/dev/40` ~155 (+ the residual: hidden-at-spawn corpses are
       interactable from spawn because the marker is sim-owned); `runtime/scene_manager/CLAUDE.md` ~110; `capabilities/CLAUDE.md` (Interactable section is stale); the
       `interactable.rs` doc comment; `tests/CLAUDE.md` rows
-- [ ] Backlog: R1 shipped, drop R4, log the new items (see below); R9's example mostly disappears
-- [ ] `cargo check -p ironhold_cli`, full one-file-at-a-time loop, `ron_lint`/`ron_validation` if any RON changes (the `local_coop_demo` room2 prop)
+- [x] Backlog: R1 shipped, drop R4, log the new items (see below); R9's example mostly disappears
+- [x] `cargo check -p ironhold_cli`, full one-file-at-a-time loop, `ron_lint`/`ron_validation` if any RON changes (the `local_coop_demo` room2 prop)
+
+## Results (2026-12-04)
+
+- `interactable_system` acts on the nearest interactable per pressing player (`cmp_dist_then_id`, `dist.is_finite() && dist <= radius`); a locked nearest swallows the press;
+  a new sim-owned `GameplayHidden` marker (set only by `Action::SetEntityVisible`) hides interactables from interact, `Visibility` is never read; a press with only hidden ones
+  in range is `player.attack_missed`.
+- Tests: four new D5 scenarios (exact tie, nearer wins, hidden by the action, presentation-only `Visibility::Hidden`) plus hide-then-show, all under P0-P3; the corpse test is
+  rewritten (the nearer corpse opens); `GameplayHidden` is in the D5 digest. Four reversions of the logic each turn a test red.
+- Code review round 1 (alignment, architecture, debug-detective, UX): no blockers; fixed the per-box counters in `local_coop_demo` room2, a missing re-show test, stale
+  comments and doc wording. Follow-ups (R1b and others) are in `planning/backlog.md`.
+- Playtest passed (Frank, 2026-12-04).
 
 ## Playtest (step 8 mapping)
 
