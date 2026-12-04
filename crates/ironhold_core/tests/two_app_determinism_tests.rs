@@ -377,6 +377,41 @@ fn s2_interact_with_two_chests_in_range() {
     check_ties(setup, script);
 }
 
+/// D4 (2026-12-04): two players press interact on one tick, each in range of a different chest only. Which player's press is handled first decides the
+/// order of the two `entity.interacted` events; it follows `SpawnId` order (`interactable.rs`), not the order the player query walks. Added by the D4
+/// mutation check: the two-chests scenario above has one player, so removing the player sort survived.
+#[test]
+fn s2_two_players_interact_on_one_tick_each_with_their_own_chest() {
+    let setup = |app: &mut App| {
+        with_player(app);
+        let second = app.world_mut().spawn((
+            SpawnId("player_02".to_string()),
+            Transform::default(),
+            player_controller(),
+            PlayerTarget::default(),
+        )).id();
+        app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_02".to_string(), second);
+    };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        // Re-place right before the press (bodies settle on different heights). Each player stands 1 m from its own chest and far from the other's.
+        place(app, "chest_01", Vec3::new(-20.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(20.0, 0.0, 0.0));
+        place(app, "player_01", Vec3::new(-19.0, 0.0, 0.0));
+        place(app, "player_02", Vec3::new(19.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let interacted: Vec<&String> = a.iter().flat_map(|r| r.events.iter()).filter(|e| e.starts_with("entity.interacted:")).collect();
+    assert_eq!(
+        interacted,
+        ["entity.interacted:chest_01", "entity.interacted:chest_swords_01"],
+        "each player must interact with its own chest, in player-id order, or this test is vacuous"
+    );
+    check_ties(setup, script);
+}
+
 /// FOUND BY D5 (2026-12-03): Tab with two targets at a bit-equal distance picks the first in query order (`targeting.rs` ~415: a stable sort by
 /// distance only), so the chosen target follows the row order (D4: tie-break by `SpawnId`).
 #[test]
