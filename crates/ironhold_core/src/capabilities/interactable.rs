@@ -8,8 +8,8 @@ use crate::runtime::scene_manager::SpawnId;
 
 /// Marks an entity as player-interactable.
 ///
-/// When the player is within `radius` metres and presses the interact key (configured via
-/// `inputs.interact` in the player prefab, default: `"KeyF"`), the system emits:
+/// When the player presses the interact key (configured via `inputs.interact` in the player prefab, default: `"KeyF"`) the system acts on the
+/// NEAREST interactable within its `radius` metres (R1; a tie goes to the id that sorts first; one carrying [`GameplayHidden`] is skipped). It emits:
 ///   `GameEvent::Trigger("entity.interacted:{spawn_id}")`
 /// unless `requires_item` is set and the player's `PlayerInventory` lacks that item key, in which
 /// case it emits `GameEvent::Trigger("entity.interact_blocked:{spawn_id}")` instead.

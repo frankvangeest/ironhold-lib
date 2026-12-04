@@ -95,6 +95,18 @@
       ),
       label: (text: "Interact (F)", offset: (0.0, 1.2, 0.0)),
     ),
+    // R1 (nearest interactable only): a second box 3m from the first, radii overlapping. Each player stands next to a different box and presses F:
+    // each acts on the nearer one ("fired!" / "second box!"); standing between them, one press acts on the nearer box only.
+    (
+      id: "interact_test_prop_02",
+      prefab: "interact_test_prop",
+      transform: (
+        translation: (3.0, 0.5, -6.0),
+        rotation_euler_deg: (0.0, 0.0, 0.0),
+        scale: (1.0, 1.0, 1.0),
+      ),
+      label: (text: "Interact 2 (F)", offset: (0.0, 1.2, 0.0)),
+    ),
 
   ],
 

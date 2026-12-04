@@ -24,6 +24,11 @@
             Log("Interact test: fired with 2 players present"),
             SetVariable("interact_status", "fired!"),
         ] ),
+        // R1 (nearest interactable only): a second box 3m away whose 2m radius overlaps the first; one F press acts on the nearer box only.
+        ( event: "entity.interacted:interact_test_prop_02", do_actions: [
+            Log("Interact test: the second box fired"),
+            SetVariable("interact_status", "second box!"),
+        ] ),
         // Also spawns a stationary billboard_test_spark burst — playtest aid for the
         // split-screen particle billboard orientation fix (Phase 1 of
         // planning/features/split_screen_camera_followups.md). See assets.ron's comment.

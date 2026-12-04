@@ -153,7 +153,7 @@ distance tie, `despawn_timer_system` and the entry actions of behaviours resolvi
 before writing** (`sort_by`, never `sort_unstable`; only when there are two or more, so a quiet tick pays nothing). A loop that **picks a winner** compares
 `(distance, id)`. Fixed: the entity FSM interpreter (entity-major: entities are visited in id order; each entity's own event order is untouched), stat
 threshold events and modifier expiry (per-entity events by owner id, global stats first), NPC event emission and nearest visible player, `interactable_system`
-(players and interactables in id order; fire-all is kept, so the later of two exclusive actions wins), Tab and click select and the crosshair, despawn timers,
+(players in id order; each acts on its nearest interactable, a tie going to the first id; one hidden by `SetEntityVisible` is skipped through the sim-owned `GameplayHidden`, not `Visibility`, which the animation guard sets at spawn and reveals after asset IO), Tab and click select and the crosshair, despawn timers,
 behaviour entry actions, and the `collectible`/`trigger_zone` readers (collectible id; zone events exits first, then enters, each in zone id order, so Rapier's handle order no longer decides). Not Bevy's
 `iter_mut().sort::<&SpawnId>()` (needs a lens inside the query's access, sorts `None` first, allocates a `QueryState` per call and misreads `Changed`/`Added`).
 Residuals, documented rather than fixed: an entity without an id keeps query order among its kind (composite nested children have none; backlog R8); duplicate ids (a warned collision) keep query order;

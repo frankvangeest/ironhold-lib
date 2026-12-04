@@ -183,7 +183,7 @@
         scale: (1.0, 1.0, 1.0),
       ),
     ),
-    // Chest of 20 iron swords, well away from the other interactables (each fires for every one in range of one F press).
+    // Chest of 20 iron swords, away from the other interactables (one F press acts on the nearest one in range only).
     (
       id: "chest_swords_01",
       prefab: "chest_swords",
@@ -214,12 +214,11 @@
         scale: (1.0, 1.0, 1.0),
       ),
     ),
-    // Item-gated interactable demo — locked gate; the merchant (merchant_01, ~5.8m away) sells
-    // the "old_key" it requires. Distance chosen so the gate's 2.0m interactable radius never
-    // overlaps the merchant's 3.0m interactable radius / 3.5m trigger_zone (a closer placement
-    // made both fire on the same keypress). Free-standing rather than blocking a path — this
-    // demo is about the item gate, not level geometry; pair requires_item with real blocking
-    // geometry in a real project.
+    // Item-gated interactable demo - locked gate; the merchant (merchant_01, ~7m away) sells
+    // the "old_key" it requires. One F press acts on the nearest interactable in range only, so
+    // overlapping radii would be harmless; the spacing just keeps the demo easy to follow.
+    // Free-standing rather than blocking a path - this demo is about the item gate, not level
+    // geometry; pair requires_item with real blocking geometry in a real project.
     (
       id: "seal_door",
       prefab: "seal_door",
