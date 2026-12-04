@@ -104,7 +104,8 @@ pub struct NpcAgent {
 // ── Visibility helper ─────────────────────────────────────────────────────────
 
 /// Returns `(player_entity, player_world_pos, distance)` for the nearest player
-/// that passes the FOV and (optionally) line-of-sight checks.
+/// that passes the FOV and (optionally) line-of-sight checks. A distance tie goes to the player whose `SpawnId` sorts first
+/// (`runtime::ordering`), so the result does not depend on the order `players` is in (query order).
 fn find_nearest_visible_player<'r>(
     npc_entity: Entity,
     npc_pos: Vec3,
@@ -112,15 +113,16 @@ fn find_nearest_visible_player<'r>(
     fov_cos: f32,
     requires_los: bool,
     eye_height: f32,
-    players: &[(Entity, Vec3)],
+    players: &[(Entity, Vec3, Option<&str>)],
     rapier: Option<&'r RapierContext<'r>>,
 ) -> Option<(Entity, Vec3, f32)> {
-    let mut best: Option<(Entity, Vec3, f32)> = None;
+    let mut best: Option<(Entity, Vec3, f32, Option<&str>)> = None;
 
-    for &(player_entity, player_pos) in players {
+    for &(player_entity, player_pos, player_id) in players {
         let to_player = player_pos - npc_pos;
         let dist = to_player.length();
-        if dist < 0.01 { continue; }
+        // A non-finite distance (broken physics) is skipped: `total_cmp` orders a negative NaN before every number, so it would win the comparison below.
+        if !dist.is_finite() || dist < 0.01 { continue; }
 
         // ── FOV check ─────────────────────────────────────────────────────────
         // fov_cos == -1.0  →  cos(180°)  →  360° vision, always passes.
@@ -154,12 +156,15 @@ fn find_nearest_visible_player<'r>(
             }
         }
 
-        if best.map(|(_, _, d)| dist < d).unwrap_or(true) {
-            best = Some((player_entity, player_pos, dist));
+        let better = best.map_or(true, |(_, _, best_dist, best_id)| {
+            crate::runtime::ordering::cmp_dist_then_id(dist, player_id, best_dist, best_id).is_lt()
+        });
+        if better {
+            best = Some((player_entity, player_pos, dist, player_id));
         }
     }
 
-    best
+    best.map(|(e, pos, dist, _)| (e, pos, dist))
 }
 
 // ── Hit relay (Update) ────────────────────────────────────────────────────────
@@ -178,22 +183,13 @@ fn nearest_player_pos<'a>(
     npc_pos: Option<Vec3>,
     players: impl Iterator<Item = (Vec3, Option<&'a str>)>,
 ) -> Option<Vec3> {
-    use std::cmp::Ordering;
+    use crate::runtime::ordering::{cmp_dist_then_id, cmp_id};
     let npc_pos = npc_pos.filter(|p| p.is_finite());
     players
         .filter(|(pos, _)| pos.is_finite())
-        .min_by(|(pos_a, id_a), (pos_b, id_b)| {
-            let by_distance = match npc_pos {
-                Some(npc_pos) => npc_pos.distance_squared(*pos_a).total_cmp(&npc_pos.distance_squared(*pos_b)),
-                None => Ordering::Equal,
-            };
-            by_distance
-                .then_with(|| match (id_a, id_b) {
-                    (Some(a), Some(b)) => a.cmp(b),
-                    (Some(_), None) => Ordering::Less,
-                    (None, Some(_)) => Ordering::Greater,
-                    (None, None) => Ordering::Equal,
-                })
+        .min_by(|(pos_a, id_a), (pos_b, id_b)| match npc_pos {
+            Some(npc_pos) => cmp_dist_then_id(npc_pos.distance_squared(*pos_a), *id_a, npc_pos.distance_squared(*pos_b), *id_b),
+            None => cmp_id(*id_a, *id_b),
         })
         .map(|(pos, _)| pos)
 }
@@ -251,7 +247,7 @@ pub fn npc_behavior_system(
         Option<&Visibility>,
         Option<&StatMap>,
     )>,
-    player_query: Query<(Entity, &GlobalTransform), With<CharacterController>>,
+    player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>), With<CharacterController>>,
     rapier_context: Option<ReadRapierContext>,
     mut hit_queue: ResMut<NpcHitQueue>,
     mut dead_queue: ResMut<NpcDeadQueue>,
@@ -267,10 +263,12 @@ pub fn npc_behavior_system(
     let revive_set: HashSet<String> = std::mem::take(&mut revive_queue.0); // det: lookup-only
 
     // Snapshot all player positions once per tick.
-    let players: Vec<(Entity, Vec3)> = player_query
+    let players: Vec<(Entity, Vec3, Option<&str>)> = player_query
         .iter()
-        .map(|(e, gt)| (e, gt.translation()))
+        .map(|(e, gt, id)| (e, gt.translation(), id.map(|s| s.0.as_str())))
         .collect();
+    // The events this tick, by NPC id: the NPC loop walks query order, so the writes are sorted (stable) before they leave (D4).
+    let mut npc_events: Vec<(String, String)> = Vec::new();
 
     for (npc_entity, mut npc, mut transform, global_tf, mut velocity, loco_opt, visibility, stat_map_opt) in &mut npc_query {
         // Skip hidden entities (dead/despawned).
@@ -375,8 +373,8 @@ pub fn npc_behavior_system(
                     // rather than snapping straight home.
                     let last_pos = visible.map(|(_, p, _)| p)
                         .or_else(|| npc.target
-                            .and_then(|t| players.iter().find(|(e, _)| *e == t))
-                            .map(|(_, p)| *p));
+                            .and_then(|t| players.iter().find(|(e, _, _)| *e == t))
+                            .map(|(_, p, _)| *p));
                     if let Some(pos) = last_pos.filter(|_| can_aggro) {
                         npc.last_known_attacker_pos = Some(pos);
                         npc.investigate_timer = 0.0;
@@ -456,7 +454,7 @@ pub fn npc_behavior_system(
             npc.state = state;
         }
         if let Some(ev) = pending_event {
-            game_events.write(GameEvent::Trigger(ev));
+            npc_events.push((npc.npc_id.clone(), ev));
         }
 
         // ── Movement & facing ──────────────────────────────────────────────────
@@ -510,8 +508,8 @@ pub fn npc_behavior_system(
                         .map(|(_, p, _)| (npc_pos - p).with_y(0.0))
                         .unwrap_or(Vec3::ZERO),
                     _ => npc.target
-                        .and_then(|t| players.iter().find(|(e, _)| *e == t))
-                        .map(|(_, p)| (*p - npc_pos).with_y(0.0))
+                        .and_then(|t| players.iter().find(|(e, _, _)| *e == t))
+                        .map(|(_, p, _)| (*p - npc_pos).with_y(0.0))
                         .unwrap_or(Vec3::ZERO),
                 };
                 apply_movement(&mut velocity, &mut transform, move_dir, npc.chase_speed, drag);
@@ -540,6 +538,13 @@ pub fn npc_behavior_system(
             if loco.moving != moving { loco.moving = moving; }
             if loco.running != running { loco.running = running; }
             if !loco.is_grounded { loco.is_grounded = true; }
+        }
+    }
+
+    if !npc_events.is_empty() {
+        npc_events.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.0.as_str()), Some(b.0.as_str())));
+        for (_, ev) in npc_events {
+            game_events.write(GameEvent::Trigger(ev));
         }
     }
 }

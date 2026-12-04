@@ -27,7 +27,12 @@ pub fn entity_fsm_interpreter_system(
 
     if events.is_empty() { return; }
 
-    for (behavior, mut fsm_state, spawn_id) in &mut entities {
+    // Entity-major: the actions an entity's reactions push follow the order the entities are visited in, so visit them in `SpawnId` order, never query
+    // order (D4). Built only now that there are events; each entity's own event order is untouched.
+    let mut ordered: Vec<_> = entities.iter_mut().collect();
+    ordered.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.2.0.as_str()), Some(b.2.0.as_str())));
+
+    for (behavior, mut fsm_state, spawn_id) in ordered {
         let Some(fsm) = state_machines.get(&behavior.0) else { continue };
         let id = &spawn_id.0;
 

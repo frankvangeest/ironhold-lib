@@ -101,13 +101,13 @@ The name is used as-is in the rules pipeline — the caller is responsible for n
 - `"entity.collected:<id>"` — collectible sensor overlap ✅
 - `"entity.entered:<id>"` — trigger zone entry (Rapier sensor; `FixedUpdate`) ✅
 - `"entity.exited:<id>"` — trigger zone exit (Rapier sensor; `FixedUpdate`) ✅
-- `"entity.interacted:<id>"` — player within radius + pressed the interact key (default: `"KeyF"`; override via `inputs.interact` on the player prefab) ✅
+- `"entity.interacted:<id>"` — player within radius + pressed the interact key (default: `"KeyF"`; override via `inputs.interact` on the player prefab); every interactable in range fires on one press, in spawn id order ([When two things tie](#when-two-things-tie)) ✅
 - `"entity.interact_blocked:<id>"` — player within radius + pressed the interact key, but `interactable.requires_item` names an `items.ron` key not in `PlayerInventory`; fires instead of `entity.interacted:<id>` (never both). `PlayerInventory` is a single shared resource, not per-player, so in a local co-op scene any one player carrying the item unlocks it for every player. Event matching is exact-id-only (no wildcard) same as `entity.interacted:<id>` — for many gated doors sharing one prefab, a `.behavior.ron` with `event: "entity.interact_blocked:{self}"` scales better than one `global_on:` rule per door ✅
 - `"container.opened:<id>"` — emitted by `Action::OpenContainer(id)` after the `ContainerPanel` UI is shown for the given entity's `Inventory` ✅
 - `"container.closed"` — emitted by `Action::CloseContainer` (no entity id — only one container can be open at a time) ✅
 - `"ui.panel_opened"` / `"ui.panel_closed"` — fire when an inventory, shop or container panel opens or closes (also when an open container's entity is despawned). They do **not** say which panel. `ui.panel_closed` also fires when a close action runs for a panel that was not open (for example a `CloseShop` rule that runs whenever the player walks away from a merchant), and the inventory can stay open next to a shop or container, so do not use this pair to track "no panel is open". For logic tied to one panel use `container.opened:<id>` / `container.closed`, or put the reaction next to the `OpenShop`/`CloseShop` action. ✅
 - `"container.looted:<id>"` — emitted by `Action::TakeAllFromContainer` once the given entity's `Inventory` is empty after the transfer. When the player's inventory is full, only what fits is taken: the rest stays in the container, `inventory.full:player` is emitted instead, and `container.looted` does **not** fire, so the container stays lootable (a later Take All, after the player made room, empties it and fires it). **Does not fire if the container was already empty** — `TakeAllFromContainer` early-returns before emitting when there is nothing to transfer, so an empty container is indistinguishable from "never looted" to anything listening for this event ✅
-- `"entity.attacked:<id>"` — you emit this yourself from a skill slot's `do_actions`, next to the `ModifyStat` (`EmitEvent("entity.attacked:{target}")`, see `3rd_person_game_demo`). It makes an NPC with `on_player_near: Chase | Interact` enter the `Investigating` state (it walks toward the attacker's last-known position); `Flee` and `Alert` NPCs ignore it. The event names only the NPC that was hit, not who hit it. In co-op the NPC walks toward whichever player is standing **nearest to the NPC** when the hit lands, which is not necessarily the shooter: if player 2 hits an orc from range while player 1 stands closer, the orc investigates player 1. Two players at exactly the same distance: the spawn `id` that sorts first alphabetically wins (so `player10` comes before `player2`). The event is also handled when the NPC does not exist yet (a `Spawn` and an `entity.attacked` in the same frame: the new NPC reacts on the next tick); a hit on an NPC that is already gone simply reaches no NPC, and any binding you wrote on the event still fires ✅
+- `"entity.attacked:<id>"` — you emit this yourself from a skill slot's `do_actions`, next to the `ModifyStat` (`EmitEvent("entity.attacked:{target}")`, see `3rd_person_game_demo`). It makes an NPC with `on_player_near: Chase | Interact` enter the `Investigating` state (it walks toward the attacker's last-known position); `Flee` and `Alert` NPCs ignore it. The event names only the NPC that was hit, not who hit it. In co-op the NPC walks toward whichever player is standing **nearest to the NPC** when the hit lands, which is not necessarily the shooter: if player 2 hits an orc from range while player 1 stands closer, the orc investigates player 1. Two players at exactly the same distance: the spawn `id` that sorts first wins (character by character, so `player_10` comes before `player_2`; see [When two things tie](#when-two-things-tie)). The event is also handled when the NPC does not exist yet (a `Spawn` and an `entity.attacked` in the same frame: the new NPC reacts on the next tick); a hit on an NPC that is already gone simply reaches no NPC, and any binding you wrote on the event still fires ✅
 - `"npc.player_spotted:<id>"` — NPC transitioned from Alerted to Chase after detecting player ✅
 - `"npc.player_reached:<id>"` — NPC reached the player's position (entered Interact) ✅
 - `"npc.player_lost:<id>"` — NPC lost visual contact with player and began Investigating ✅
@@ -374,10 +374,8 @@ same step, see [Same-frame event order](#same-frame-event-order) for the order t
 **Design so the order does not matter.** When several things happen in the same step the engine always handles them in the
 same order (on the same build and in the browser), but your logic is easiest to read, and to keep working, if it does not depend
 on it. The interpreter takes the **first matching** transition for each event and applies it immediately, so the order can change
-where the state machine ends up. (One thing is *not* fixed yet: the order **between entities**, for example two behaviors
-reacting in the same step or two coins collected in the same physics tick, still follows the engine's internal entity order. Cases the
-determinism test has confirmed: two chests in interact range (which one opens), two Tab targets at the same distance, two monsters spotting the player or
-dying in the same step, and a monster choosing between two co-op players at the same distance. Do not build rules that depend on which one wins.)
+where the state machine ends up. (The order **between entities** at an exact tie, for example two behaviors reacting in the same step or two coins collected in the same physics tick, is
+fixed too: the spawn `id` that sorts first goes first. See [When two things tie](#when-two-things-tie). Do not build rules that depend on it.)
 
 **What the rules read in a step, in order** (a *step* is 1/64 s of game time; while the game is paused, one rendered frame)
 
@@ -447,7 +445,7 @@ scene is loading no longer does anything (it could destroy every unit of the ite
 
 1. a spawned entity's behavior starting (its `entry_actions`), and a `SetDespawnTimer` running out;
 2. dialogue (`StartDialogue` on interact, and a chosen dialogue choice's actions);
-3. your `state_machine.ron` rules, then each entity's own `.behavior.ron`;
+3. your `state_machine.ron` rules, then each entity's own `.behavior.ron` (entities in spawn id order);
 4. the action bar's own slot actions;
 5. the engine's built-in `BuyItem` / `UseItem` / `SellItem` / `DestroyItem` for a Buy, bag-menu or inventory-slot click that no `state_machine.ron` binding owns (after the action bar's, and a use's own effects jump the queue and run right after the `UseItem`).
 
@@ -486,6 +484,34 @@ same list as `LoadScene` runs in the old scene and is thrown away with it: start
 
 See also: [Per-event evaluation order](#per-event-evaluation-order), [Pausing the game](#pausing-the-game), and in
 [20_data_formats.md](20_data_formats.md) the key bindings, the action bar's same-frame slot order and the `stats.ron` order notes.
+
+### When two things tie
+
+When two entities tie (the same distance to the player or to the cursor, or they react in the same step), the one whose spawn `id` sorts first **character
+by character** wins, every time and on every platform. It is a plain character order, not the order Windows Explorer shows: digits sort before capital
+letters, capital letters before `_`, `_` before lowercase letters, and numbers are not read as numbers, so `player_10` comes before `player_2`. An entity
+without an id sorts last.
+
+- **Nearest wins, a tie goes to the first id:** the Tab target, the click selection and the crosshair target, a monster's nearest visible player, and which
+  player a hit monster goes to investigate.
+- **Several things react in the same step:** the events and actions of several monsters (spotting the player, dying), several stat thresholds or modifier
+  expiries (shared `stats.ron` stats first, then each entity's stats in id order), several coins collected in one tick, several despawn timers
+  (`SetDespawnTimer`) that run out together, and several behaviors that start together are handled in id order. Trigger zones: every `entity.exited` comes out
+  before every `entity.entered` (so leaving one zone and entering the next in one step ends up inside the new one), each group in zone id order. Delayed events
+  (`EmitEventAfterDelay`) keep the order they were scheduled in.
+- **One press, several interactables:** every interactable in range still fires, in id order (two co-op players pressing in range of one interactable each
+  fire it, in player id order). When two of them open a panel (two chests), the panel ends on the one whose id sorts **last**, because the later `OpenContainer`
+  replaces the earlier one. This holds when both are wired the same way: an action from an entity's own `.behavior.ron` always runs after one from
+  `state_machine.ron` (see [What order your actions run in](#same-frame-event-order)), whatever the ids. Keep the centres of two interactables more than their two
+  radii added together apart, so one press reaches only one.
+
+**Tip:** zero-padded lowercase ids (`chest_01` ... `chest_10`, as the demo projects use) make the order you read in your scene file the order the engine uses.
+Ids the engine makes itself follow the same rule but you cannot choose them: a `{new_id}` corpse (`zombie_01_corpse_10` sorts before `zombie_01_corpse_9`)
+a hot-joined player (`{prefab_key}_{counter}`, for example `player_p3_grid_7`) and a `Spawn` with no `id` (`{prefab}_{counter}`, so `zombie_10` sorts before
+`zombie_9`: give wave spawns that need a stable order an explicit `id:`). Exact ties are rare (two things spawned on the same spot, mirrored
+layouts), and you should still not build rules that need one. Not covered: two players entering the same trigger zone in one step (the event
+carries no player), the order of physics contacts themselves, and entities built inside a composite prefab (nested children carry no spawn id, so their ties
+keep the engine's own order).
 
 ### Online events (backend)
 
@@ -641,9 +667,9 @@ Applies actions to the world. Key design points:
 - The executor runs in the fixed step, so the same inputs give the same actions on every frame rate.
 
 ### Ordering & determinism notes ✅
-- Gameplay runs on a **fixed tick** (64 steps per second): your rules, the action executor, timers, input, targeting and dialogue all run per step, so the same inputs are designed to reach your rules in the same order at any frame rate (not yet measured across frame rates, and ties between entities are not fixed, see above; there is no replay or state hash yet, and scene loads and online replies are not recorded). Rendering, audio, particle simulation and scene loading stay on the frame clock.
+- Gameplay runs on a **fixed tick** (64 steps per second): your rules, the action executor, timers, input, targeting and dialogue all run per step, so the same inputs are designed to reach your rules in the same order at any frame rate, and a tie between entities goes to the spawn id that sorts first ([When two things tie](#when-two-things-tie)) (not yet measured across frame rates; there is no replay or state hash yet, and scene loads and online replies are not recorded). Rendering, audio, particle simulation and scene loading stay on the frame clock.
 - Separate deterministic gameplay actions from non-deterministic presentation effects.
-- The order of same-step events and actions is fixed and documented (except ties between entities, see "Design so the order does not matter"): see [Same-frame event order](#same-frame-event-order).
+- The order of same-step events and actions is fixed and documented (a tie between entities goes to the spawn id that sorts first: [When two things tie](#when-two-things-tie)): see [Same-frame event order](#same-frame-event-order).
 
 (See `docs/dev/40_determinism_and_networking.md` for design notes.)
 
@@ -894,7 +920,7 @@ Spawn(prefab: "zombie_corpse", id: "{self}_corpse_{new_id}")
 |---|---|---|---|
 | `CharacterController` | `components.movement` | `player.jumped` | Emitted on every jump; bind sound/effect in `state_machine.ron` |
 | `TriggerZone` | `trigger_zone: ( radius: 2.0 )` | `entity.entered:{id}` / `entity.exited:{id}` | Rapier sphere sensor; runs in `FixedUpdate`. Ghost collider — excluded from player ground detection, so it can never be stood on and never suppresses grounding on the real floor beneath/near it |
-| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in the fixed step, the press is latched like every other input |
+| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in the fixed step, the press is latched like every other input; every interactable in range fires, in spawn id order ([When two things tie](#when-two-things-tie)) |
 | `Interactable` (with `requires_item`) | `interactable: ( radius: 2.5, requires_item: "old_key" )` | `entity.interact_blocked:{id}` | Same trigger as above, but the player's `PlayerInventory` lacks `requires_item`'s key — fires instead of `entity.interacted:{id}` |
 
 ### Respawn pattern (hide + delayed re-emit)
@@ -1149,9 +1175,9 @@ two timers are only independent if they belong to two different entities, hence 
   queued FIFO, so the panel is never left open and bound to a corpse that's about to disappear.
 - **Opening a container while one is already open is harmless.**
   `interactable_system` fires `entity.interacted` for *every* interactable within radius on one
-  keypress, not just the nearest — with two corpses near each other, one interact press could queue
+  keypress, in spawn id order, not just the nearest — with two corpses near each other, one interact press could queue
   two `OpenContainer` calls in the same frame. The single `ContainerPanel` UI can only ever show
-  one container at a time, so the second call just re-targets it. Opening a panel that is already open,
+  one container at a time, so the second call just re-targets it (the panel ends on the one whose id sorts last). Opening a panel that is already open,
   or closing one that is already closed, does nothing. The same holds for `OpenShop` and `OpenInventory`.
 - **Which panels switch off F-interact, walk-over pickup and Tab targeting:** the shop and container
   panels do, the inventory panel does not. The rest of the world keeps running. See "Panels, interact and

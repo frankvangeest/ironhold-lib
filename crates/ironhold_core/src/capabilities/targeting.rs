@@ -259,6 +259,7 @@ pub fn click_select_capture_system(
     let Ok((_, player_id, _)) = players.get(acting_player) else { return };
 
     // Find the nearest visible selectable to the cursor in screen space.
+    // A screen-distance tie goes to the id that sorts first, not to query order (D4): the click is recorded input, so this keeps local replay stable.
     let mut best: Option<(f32, String)> = None;
     for (entity, spawn_id, gt, aim_height) in &selectables {
         if visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
@@ -268,7 +269,7 @@ pub fn click_select_capture_system(
         let world = gt.translation() + Vec3::Y * height;
         let Ok(screen) = camera.world_to_viewport(cam_tf, world) else { continue };
         let dist = screen.distance(cursor);
-        if dist <= SELECT_PIXEL_RADIUS && best.as_ref().map_or(true, |(bd, _)| dist < *bd) {
+        if click_candidate_beats(dist, &spawn_id.0, best.as_ref().map(|(bd, bid)| (*bd, bid.as_str()))) {
             best = Some((dist, spawn_id.0.clone()));
         }
     }
@@ -278,6 +279,41 @@ pub fn click_select_capture_system(
         // Clicked empty space: clear this player's target (the tick skips a player with none).
         None => TargetClick::Clear { player: player_id.0.clone() },
     });
+}
+
+/// Whether a click candidate at screen distance `dist` (pixels from the cursor) replaces the best one so far: it must be inside the catch radius and nearer,
+/// and an exact tie goes to the id that sorts first (D4), never to query order. Pure, so the tie is unit-tested without a window or a camera.
+fn click_candidate_beats(dist: f32, id: &str, best: Option<(f32, &str)>) -> bool {
+    dist <= SELECT_PIXEL_RADIUS
+        && best.map_or(true, |(best_dist, best_id)| crate::runtime::ordering::cmp_dist_then_id(dist, Some(id), best_dist, Some(best_id)).is_lt())
+}
+
+#[cfg(test)]
+mod click_tie_tests {
+    use super::*;
+
+    /// Walks candidates in the given order the way `click_select_capture_system` does and returns the winner.
+    fn pick(candidates: &[(f32, &'static str)]) -> Option<&'static str> {
+        let mut best: Option<(f32, &'static str)> = None;
+        for &(dist, id) in candidates {
+            if click_candidate_beats(dist, id, best) {
+                best = Some((dist, id));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    #[test]
+    fn an_exact_tie_goes_to_the_first_id_whatever_the_walk_order() {
+        assert_eq!(pick(&[(10.0, "zombie_02"), (10.0, "zombie_01")]), Some("zombie_01"));
+        assert_eq!(pick(&[(10.0, "zombie_01"), (10.0, "zombie_02")]), Some("zombie_01"));
+    }
+
+    #[test]
+    fn nearer_wins_over_a_lower_id_and_a_far_candidate_is_ignored() {
+        assert_eq!(pick(&[(12.0, "a"), (11.0, "b")]), Some("b"));
+        assert_eq!(pick(&[(SELECT_PIXEL_RADIUS + 1.0, "a")]), None);
+    }
 }
 
 /// The one rule for "this entity may not be a target": it is `Visibility::Hidden` (dead and hidden, a corpse swap in progress).
@@ -412,7 +448,8 @@ pub fn tab_targeting_system(
             continue;
         }
 
-        candidates.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+        // Nearest first; a distance tie goes to the id that sorts first, not to query order (D4).
+        candidates.sort_by(|a, b| crate::runtime::ordering::cmp_dist_then_id(a.2, Some(a.1.as_str()), b.2, Some(b.1.as_str())));
         if reverse { candidates.reverse(); }
 
         let next_idx = match &player_target.0 {
@@ -522,7 +559,7 @@ pub fn aim_target_capture_system(
                     candidates.push((d, spawn_id.0.as_str(), entity, world));
                 }
             }
-            candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(b.1)));
+            candidates.sort_by(|a, b| crate::runtime::ordering::cmp_dist_then_id(a.0, Some(a.1), b.0, Some(b.1)));
 
             let chosen = candidates.iter().find(|(_, _, entity, world)| {
                 if !aim.require_line_of_sight {

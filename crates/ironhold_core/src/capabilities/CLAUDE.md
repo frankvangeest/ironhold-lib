@@ -102,6 +102,14 @@ until the id is reused.
 right stick owned by `first_person_camera_system`: the translator skips stick-X `Turn`, decided from the live camera, not
 `InputMap.controls`. Detail: `docs/dev/cursor-capture.md`.
 
+## Ties go to the id that sorts first (D4)
+
+A system that writes events or actions inside a loop over a query, or picks a nearest one, must not let query or `Entity` order decide: collect the writes as
+`(id, payload)`, `sort_by` (stable) with `runtime::ordering::cmp_id` when there are two or more, then write; compare `(distance, id)` with
+`cmp_dist_then_id` for nearest-wins. Sorting the loops that issue `Commands` also normalises downstream row order: a side effect, never load-bearing. A new
+system like this adds a scenario to `tests/two_app_determinism_tests.rs` (or a direct test in `tests/entity_order_tests.rs` when the order comes from Rapier).
+Designer rule: `docs/30_runtime_events_and_logic.md`, "When two things tie".
+
 ## `Interactable`
 
 `interactable: (radius: ..)` on a `PrefabDef`, no collider needed. On the interact key within `radius` it emits

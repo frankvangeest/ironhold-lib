@@ -139,7 +139,8 @@ different order across runs and platforms; any gameplay path whose outcome depen
 source and a single-player nondeterminism bug (`planning/investigations/hashmap_iteration_order_audit.md`). **Rules for new
 code:** a map that is *iterated* on a gameplay path is a `BTreeMap`, an `IndexMap` (insertion order is part of the contract;
 never `swap_remove` from it) or a sorted `Vec`; a `HashMap` is only for keyed lookup; never use `Entity` index/order as a
-tie-break in simulation logic. `action_bar_input_system` buffers its `GameEvent`s and writes them stable-sorted by slot key
+tie-break in simulation logic: a loop whose writes follow iteration order collects them and stable-sorts by id
+(`runtime/ordering.rs`: `cmp_id`, `cmp_dist_then_id`; `SpawnId` is `Ord`), a nearest-wins loop compares `(distance, id)`. `docs/dev/40_determinism_and_networking.md`, "Entity order". `action_bar_input_system` buffers its `GameEvent`s and writes them stable-sorted by slot key
 because `slots.iter()` follows archetype order. Prefer switching the container over annotating it whenever the order is
 visible (validation errors, CLI output, events, log order); a fixed-hasher map is no way out, since its order still depends on
 insertion history.

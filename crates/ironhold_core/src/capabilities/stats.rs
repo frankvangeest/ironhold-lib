@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use crate::runtime::messages::GameEvent;
+use crate::runtime::SpawnId;
 use crate::schema::stats::{LiveStat, LoadedStats, LoadedModifiers, StatMap};
 
 /// Ticks all active modifier durations and removes expired ones.
@@ -9,18 +10,39 @@ use crate::schema::stats::{LiveStat, LoadedStats, LoadedModifiers, StatMap};
 /// Must run before `stat_regen_system` so expiry is visible in the same tick.
 pub fn stat_modifier_system(
     mut loaded_stats: ResMut<LoadedStats>,
-    mut stat_map_query: Query<&mut StatMap>,
+    mut stat_map_query: Query<(&mut StatMap, Option<&SpawnId>)>,
     mut game_events: MessageWriter<GameEvent>,
     time: Res<Time>,
 ) {
     let dt = time.delta_secs();
+    let mut global_events: Vec<String> = Vec::new();
     for (stat_key, stat) in loaded_stats.0.iter_mut() {
-        tick_modifiers(stat_key, stat, dt, &mut game_events);
+        tick_modifiers(stat_key, stat, dt, &mut global_events);
     }
-    for mut stat_map in stat_map_query.iter_mut() {
+    for ev in global_events {
+        game_events.write(GameEvent::Trigger(ev));
+    }
+    // Per-entity events are collected and written in `SpawnId` order: the query walks rows, which depend on spawn history (D4).
+    let mut entity_events: Vec<(Option<String>, String)> = Vec::new();
+    let mut scratch: Vec<String> = Vec::new();
+    for (mut stat_map, spawn_id) in stat_map_query.iter_mut() {
         for (stat_key, stat) in stat_map.0.iter_mut() {
-            tick_modifiers(stat_key, stat, dt, &mut game_events);
+            tick_modifiers(stat_key, stat, dt, &mut scratch);
         }
+        for ev in scratch.drain(..) {
+            entity_events.push((spawn_id.map(|s| s.0.clone()), ev));
+        }
+    }
+    write_sorted_by_owner(entity_events, &mut game_events);
+}
+
+/// Writes per-entity events in the tie-break order of their owner's id (stable: one entity keeps its own order). Nothing is sorted on a quiet tick.
+fn write_sorted_by_owner(mut events: Vec<(Option<String>, String)>, game_events: &mut MessageWriter<GameEvent>) {
+    if events.len() > 1 {
+        events.sort_by(|a, b| crate::runtime::ordering::cmp_id(a.0.as_deref(), b.0.as_deref()));
+    }
+    for (_, ev) in events {
+        game_events.write(GameEvent::Trigger(ev));
     }
 }
 
@@ -28,7 +50,7 @@ fn tick_modifiers(
     stat_key: &str,
     stat: &mut LiveStat,
     dt: f32,
-    game_events: &mut MessageWriter<GameEvent>,
+    out: &mut Vec<String>,
 ) {
     for am in &mut stat.active_modifiers {
         if let Some(rem) = &mut am.remaining_secs {
@@ -51,7 +73,7 @@ fn tick_modifiers(
     for key in &expired_keys {
         let event = format!("stat.modifier.expired:{}", key);
         info!("stat modifier expired: stat=\"{}\" modifier=\"{}\" -> emitting \"{}\"", stat_key, key, event);
-        game_events.write(GameEvent::Trigger(event));
+        out.push(event);
     }
 }
 
@@ -107,23 +129,34 @@ fn tick_regen(stat: &mut LiveStat, dt: f32) {
 /// Covers both global `LoadedStats` and per-entity `StatMap` components.
 pub fn stat_threshold_system(
     mut loaded_stats: ResMut<LoadedStats>,
-    mut stat_map_query: Query<&mut StatMap>,
+    mut stat_map_query: Query<(&mut StatMap, Option<&SpawnId>)>,
     mut game_events: MessageWriter<GameEvent>,
 ) {
+    let mut global_events: Vec<String> = Vec::new();
     for (stat_key, stat) in loaded_stats.0.iter_mut() {
-        fire_threshold_crossings(stat_key, stat, &mut game_events);
+        fire_threshold_crossings(stat_key, stat, &mut global_events);
     }
-    for mut stat_map in stat_map_query.iter_mut() {
+    for ev in global_events {
+        game_events.write(GameEvent::Trigger(ev));
+    }
+    // Per-entity events in `SpawnId` order, not row order (D4); see `stat_modifier_system`.
+    let mut entity_events: Vec<(Option<String>, String)> = Vec::new();
+    let mut scratch: Vec<String> = Vec::new();
+    for (mut stat_map, spawn_id) in stat_map_query.iter_mut() {
         for (stat_key, stat) in stat_map.0.iter_mut() {
-            fire_threshold_crossings(stat_key, stat, &mut game_events);
+            fire_threshold_crossings(stat_key, stat, &mut scratch);
+        }
+        for ev in scratch.drain(..) {
+            entity_events.push((spawn_id.map(|s| s.0.clone()), ev));
         }
     }
+    write_sorted_by_owner(entity_events, &mut game_events);
 }
 
 fn fire_threshold_crossings(
     stat_key: &str,
     stat: &mut LiveStat,
-    game_events: &mut MessageWriter<GameEvent>,
+    out: &mut Vec<String>,
 ) {
     let max = stat.def.max;
     let effective = stat.effective;
@@ -135,7 +168,7 @@ fn fire_threshold_crossings(
                 "stat threshold crossed: stat=\"{}\" -> emitting \"{}\"",
                 stat_key, threshold.emit
             );
-            game_events.write(GameEvent::Trigger(threshold.emit.clone()));
+            out.push(threshold.emit.clone());
         }
         if let Some(prev) = stat.prev_threshold_states.get_mut(i) {
             *prev = is_met;
