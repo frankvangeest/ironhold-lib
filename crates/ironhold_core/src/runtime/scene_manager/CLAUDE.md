@@ -107,8 +107,8 @@ blocking interact, pickup and tab-targeting.
 <!-- b:587 -->
 ## Panel open-state is a set (`LoadedInventoryUi.open_panels`)
 
-`interactable_system` fires `entity.interacted` for **every** interactable in radius on one keypress, so two nearby
-containers can both queue `OpenContainer` in one frame. The single `ContainerPanel` shows one container, so a second
+Two `OpenContainer` calls can still land in one frame (two co-op players pressing at once, or rules that open panels themselves; one interact press acts on the nearest
+interactable only). The single `ContainerPanel` shows one container, so a second
 `OpenContainer` while one is open only re-targets `active_container`. Open-state is a `BTreeSet<PanelKind>`
 (`Inventory`/`Shop`/`Container`, `capabilities/inventory.rs`), never a counter: Open inserts, Close removes, a repeat of either is a
 no-op, `LoadScene` clears it. A counter drifted both ways (a stray Close re-enabled interact under a visible panel, a doubled Open

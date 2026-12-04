@@ -97,11 +97,11 @@ Scene lifecycle events fire in this order:
 Physics sensors and gameplay capabilities emit named triggers via `GameEvent::Trigger(String)`.
 The name is used as-is in the rules pipeline — the caller is responsible for namespacing:
 - `"player.jumped"` — emitted by `CharacterController` on every successful jump ✅
-- `"player.attack_missed"` — pressed the interact key with no `Interactable` in range at all. Does **not** fire for a gated interactable the player is in range of but lacks the item for — that press still "landed" on a real entity (`entity.interact_blocked:<id>` fires instead), it just didn't succeed ✅
+- `"player.attack_missed"` — pressed the interact key with no `Interactable` in range at all (one hidden with `SetEntityVisible(visible: false)` does not count). Does **not** fire for a gated interactable the player is in range of but lacks the item for — that press still "landed" on a real entity (`entity.interact_blocked:<id>` fires instead), it just didn't succeed ✅
 - `"entity.collected:<id>"` — collectible sensor overlap ✅
 - `"entity.entered:<id>"` — trigger zone entry (Rapier sensor; `FixedUpdate`) ✅
 - `"entity.exited:<id>"` — trigger zone exit (Rapier sensor; `FixedUpdate`) ✅
-- `"entity.interacted:<id>"` — player within radius + pressed the interact key (default: `"KeyF"`; override via `inputs.interact` on the player prefab); every interactable in range fires on one press, in spawn id order ([When two things tie](#when-two-things-tie)) ✅
+- `"entity.interacted:<id>"` — player within radius + pressed the interact key (default: `"KeyF"`; override via `inputs.interact` on the player prefab); one press acts on the nearest interactable in range only, a tie going to the first id ([When two things tie](#when-two-things-tie)) ✅
 - `"entity.interact_blocked:<id>"` — player within radius + pressed the interact key, but `interactable.requires_item` names an `items.ron` key not in `PlayerInventory`; fires instead of `entity.interacted:<id>` (never both). `PlayerInventory` is a single shared resource, not per-player, so in a local co-op scene any one player carrying the item unlocks it for every player. Event matching is exact-id-only (no wildcard) same as `entity.interacted:<id>` — for many gated doors sharing one prefab, a `.behavior.ron` with `event: "entity.interact_blocked:{self}"` scales better than one `global_on:` rule per door ✅
 - `"container.opened:<id>"` — emitted by `Action::OpenContainer(id)` after the `ContainerPanel` UI is shown for the given entity's `Inventory` ✅
 - `"container.closed"` — emitted by `Action::CloseContainer` (no entity id — only one container can be open at a time) ✅
@@ -492,18 +492,18 @@ by character** wins, every time and on every platform. It is a plain character o
 letters, capital letters before `_`, `_` before lowercase letters, and numbers are not read as numbers, so `player_10` comes before `player_2`. An entity
 without an id sorts last.
 
-- **Nearest wins, a tie goes to the first id:** the Tab target, the click selection and the crosshair target, a monster's nearest visible player, and which
-  player a hit monster goes to investigate.
+- **Nearest wins, a tie goes to the first id:** the Tab target, the click selection and the crosshair target, a monster's nearest visible player, which
+  player a hit monster goes to investigate, and the interactable one interact press acts on.
 - **Several things react in the same step:** the events and actions of several monsters (spotting the player, dying), several stat thresholds or modifier
   expiries (shared `stats.ron` stats first, then each entity's stats in id order), several coins collected in one tick, several despawn timers
   (`SetDespawnTimer`) that run out together, and several behaviors that start together are handled in id order. Trigger zones: every `entity.exited` comes out
   before every `entity.entered` (so leaving one zone and entering the next in one step ends up inside the new one), each group in zone id order. Delayed events
   (`EmitEventAfterDelay`) keep the order they were scheduled in.
-- **One press, several interactables:** every interactable in range still fires, in id order (two co-op players pressing in range of one interactable each
-  fire it, in player id order). When two of them open a panel (two chests), the panel ends on the one whose id sorts **last**, because the later `OpenContainer`
-  replaces the earlier one. This holds when both are wired the same way: an action from an entity's own `.behavior.ron` always runs after one from
-  `state_machine.ron` (see [What order your actions run in](#same-frame-event-order)), whatever the ids. Keep the centres of two interactables more than their two
-  radii added together apart, so one press reaches only one.
+- **One press, several interactables:** each player who pressed acts on the **nearest** interactable in range only (measured from the middle of the player's capsule to the entity's origin, its
+  pivot, so a chest-high origin beats a feet-level one at the same ground distance); at an equal distance the id that sorts first wins. A locked one
+  (`requires_item`) that is nearest swallows the press (`entity.interact_blocked`), and one hidden with `SetEntityVisible(visible: false)` is skipped. Interactables
+  may overlap freely: stand closest to the one you want. When two players share one key (the `local_coop_demo` default, `KeyF`), one keystroke acts once per player,
+  in player id order. To fire several things from one press, wire them from one interactable's `.behavior.ron` (`entity.interacted:<id>` -> several actions).
 
 **Tip:** zero-padded lowercase ids (`chest_01` ... `chest_10`, as the demo projects use) make the order you read in your scene file the order the engine uses.
 Ids the engine makes itself follow the same rule but you cannot choose them: a `{new_id}` corpse (`zombie_01_corpse_10` sorts before `zombie_01_corpse_9`)
@@ -920,7 +920,7 @@ Spawn(prefab: "zombie_corpse", id: "{self}_corpse_{new_id}")
 |---|---|---|---|
 | `CharacterController` | `components.movement` | `player.jumped` | Emitted on every jump; bind sound/effect in `state_machine.ron` |
 | `TriggerZone` | `trigger_zone: ( radius: 2.0 )` | `entity.entered:{id}` / `entity.exited:{id}` | Rapier sphere sensor; runs in `FixedUpdate`. Ghost collider — excluded from player ground detection, so it can never be stood on and never suppresses grounding on the real floor beneath/near it |
-| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in the fixed step, the press is latched like every other input; every interactable in range fires, in spawn id order ([When two things tie](#when-two-things-tie)) |
+| `Interactable` | `interactable: ( radius: 2.5 )` | `entity.interacted:{id}` | Player within radius + presses interact key (`inputs.interact`, default `"KeyF"`); runs in the fixed step, the press is latched like every other input; the nearest one in range only ([When two things tie](#when-two-things-tie)) |
 | `Interactable` (with `requires_item`) | `interactable: ( radius: 2.5, requires_item: "old_key" )` | `entity.interact_blocked:{id}` | Same trigger as above, but the player's `PlayerInventory` lacks `requires_item`'s key — fires instead of `entity.interacted:{id}` |
 
 ### Respawn pattern (hide + delayed re-emit)
@@ -969,7 +969,7 @@ When an entity should reappear after a delay — training dummies, respawning en
 ```
 
 **Key notes:**
-- The health reset (`SetStat`) happens before the visibility restore (`SetEntityVisible`) because entry actions are queued FIFO — HP is guaranteed to be full by the time the entity becomes interactable again.
+- The health reset (`SetStat`) happens before the visibility restore (`SetEntityVisible`) because entry actions are queued FIFO — HP is guaranteed to be full by the time the entity becomes interactable again (a hidden entity does not answer the interact key).
 - `EmitEventAfterDelay` is cleared on `LoadScene`, so the delayed respawn event is silently cancelled if the player loads a different scene before the `request_timeout_secs` (15 by default) elapse.
 - Only labels attached via `stat_label` / `world_stat_bar` auto-hide when the entity is hidden. Screen-space UI labels driven by `SetVariable` continue to display.
 
@@ -1174,10 +1174,9 @@ two timers are only independent if they belong to two different entities, hence 
 - `CloseContainer` in `looted`'s entry actions runs before `SetDespawnTimer` — entry actions are
   queued FIFO, so the panel is never left open and bound to a corpse that's about to disappear.
 - **Opening a container while one is already open is harmless.**
-  `interactable_system` fires `entity.interacted` for *every* interactable within radius on one
-  keypress, in spawn id order, not just the nearest — with two corpses near each other, one interact press could queue
-  two `OpenContainer` calls in the same frame. The single `ContainerPanel` UI can only ever show
-  one container at a time, so the second call just re-targets it (the panel ends on the one whose id sorts last). Opening a panel that is already open,
+  One interact press opens only the nearer of two corpses; two `OpenContainer` calls can still land in one frame from two co-op players, or from rules that open panels
+  themselves. The single `ContainerPanel` UI can only ever show
+  one container at a time, so a second call just re-targets it. Opening a panel that is already open,
   or closing one that is already closed, does nothing. The same holds for `OpenShop` and `OpenInventory`.
 - **Which panels switch off F-interact, walk-over pickup and Tab targeting:** the shop and container
   panels do, the inventory panel does not. The rest of the world keeps running. See "Panels, interact and

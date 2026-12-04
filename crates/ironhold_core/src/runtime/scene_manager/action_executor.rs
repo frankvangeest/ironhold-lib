@@ -837,6 +837,12 @@ pub fn action_executor_system(
                     // The designer's explicit visibility is the last writer: it clears the marker the engine
                     // uses for `hide_own_body`, so a later camera switch does not undo it.
                     commands.entity(e).insert(vis).remove::<crate::capabilities::camera::OwnBodyHidden>();
+                    // R1: the simulation's own "hidden" flag (interact skips it); `Visibility` is presentation state, see `GameplayHidden`.
+                    if visible {
+                        commands.entity(e).remove::<crate::capabilities::GameplayHidden>();
+                    } else {
+                        commands.entity(e).insert(crate::capabilities::GameplayHidden);
+                    }
                     crate::action_trace!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
                 } else {
                     warn!("Action::SetEntityVisible: entity '{}' not found in spawn registry", entity_id);
@@ -1365,8 +1371,8 @@ pub fn action_executor_system(
                     continue;
                 };
                 // The single ShopPanel can only ever show one merchant at a time, so a second
-                // OpenShop while one is already active (e.g. two interactable merchants both in
-                // range of one interact press) only re-targets it and emits no second
+                // OpenShop while one is already active (two co-op players pressing at once, or rules that
+                // open the shop themselves; one interact press acts on one merchant only) only re-targets it and emits no second
                 // `ui.panel_opened`. The insert is unconditional (the set is idempotent) so the
                 // panel can never be visible yet missing from the set; only the event is guarded.
                 let was_open = scene_state.inventory_ui.is_panel_open(PanelKind::Shop);
@@ -1443,10 +1449,9 @@ pub fn action_executor_system(
                 }
 
                 // The ContainerPanel is a single UI node with one `active_container` slot — a second
-                // OpenContainer while one is already showing just re-targets that same slot (two
-                // interactable entities in range of one interact press each queue their own
-                // OpenContainer in the same frame, e.g. two nearby lootable corpses), so only the
-                // first emits `ui.panel_opened`. The insert is unconditional (the set is idempotent) so
+                // OpenContainer while one is already showing just re-targets that same slot (two co-op
+                // players pressing at once, or rules that open panels themselves; one interact press
+                // acts on the nearest interactable only), so only the first emits `ui.panel_opened`. The insert is unconditional (the set is idempotent) so
                 // the panel can never be visible yet missing from the set; only the event is guarded.
                 let was_open = scene_state.inventory_ui.is_panel_open(PanelKind::Container);
                 scene_state.inventory_ui.set_panel_open(PanelKind::Container, true);

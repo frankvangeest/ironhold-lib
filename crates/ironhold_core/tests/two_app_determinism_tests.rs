@@ -362,19 +362,117 @@ fn s2_two_npcs_equidistant_from_one_player() {
     check_ties(setup, script);
 }
 
-/// FOUND BY D5 (2026-12-03): one interact press with two containers in range emits `entity.interacted:<id>` in query order, so the
-/// last `OpenContainer` wins the same way (`interactable.rs`, D4).
+/// The `entity.interacted:` / `entity.interact_blocked:` / `player.attack_missed` events of a run, in order.
+fn press_events(a: &[Record]) -> Vec<&String> {
+    a.iter().flat_map(|r| r.events.iter()).filter(|e| e.starts_with("entity.interact") || e.as_str() == "player.attack_missed").collect()
+}
+
+/// R1 (2026-12-04): one press with two containers at a bit-equal distance acts on ONE of them, the id that sorts first (`interactable.rs`). D4 only ordered the
+/// two events; R1 fires the nearest only. The chests are re-placed right before the press (their bodies settle on different heights otherwise).
 #[test]
-fn s2_interact_with_two_chests_in_range() {
-    let setup = |app: &mut App| {
-        with_player(app);
+fn s2_interact_with_two_chests_at_an_exact_tie_acts_on_the_first_id_only() {
+    let setup = |app: &mut App| { with_player(app); };
+    let script = |app: &mut App| {
+        idle(app, 2);
         place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
         place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
     };
-    let script = |app: &mut App| { idle(app, 2); press(app, KeyCode::KeyF); idle(app, 4); };
     let a = run_with(setup, |_| {}, None, script);
-    assert!(a.iter().any(|r| r.events.iter().any(|e| e.starts_with("entity.interacted:"))), "the press must interact with something, or this test is vacuous");
+    assert_eq!(press_events(&a), ["entity.interacted:chest_01"], "exactly one interact, on the id that sorts first");
     check_ties(setup, script);
+}
+
+/// R1: the nearer of two containers wins, whatever the ids and the row order.
+#[test]
+fn s2_interact_with_two_chests_the_nearer_one_wins() {
+    let setup = |app: &mut App| { with_player(app); };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        place(app, "chest_01", Vec3::new(-1.5, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    assert_eq!(press_events(&a), ["entity.interacted:chest_swords_01"]);
+    check_ties(setup, script);
+}
+
+/// R1: an interactable hidden by `SetEntityVisible(false)` is skipped (the nearer one is hidden, the press goes to the farther visible one), and a press with only
+/// hidden ones in range is a miss. The marker is `GameplayHidden`, set by the action, not `Visibility`.
+#[test]
+fn s2_interact_skips_an_interactable_hidden_by_set_entity_visible() {
+    let setup = |app: &mut App| { with_player(app); };
+    let hide = |app: &mut App, id: &str| {
+        app.world_mut().resource_mut::<ironhold_core::runtime::ActionQueue>().push(ironhold_core::schema::Action::SetEntityVisible { entity: id.to_string(), visible: false });
+        idle(app, 2);
+    };
+    let script_one = |app: &mut App| {
+        idle(app, 2);
+        hide(app, "chest_swords_01");
+        place(app, "chest_01", Vec3::new(-1.5, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script_one);
+    assert_eq!(press_events(&a), ["entity.interacted:chest_01"], "the hidden nearer chest must not swallow the press");
+    check_ties(setup, script_one);
+
+    let script_both = |app: &mut App| {
+        idle(app, 2);
+        hide(app, "chest_swords_01");
+        hide(app, "chest_01");
+        place(app, "chest_01", Vec3::new(-1.5, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(1.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let b = run_with(setup, |_| {}, None, script_both);
+    assert_eq!(press_events(&b), ["player.attack_missed"], "only hidden interactables in range: a miss");
+    check_ties(setup, script_both);
+}
+
+/// R1: `SetEntityVisible(true)` clears `GameplayHidden`, so a respawned dummy answers F again (the stats_demo / primitive_world pattern).
+#[test]
+fn s2_interact_answers_again_once_the_entity_is_shown() {
+    let setup = |app: &mut App| { with_player(app); };
+    let set = |app: &mut App, visible: bool| {
+        app.world_mut().resource_mut::<ironhold_core::runtime::ActionQueue>().push(ironhold_core::schema::Action::SetEntityVisible { entity: "chest_01".to_string(), visible });
+        idle(app, 2);
+    };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        set(app, false);
+        set(app, true);
+        place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(20.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    assert_eq!(press_events(&a), ["entity.interacted:chest_01"], "hidden, then shown again: interactable again");
+    check_ties(setup, script);
+}
+
+/// R1: `Visibility::Hidden` alone (what the animation guard puts on every `animation_policy` entity until its asset has loaded) does NOT make an interactable
+/// unreachable: the simulation-owned `GameplayHidden` decides, so interact does not depend on asset IO timing.
+#[test]
+fn s2_interact_ignores_a_presentation_only_visibility_hidden() {
+    let setup = |app: &mut App| { with_player(app); };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(1.5, 0.0, 0.0));
+        let e = *app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.get("chest_01").unwrap();
+        app.world_mut().entity_mut(e).insert(Visibility::Hidden);
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    assert_eq!(press_events(&a), ["entity.interacted:chest_01"]);
 }
 
 /// D4 (2026-12-04): two players press interact on one tick, each in range of a different chest only. Which player's press is handled first decides the

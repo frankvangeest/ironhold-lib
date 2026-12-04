@@ -1097,9 +1097,8 @@ fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
 }
 
 // Regression coverage for `planning/features/monster_corpse_loot.md` v1's debug-detective
-// finding: `interactable_system` fires `entity.interacted` for every interactable within radius
-// on one keypress, not just the nearest, so two nearby lootable entities can each queue their own
-// `OpenContainer` in the same frame. Before the fix, `Action::OpenContainer` incremented
+// finding: two `OpenContainer` calls could land in one frame (originally from one press reaching two nearby lootable entities; since R1 one press acts on the
+// nearest only, but two co-op players or two rules still can). Before the fix, `Action::OpenContainer` incremented
 // the old `panels_open` counter unconditionally on every call — a second open while one was already active
 // over-incremented a counter that only ever gets decremented once per `CloseContainer`,
 // permanently suppressing interact/collectible-pickup/tab-targeting (all gated on
@@ -1151,7 +1150,7 @@ fn test_open_container_twice_without_close_leaves_one_open_panel() {
 // Same class of bug as the OpenContainer test above, found in Action::OpenShop by the
 // debug-detective investigation into the monster_corpse_loot.md v1 playtest report — two
 // interactable merchants both in range of one interact press could each queue their own OpenShop
-// in the same frame, over-incrementing the old counter exactly like the OpenContainer case.
+// in the same frame (R1: one press now acts on the nearest only; two players or rules still can), over-incrementing the old counter exactly like the OpenContainer case.
 #[test]
 fn test_open_shop_twice_without_close_leaves_one_open_panel() {
     use ironhold_core::capabilities::inventory::{ShopPanelMarker, ShopEntriesContainerMarker, LoadedInventoryUi};

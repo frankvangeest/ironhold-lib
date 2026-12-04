@@ -114,10 +114,11 @@ Designer rule: `docs/30_runtime_events_and_logic.md`, "When two things tie".
 
 `interactable: (radius: ..)` on a `PrefabDef`, no collider needed. On the interact key within `radius` it emits
 `entity.interacted:{id}`, or `entity.interact_blocked:{id}` instead (never both) when `requires_item` names an item the
-player lacks; a blocked press still counts as a hit for miss detection. **`interactable_system` fires for every
-in-range `Interactable` on one keypress, not just the nearest**, so place interactables apart (see the
-`seal_door`/`merchant_01` note in `3rd_person_game_demo`'s `main.scene.ron`). It runs in `Update` in
-`GameStreamSet::Interact` (before the interpreters); `trigger_zone_system` runs in `FixedUpdate`.
+player lacks; a blocked press still counts as a hit for miss detection. **One press acts on the nearest `Interactable` in range
+only** (per pressing player; `cmp_dist_then_id`, so a tie goes to the first id; a locked nearest swallows the press), and an entity carrying `GameplayHidden`
+is skipped. `GameplayHidden` is the simulation's own "hidden by the designer" flag, inserted and removed only by `Action::SetEntityVisible`: never read
+`Visibility` in a fixed-tick system (the animation guard hides every `animation_policy` entity at spawn and reveals it after asset IO, so it is not replay-deterministic).
+Interactables may overlap. It runs in the fixed tick in `GameStreamSet::Interact` (before the interpreters); `trigger_zone_system` runs in `FixedUpdate`.
 
 <!-- b:524 -->
 ## Per-entity decay timers use `SetDespawnTimer`

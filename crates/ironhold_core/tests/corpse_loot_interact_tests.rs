@@ -633,32 +633,28 @@ fn unlooted_corpse_decays_after_ten_minutes() {
     );
 }
 
+/// R1: one press acts on the NEAREST corpse only (it used to open both; the later `OpenContainer` won). Opening, closing and opening again must keep working.
 #[test]
-fn two_corpses_in_range_does_not_soft_lock_interact() {
+fn two_corpses_in_range_the_nearer_one_opens() {
     let mut app = setup_test_app();
     app.update();
     spawn_container_panel(&mut app);
     spawn_test_player(&mut app, Vec3::ZERO);
-    spawn_real_corpse(&mut app, "zombie_corpse", "zombie_01_corpse", Vec3::ZERO);
+    let nearer = spawn_real_corpse(&mut app, "zombie_corpse", "zombie_01_corpse", Vec3::ZERO);
     spawn_real_corpse(&mut app, "spider_corpse", "spider_01_corpse", Vec3::new(1.0, 0.0, 0.0));
 
     press_f(&mut app);
     app.update();
-    assert!(app.world().resource::<LoadedContainerUi>().active_container.is_some(), "first F must open a panel");
+    assert_eq!(app.world().resource::<LoadedContainerUi>().active_container, Some(nearer), "first F must open the nearer corpse");
+    assert_eq!(app.world().resource::<LoadedInventoryUi>().open_panels.len(), 1);
 
     app.world_mut().resource_mut::<ActionQueue>().push(Action::CloseContainer);
     app.update();
-    assert_eq!(
-        app.world().resource::<LoadedInventoryUi>().open_panels.len(), 0,
-        "closing once must fully release the panel opened by two corpses in one interact press"
-    );
+    assert_eq!(app.world().resource::<LoadedInventoryUi>().open_panels.len(), 0, "closing once must fully release the panel");
 
     press_f(&mut app);
     app.update();
-    assert!(
-        app.world().resource::<LoadedContainerUi>().active_container.is_some(),
-        "interact must still work after a two-corpse open/close cycle — this is the soft-lock the open-panel set prevents"
-    );
+    assert_eq!(app.world().resource::<LoadedContainerUi>().active_container, Some(nearer), "interact must still work after an open/close cycle");
 }
 
 // ── Regressions found by the final mandatory review pass (debug-detective) ─────────────────
