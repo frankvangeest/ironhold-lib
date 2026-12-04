@@ -376,7 +376,7 @@
           // bindings above keep working alongside the pad (input is additive), nothing to remove.
           // jump/run/interact/target_next default to South/East/West/North (Xbox A/B/X/Y) —
           // no other fields needed unless rebinding (see docs/20_data_formats.md's InputMap
-          // table). Interact (West/Square) fires entity.interacted:interact_test_prop in room2
+          // table). Interact (West/Square) fires the nearer test box (entity.interacted:interact_test_prop or _02) in room2
           // exactly like the keyboard "KeyF" default does, even with player_p2 present (interact
           // now works per-player in local co-op — see docs/20's "player" tag section).
           // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is party mode,

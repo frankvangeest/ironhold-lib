@@ -16,18 +16,20 @@
         ] ),
         // interact_status starts blank so interact_hint (room2.scene.ron) reads "Interact test: "
         // before either player has pressed F near the interact_test_prop box.
-        ( event: "scene.ready:room2", do_actions: [ Log("Local co-op demo room2 ready"), SetVariable("interact_status", "") ] ),
+        ( event: "scene.ready:room2", do_actions: [ Log("Local co-op demo room2 ready"), SetVariable("interact_status", ""), SetVariable("box1_presses", "0"), SetVariable("box2_presses", "0") ] ),
         // Local-coop interact-fix playtest aid (planning/backlog.md ▸ Bugs): confirms
         // interactable_system fires with 2 CharacterControllers present (it previously used
         // player_query.single() and silently did nothing for anyone in this situation).
         ( event: "entity.interacted:interact_test_prop", do_actions: [
-            Log("Interact test: fired with 2 players present"),
+            Log("Interact test: box 1 fired"),
             SetVariable("interact_status", "fired!"),
+            IncrementVariable("box1_presses", 1),
         ] ),
-        // R1 (nearest interactable only): a second box 3m away whose 2m radius overlaps the first; one F press acts on the nearer box only.
+        // R1 (nearest interactable only): a second box 3m away whose 2m radius overlaps the first. One F press acts on the nearer box only, so standing
+        // between the boxes adds 1 to ONE counter; two players at different boxes add 1 to each (both players default to KeyF, so one keystroke is a press by each).
         ( event: "entity.interacted:interact_test_prop_02", do_actions: [
-            Log("Interact test: the second box fired"),
-            SetVariable("interact_status", "second box!"),
+            Log("Interact test: box 2 fired"),
+            IncrementVariable("box2_presses", 1),
         ] ),
         // Also spawns a stationary billboard_test_spark burst — playtest aid for the
         // split-screen particle billboard orientation fix (Phase 1 of

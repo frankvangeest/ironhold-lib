@@ -183,7 +183,7 @@
         scale: (1.0, 1.0, 1.0),
       ),
     ),
-    // Chest of 20 iron swords, away from the other interactables (one F press acts on the nearest one in range only).
+    // Chest of 20 iron swords, placed apart for clarity only (one F press acts on the nearest one in range only; overlap is harmless).
     (
       id: "chest_swords_01",
       prefab: "chest_swords",

@@ -432,6 +432,29 @@ fn s2_interact_skips_an_interactable_hidden_by_set_entity_visible() {
     };
     let b = run_with(setup, |_| {}, None, script_both);
     assert_eq!(press_events(&b), ["player.attack_missed"], "only hidden interactables in range: a miss");
+    check_ties(setup, script_both);
+}
+
+/// R1: `SetEntityVisible(true)` clears `GameplayHidden`, so a respawned dummy answers F again (the stats_demo / primitive_world pattern).
+#[test]
+fn s2_interact_answers_again_once_the_entity_is_shown() {
+    let setup = |app: &mut App| { with_player(app); };
+    let set = |app: &mut App, visible: bool| {
+        app.world_mut().resource_mut::<ironhold_core::runtime::ActionQueue>().push(ironhold_core::schema::Action::SetEntityVisible { entity: "chest_01".to_string(), visible });
+        idle(app, 2);
+    };
+    let script = |app: &mut App| {
+        idle(app, 2);
+        set(app, false);
+        set(app, true);
+        place(app, "chest_01", Vec3::new(-1.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(20.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    assert_eq!(press_events(&a), ["entity.interacted:chest_01"], "hidden, then shown again: interactable again");
+    check_ties(setup, script);
 }
 
 /// R1: `Visibility::Hidden` alone (what the animation guard puts on every `animation_policy` entity until its asset has loaded) does NOT make an interactable

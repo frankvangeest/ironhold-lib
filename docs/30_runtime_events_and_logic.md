@@ -97,7 +97,7 @@ Scene lifecycle events fire in this order:
 Physics sensors and gameplay capabilities emit named triggers via `GameEvent::Trigger(String)`.
 The name is used as-is in the rules pipeline — the caller is responsible for namespacing:
 - `"player.jumped"` — emitted by `CharacterController` on every successful jump ✅
-- `"player.attack_missed"` — pressed the interact key with no visible `Interactable` in range at all (one hidden with `SetEntityVisible(visible: false)` does not count). Does **not** fire for a gated interactable the player is in range of but lacks the item for — that press still "landed" on a real entity (`entity.interact_blocked:<id>` fires instead), it just didn't succeed ✅
+- `"player.attack_missed"` — pressed the interact key with no `Interactable` in range at all (one hidden with `SetEntityVisible(visible: false)` does not count). Does **not** fire for a gated interactable the player is in range of but lacks the item for — that press still "landed" on a real entity (`entity.interact_blocked:<id>` fires instead), it just didn't succeed ✅
 - `"entity.collected:<id>"` — collectible sensor overlap ✅
 - `"entity.entered:<id>"` — trigger zone entry (Rapier sensor; `FixedUpdate`) ✅
 - `"entity.exited:<id>"` — trigger zone exit (Rapier sensor; `FixedUpdate`) ✅
@@ -499,7 +499,7 @@ without an id sorts last.
   (`SetDespawnTimer`) that run out together, and several behaviors that start together are handled in id order. Trigger zones: every `entity.exited` comes out
   before every `entity.entered` (so leaving one zone and entering the next in one step ends up inside the new one), each group in zone id order. Delayed events
   (`EmitEventAfterDelay`) keep the order they were scheduled in.
-- **One press, several interactables:** each player who pressed acts on the **nearest** interactable in range only (measured to the entity's origin, its
+- **One press, several interactables:** each player who pressed acts on the **nearest** interactable in range only (measured from the middle of the player's capsule to the entity's origin, its
   pivot, so a chest-high origin beats a feet-level one at the same ground distance); at an equal distance the id that sorts first wins. A locked one
   (`requires_item`) that is nearest swallows the press (`entity.interact_blocked`), and one hidden with `SetEntityVisible(visible: false)` is skipped. Interactables
   may overlap freely: stand closest to the one you want. When two players share one key (the `local_coop_demo` default, `KeyF`), one keystroke acts once per player,
@@ -969,7 +969,7 @@ When an entity should reappear after a delay — training dummies, respawning en
 ```
 
 **Key notes:**
-- The health reset (`SetStat`) happens before the visibility restore (`SetEntityVisible`) because entry actions are queued FIFO — HP is guaranteed to be full by the time the entity becomes interactable again.
+- The health reset (`SetStat`) happens before the visibility restore (`SetEntityVisible`) because entry actions are queued FIFO — HP is guaranteed to be full by the time the entity becomes interactable again (a hidden entity does not answer the interact key).
 - `EmitEventAfterDelay` is cleared on `LoadScene`, so the delayed respawn event is silently cancelled if the player loads a different scene before the `request_timeout_secs` (15 by default) elapse.
 - Only labels attached via `stat_label` / `world_stat_bar` auto-hide when the entity is hidden. Screen-space UI labels driven by `SetVariable` continue to display.
 
@@ -1174,8 +1174,8 @@ two timers are only independent if they belong to two different entities, hence 
 - `CloseContainer` in `looted`'s entry actions runs before `SetDespawnTimer` — entry actions are
   queued FIFO, so the panel is never left open and bound to a corpse that's about to disappear.
 - **Opening a container while one is already open is harmless.**
-  One interact press acts on the nearest interactable only, so two corpses near each other no longer queue two `OpenContainer` calls from one press (they still can
-  from two co-op players, or from rules that open panels themselves). The single `ContainerPanel` UI can only ever show
+  One interact press opens only the nearer of two corpses; two `OpenContainer` calls can still land in one frame from two co-op players, or from rules that open panels
+  themselves. The single `ContainerPanel` UI can only ever show
   one container at a time, so a second call just re-targets it. Opening a panel that is already open,
   or closing one that is already closed, does nothing. The same holds for `OpenShop` and `OpenInventory`.
 - **Which panels switch off F-interact, walk-over pickup and Tab targeting:** the shop and container

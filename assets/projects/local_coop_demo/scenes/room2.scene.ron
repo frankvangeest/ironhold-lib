@@ -93,10 +93,10 @@
         rotation_euler_deg: (0.0, 0.0, 0.0),
         scale: (1.0, 1.0, 1.0),
       ),
-      label: (text: "Interact (F)", offset: (0.0, 1.2, 0.0)),
+      label: (text: "Box 1 (F)", offset: (0.0, 1.2, 0.0)),
     ),
-    // R1 (nearest interactable only): a second box 3m from the first, radii overlapping. Each player stands next to a different box and presses F:
-    // each acts on the nearer one ("fired!" / "second box!"); standing between them, one press acts on the nearer box only.
+    // R1 (nearest interactable only): a second box 3m from the first, radii overlapping. Stand between the boxes and press F: only the nearer box's
+    // counter goes up. Two players at different boxes: each box's counter goes up (both players default to KeyF, so one keystroke is a press by each).
     (
       id: "interact_test_prop_02",
       prefab: "interact_test_prop",
@@ -105,7 +105,7 @@
         rotation_euler_deg: (0.0, 0.0, 0.0),
         scale: (1.0, 1.0, 1.0),
       ),
-      label: (text: "Interact 2 (F)", offset: (0.0, 1.2, 0.0)),
+      label: (text: "Box 2 (F)", offset: (0.0, 1.2, 0.0)),
     ),
 
   ],
@@ -135,6 +135,20 @@
       bind: "interact_status",
       format: "Interact test: {}",
       position: (20.0, 108.0),
+      size: (700.0, 32.0),
+    )),
+    Label((
+      id: "box1_hint",
+      bind: "box1_presses",
+      format: "Box 1 presses: {}",
+      position: (20.0, 144.0),
+      size: (700.0, 32.0),
+    )),
+    Label((
+      id: "box2_hint",
+      bind: "box2_presses",
+      format: "Box 2 presses: {}",
+      position: (20.0, 180.0),
       size: (700.0, 32.0),
     )),
   ],

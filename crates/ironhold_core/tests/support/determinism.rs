@@ -126,6 +126,9 @@ pub fn digest(world: &mut World) -> Vec<String> {
                 let _ = write!(row, " stat.{k}={}", stat_text(s));
             }
         }
+        if er.contains::<ironhold_core::capabilities::GameplayHidden>() {
+            row.push_str(" gameplay_hidden");
+        }
         if let Some(inv) = er.get::<Inventory>() {
             let _ = write!(row, " inv={:?}", inv.slots);
         }

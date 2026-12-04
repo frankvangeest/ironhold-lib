@@ -71,7 +71,7 @@
                 ( event: "entity.collected:coin_04", do_actions: [ Despawn("coin_04"), PlaySound(key: "collect_coin"), IncrementVariable("score", 10), IncrementVariable("health", 15), ModifyStat(key: "player_health", delta: 15.0) ] ),
                 ( event: "entity.collected:coin_05", do_actions: [ Despawn("coin_05"), PlaySound(key: "collect_coin"), IncrementVariable("score", 10), IncrementVariable("health", 15), ModifyStat(key: "player_health", delta: 15.0) ] ),
 
-                // ── Player attack missed (no interactable in range) ─────────────────
+                // ── Player attack missed (no interactable in range; a dummy hidden by SetEntityVisible does not count) ─────────────────
                 ( event: "player.attack_missed", do_actions: [ PlaySound(key: "swing_miss"), SetVariable("status", "Miss!") ] ),
 
                 // ── NPC events (non-goblin) ──────────────────────────────────────────
