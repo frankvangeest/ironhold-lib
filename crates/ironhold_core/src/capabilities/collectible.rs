@@ -42,6 +42,9 @@ pub fn collectible_system(
     }
     *blocked_logged = false;
 
+    // Rapier's event order follows its own handle order, which is not stable across spawn history: the events are written in `SpawnId` order (D4; stable,
+    // so one collectible keeps its own order).
+    let mut collected: Vec<&str> = Vec::new();
     for event in collision_events.0.iter() {
         let CollisionEvent::Started(e1, e2, _flags) = event else { continue };
 
@@ -54,8 +57,14 @@ pub fn collectible_system(
         };
 
         if let Ok(spawn_id) = collectibles.get(collectible_entity) {
-            info!("Collected: {}", spawn_id.0);
-            game_events.write(GameEvent::Trigger(format!("entity.collected:{}", spawn_id.0)));
+            collected.push(spawn_id.0.as_str());
         }
+    }
+    if collected.len() > 1 {
+        collected.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a), Some(b)));
+    }
+    for id in collected {
+        info!("Collected: {}", id);
+        game_events.write(GameEvent::Trigger(format!("entity.collected:{}", id)));
     }
 }

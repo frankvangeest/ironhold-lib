@@ -259,6 +259,7 @@ pub fn click_select_capture_system(
     let Ok((_, player_id, _)) = players.get(acting_player) else { return };
 
     // Find the nearest visible selectable to the cursor in screen space.
+    // A screen-distance tie goes to the id that sorts first, not to query order (D4): the click is recorded input, so this keeps local replay stable.
     let mut best: Option<(f32, String)> = None;
     for (entity, spawn_id, gt, aim_height) in &selectables {
         if visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
@@ -268,7 +269,11 @@ pub fn click_select_capture_system(
         let world = gt.translation() + Vec3::Y * height;
         let Ok(screen) = camera.world_to_viewport(cam_tf, world) else { continue };
         let dist = screen.distance(cursor);
-        if dist <= SELECT_PIXEL_RADIUS && best.as_ref().map_or(true, |(bd, _)| dist < *bd) {
+        if dist <= SELECT_PIXEL_RADIUS
+            && best.as_ref().map_or(true, |(bd, bid)| {
+                crate::runtime::ordering::cmp_dist_then_id(dist, Some(spawn_id.0.as_str()), *bd, Some(bid.as_str())).is_lt()
+            })
+        {
             best = Some((dist, spawn_id.0.clone()));
         }
     }
@@ -412,7 +417,8 @@ pub fn tab_targeting_system(
             continue;
         }
 
-        candidates.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+        // Nearest first; a distance tie goes to the id that sorts first, not to query order (D4).
+        candidates.sort_by(|a, b| crate::runtime::ordering::cmp_dist_then_id(a.2, Some(a.1.as_str()), b.2, Some(b.1.as_str())));
         if reverse { candidates.reverse(); }
 
         let next_idx = match &player_target.0 {
@@ -522,7 +528,7 @@ pub fn aim_target_capture_system(
                     candidates.push((d, spawn_id.0.as_str(), entity, world));
                 }
             }
-            candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(b.1)));
+            candidates.sort_by(|a, b| crate::runtime::ordering::cmp_dist_then_id(a.0, Some(a.1), b.0, Some(b.1)));
 
             let chosen = candidates.iter().find(|(_, _, entity, world)| {
                 if !aim.require_line_of_sight {

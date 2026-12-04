@@ -44,7 +44,7 @@ pub struct Interactable {
 /// fold, so gamepad-interact works in local co-op too, not just single-player.
 pub fn interactable_system(
     input: SimInputRead,
-    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>)>,
+    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>)>,
     gamepad_query: Query<&Gamepad>,
     interactables: Query<(&Transform, &SpawnId, &Interactable)>,
     mut game_events: MessageWriter<GameEvent>,
@@ -62,7 +62,10 @@ pub fn interactable_system(
     }
     *blocked_logged = false;
 
-    for (player_transform, controller, bound) in &player_query {
+    // D4: players that pressed this tick, and every interactable, are visited in `SpawnId` order, never query order. Nothing is collected or sorted
+    // unless a press happened. Every in-range interactable still fires (the later of two exclusive actions, e.g. `OpenContainer`, wins).
+    let mut pressed_players: Vec<(&Transform, Option<&SpawnId>)> = Vec::new();
+    for (player_transform, controller, bound, player_id) in &player_query {
         let keyboard_pressed = controller.inputs.key("interact")
             .map(|k| input.key_just_pressed(k))
             .unwrap_or(false);
@@ -71,12 +74,20 @@ pub fn interactable_system(
         let gamepad_pressed = pad.zip(gamepad_interact)
             .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
-        if !keyboard_pressed && !gamepad_pressed {
-            continue;
+        if keyboard_pressed || gamepad_pressed {
+            pressed_players.push((player_transform, player_id));
         }
+    }
+    if pressed_players.is_empty() {
+        return;
+    }
+    pressed_players.sort_by(|a, b| crate::runtime::ordering::cmp_id(a.1.map(|s| s.0.as_str()), b.1.map(|s| s.0.as_str())));
+    let mut sorted_interactables: Vec<(&Transform, &SpawnId, &Interactable)> = interactables.iter().collect();
+    sorted_interactables.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.1.0.as_str()), Some(b.1.0.as_str())));
 
+    for (player_transform, _) in pressed_players {
         let mut hit_any = false;
-        for (transform, spawn_id, interactable) in &interactables {
+        for &(transform, spawn_id, interactable) in &sorted_interactables {
             let dist = player_transform.translation.distance(transform.translation);
             if dist <= interactable.radius {
                 let gated_and_missing = interactable.requires_item.as_deref()

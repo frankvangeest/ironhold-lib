@@ -50,12 +50,14 @@ pub fn despawn_timer_system(
     mut query: Query<(Entity, &mut DespawnTimer, Option<&SpawnId>)>,
 ) {
     let dt = time.delta_secs();
+    // Timers that expire on one tick queue their `Despawn`s in `SpawnId` order, not query order (D4): collect, then stable-sort when there are two or more.
+    let mut expired: Vec<String> = Vec::new();
     for (entity, mut timer, spawn_id) in query.iter_mut() {
         timer.remaining_secs -= dt;
         if timer.remaining_secs <= 0.0 {
             commands.entity(entity).remove::<DespawnTimer>();
             match spawn_id {
-                Some(id) => action_queue.push(Action::Despawn(id.0.clone())),
+                Some(id) => expired.push(id.0.clone()),
                 // No SpawnId to route through Action::Despawn's registry/UI-teardown logic —
                 // shouldn't happen in practice (SetDespawnTimer only resolves entities that
                 // already have one), but fall back to a direct despawn rather than leaking the
@@ -65,5 +67,11 @@ pub fn despawn_timer_system(
                 }
             }
         }
+    }
+    if expired.len() > 1 {
+        expired.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.as_str()), Some(b.as_str())));
+    }
+    for id in expired {
+        action_queue.push(Action::Despawn(id));
     }
 }

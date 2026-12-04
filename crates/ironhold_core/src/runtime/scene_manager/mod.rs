@@ -469,7 +469,8 @@ pub struct WorldLabelRank(pub u8);
 
 /// Stable handle attached to every entity spawned via `Action::Spawn`.
 /// Used by `Action::Despawn` to locate and remove the entity.
-#[derive(Component, Debug, Clone)]
+/// `Ord` is the engine's simulation tie-break order (byte order of the string, `runtime::ordering`): use it, never `Entity` order, to break a tie.
+#[derive(Component, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SpawnId(pub String);
 
 /// The prefab catalog key this entity was spawned from (e.g. `"enemy_orc_melee"`).

@@ -579,6 +579,10 @@ pub fn resolve_pending_behaviors_system(
     asset_server: Res<AssetServer>,
     mut action_queue: ResMut<ActionQueue>,
 ) {
+    // Entry actions of behaviours that resolve on one tick are queued in `SpawnId` order, not query order (D4): collected, then stable-sorted
+    // (one entity keeps its own action order) only when two or more entities resolved.
+    let mut entry_actions: Vec<(&str, Action)> = Vec::new();
+    let mut resolved = 0usize;
     for (entity, pending_behavior, spawn_id) in &pending {
         if let bevy::asset::LoadState::Failed(e) = asset_server.load_state(&pending_behavior.0) {
             let path = asset_server.get_path(&pending_behavior.0)
@@ -610,11 +614,18 @@ pub fn resolve_pending_behaviors_system(
 
             // Fire initial state entry_actions so the behavior starts immediately.
             if let Some(state_def) = fsm.states.iter().find(|s| s.name == initial) {
+                resolved += 1;
                 for action in &state_def.entry_actions {
-                    action_queue.push(rewrite_self(action.clone(), &spawn_id.0));
+                    entry_actions.push((spawn_id.0.as_str(), rewrite_self(action.clone(), &spawn_id.0)));
                 }
             }
         }
+    }
+    if resolved > 1 {
+        entry_actions.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.0), Some(b.0)));
+    }
+    for (_, action) in entry_actions {
+        action_queue.push(action);
     }
 }
 

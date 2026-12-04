@@ -35,6 +35,9 @@ pub fn trigger_zone_system(
     zones: Query<&TriggerZoneId, With<TriggerZone>>,
     mut game_events: MessageWriter<GameEvent>,
 ) {
+    // Rapier's event order follows its own handle order, which is not stable across spawn history: the events are written in zone-id order (D4; stable, so
+    // one zone keeps its own enter/exit order). The events carry no player, so two players entering and leaving one zone on one tick stay in Rapier order.
+    let mut zone_events: Vec<(&str, bool)> = Vec::new();
     for event in collision_events.0.iter() {
         let (e1, e2, started) = match event {
             CollisionEvent::Started(a, b, _) => (*a, *b, true),
@@ -50,17 +53,19 @@ pub fn trigger_zone_system(
         };
 
         if let Ok(zone_id) = zones.get(zone_entity) {
-            if started {
-                info!("TriggerZone entered: {}", zone_id.0);
-                game_events.write(GameEvent::Trigger(
-                    format!("entity.entered:{}", zone_id.0),
-                ));
-            } else {
-                info!("TriggerZone exited: {}", zone_id.0);
-                game_events.write(GameEvent::Trigger(
-                    format!("entity.exited:{}", zone_id.0),
-                ));
-            }
+            zone_events.push((zone_id.0.as_str(), started));
+        }
+    }
+    if zone_events.len() > 1 {
+        zone_events.sort_by(|a, b| crate::runtime::ordering::cmp_id(Some(a.0), Some(b.0)));
+    }
+    for (id, started) in zone_events {
+        if started {
+            info!("TriggerZone entered: {}", id);
+            game_events.write(GameEvent::Trigger(format!("entity.entered:{}", id)));
+        } else {
+            info!("TriggerZone exited: {}", id);
+            game_events.write(GameEvent::Trigger(format!("entity.exited:{}", id)));
         }
     }
 }

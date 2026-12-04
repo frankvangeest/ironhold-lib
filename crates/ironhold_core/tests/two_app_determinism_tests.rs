@@ -251,7 +251,6 @@ fn s2_kill_script(app: &mut App) {
 /// every action and delayed event after them) follows the `StatMap` query order, which row/archetype perturbation changes. Site: the
 /// threshold loop in `stats.rs` (D4). Remove the `ignore` when D4 sorts that loop by `SpawnId`.
 #[test]
-#[ignore = "D4: stat threshold loop order (stats.rs ~116)"]
 fn s2_two_zombies_die_on_one_tick_identically_under_row_and_archetype_perturbation() {
     let frames = 6 * 64; // six seconds: death anim, corpse swap, overlap timers
     let a = run(frames, s2_kill_script, |_| {}, None);
@@ -349,7 +348,6 @@ fn idle(app: &mut App, frames: usize) {
 
 /// FOUND BY D5 (2026-12-03): two NPCs that spot the player on one tick emit `npc.player_spotted:<id>` in query order (`npc.rs` event emission, D4).
 #[test]
-#[ignore = "D4: NPC event emission order (npc.rs ~236)"]
 fn s2_two_npcs_equidistant_from_one_player() {
     let setup = |app: &mut App| {
         with_player(app);
@@ -367,7 +365,6 @@ fn s2_two_npcs_equidistant_from_one_player() {
 /// FOUND BY D5 (2026-12-03): one interact press with two containers in range emits `entity.interacted:<id>` in query order, so the
 /// last `OpenContainer` wins differently (`interactable.rs` ~79, D4).
 #[test]
-#[ignore = "D4: interactable_system order (interactable.rs ~79)"]
 fn s2_interact_with_two_chests_in_range() {
     let setup = |app: &mut App| {
         with_player(app);
@@ -383,7 +380,6 @@ fn s2_interact_with_two_chests_in_range() {
 /// FOUND BY D5 (2026-12-03): Tab with two targets at a bit-equal distance picks the first in query order (`targeting.rs` ~415: a stable sort by
 /// distance only), so the chosen target follows the row order (D4: tie-break by `SpawnId`).
 #[test]
-#[ignore = "D4: tab-target tie-break (targeting.rs ~415)"]
 fn s2_tab_target_with_two_equidistant_targets() {
     let setup = |app: &mut App| {
         with_player(app);
@@ -406,7 +402,6 @@ fn s2_tab_target_with_two_equidistant_targets() {
 /// FOUND BY D5 (2026-12-03, after the review made the perturbation continuous; the one-shot version was green by construction because the
 /// `DespawnTimer` insert re-sorted the rows): two timers expiring on one tick push `Despawn` in query order (`despawn_timer.rs` ~53, D4).
 #[test]
-#[ignore = "D4: despawn_timer_system order (despawn_timer.rs ~53)"]
 fn s2_two_despawn_timers_expire_on_one_tick() {
     let setup = load_demo_scene;
     let script = |app: &mut App| {
@@ -444,7 +439,6 @@ fn spawn_burst(prefix: &str, n: usize) -> Vec<Action> {
 /// `entry_actions` in query order (`resolve_pending_behaviors_system`, `entity_spawner.rs` ~582-616), so the order of the first actions of a spawn burst
 /// follows the row order (D4).
 #[test]
-#[ignore = "D4: resolve_pending_behaviors entry-action order (entity_spawner.rs ~582-616)"]
 fn s2_a_spawn_burst_over_the_per_tick_limit() {
     let setup = load_demo_scene;
     let script = |app: &mut App| {
@@ -596,7 +590,6 @@ fn s2_an_attacked_npc_picks_the_lowest_spawn_id_of_two_equidistant_players() {
 /// Two players at a bit-equal distance, both inside the snake's detection radius and field of view: `find_nearest_visible_player` keeps the first of
 /// a tie in query order (`npc.rs` ~118-160, strict `<`, no `SpawnId` tie-break), so which player the snake chases follows the row order (D4).
 #[test]
-#[ignore = "D4: NPC nearest visible player tie (npc.rs ~118-160)"]
 fn s2_npc_detection_between_two_equidistant_players() {
     let setup = |app: &mut App| {
         with_player(app);
