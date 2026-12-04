@@ -1,4 +1,4 @@
-//! D4 entity-order tests for the loops the D5 two-App harness cannot see (`planning/features/d4_spawnid_tiebreak_sim_loops.md`).
+//! D4 entity-order tests for the loops the D5 two-App harness cannot see (`planning/features/done/d4_spawnid_tiebreak_sim_loops.md`).
 //!
 //! * `collectible_system` and `trigger_zone_system` read Rapier's `CollisionEventQueue`. Rapier's event order follows its own handle order, which D5's
 //!   row/archetype perturbations do not move, so a perturbed run would be green and vacuous. These tests feed the queue directly in two orders instead.
