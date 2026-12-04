@@ -23,5 +23,9 @@ Doc surfaces that must change for R1: docs/20 interactable row (~2082), inputs.i
 SetEntityVisible row (~4048); docs/30 attack_missed (~100), entity.interacted (~104), "When two things tie" (~495, ~502-506),
 table row (~923), corpse key note (~1177-1180); STATUS.md ~57/116. docs/30 ~972 already ASSUMES hidden = not interactable.
 
+Impl review 2026-12-04: every doc surface above landed, no stale "fires every"/"keep apart" text left. Open: room2 aid uses ONE
+interact_status variable, so a shared-KeyF press by both players overwrites in the same step (only the 2nd player's box shows);
+suggested per-box counters. Residual: corpse hidden at spawn by animation guard IS interactable (marker is sim-owned).
+
 **How to apply:** at impl review, check the doc list above, the attack_missed/hidden decision, and the stats_demo playtest.
 Related: [[d4-spawnid-tiebreak-plan-review]], [[dialogue-system-doc-gaps]], [[panel-world-blocking]].

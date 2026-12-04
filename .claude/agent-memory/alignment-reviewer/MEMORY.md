@@ -66,3 +66,4 @@
 - [Action trace log level](action_trace_log_level_pattern.md) — per-action logs are debug! behind ?log=debug/RUST_LOG; nothing automated reads log text; designer-doc gap
 - [D5 harness + ExecutedActionLog hook](determinism_harness_observer_hook_pattern.md) — opt-in observer-hook acceptance test; confirmed vs unswept D4 query-order sites; threshold-vs-expiry conflation
 - [SpawnId tie-break (D4)](spawnid_tiebreak_pattern.md) — cmp_id/cmp_dist_then_id; RON id is the only knob; new engine-generated id formats must join docs/30 tie list
+- [Interact nearest + GameplayHidden (R1)](interact_nearest_gameplay_hidden_pattern.md) — sim-owned hidden marker via SetEntityVisible only; Visibility-reading sim loops are the smell; no priority knob
