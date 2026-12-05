@@ -62,7 +62,7 @@ first-frame flash (a `scene.ready` rule always shows at least one frame of the i
 nameplate, stat label and world stat bar at spawn, from the prefab's authored `camera_mode` (they float free of the root, so hiding it
 would not hide them; a runtime `SetCameraMode` neither adds nor removes them). The animation system reveals a model by inserting
 `Visibility::Inherited` on the root (`animation_playback_system` pose confirmed and 5 s failsafe, `animation_policy_loader_system`): all
-three skip a player carrying `OwnBodyHidden`. `Action::SetEntityVisible` removes the marker (the designer is the last writer). `Action::SetCameraMode` hides the body when a hiding first-person camera takes
+three skip a player carrying `OwnBodyHidden` or `GameplayHidden` (hidden by a designer with `SetEntityVisible`). `Action::SetEntityVisible` removes the marker (the designer is the last writer). `Action::SetCameraMode` hides the body when a hiding first-person camera takes
 over and un-hides it, only if the marker is present, when the camera leaves. `RenderLayers` was rejected: a GLB's descendants spawn
 asynchronously and a non-zero layer loses layer-0 light shadows anyway. Limits: the body casts no shadow; `Action::SetEntityVisible` on
 the player overrides it (last writer wins); split-screen first person would need per-camera layers (out of scope).

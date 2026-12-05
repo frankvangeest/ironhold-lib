@@ -475,7 +475,7 @@ pub struct SpawnId(pub String);
 
 /// Simulation-owned "hidden by the designer" flag: inserted by `Action::SetEntityVisible(visible: false)` and removed by `visible: true`, never by the engine's
 /// own presentation code. The fixed-tick systems skip an entity that carries it: `interactable_system` (interact), the targeting tick side (Tab, held-target
-/// validity, auto-clear) and `npc_ai_system` (a hidden NPC stands still). The capture systems (click, crosshair) additionally skip `Visibility::Hidden`
+/// validity, auto-clear) and `npc_behavior_system` (a hidden NPC stands still). The capture systems (click, crosshair) additionally skip `Visibility::Hidden`
 /// ("pick what you can see").
 ///
 /// It is NOT `Visibility`: the animation guard inserts `Visibility::Hidden` on every `animation_policy` entity at spawn and reveals it once its asset has loaded,
@@ -798,6 +798,8 @@ pub struct SceneStateParams<'w, 's> {
     /// Players whose body the engine hid for a `hide_own_body` first-person camera; read by
     /// `Action::SetCameraMode` to un-hide the body when the camera leaves first person.
     pub own_body_hidden: Query<'w, 's, (), With<crate::capabilities::camera::OwnBodyHidden>>,
+    /// Entities a designer hid with `SetEntityVisible(false)`: `Action::SetCameraMode` must not un-hide such a body when the camera leaves first person.
+    pub gameplay_hidden: Query<'w, 's, (), With<GameplayHidden>>,
     /// Named camera-mode registry for the current scene (**v2**) — `Action::SetCameraMode`
     /// resolves its `mode` string against this (the `"default"` sentinel is handled separately,
     /// against each target camera's own `AuthoredCameraMode`).

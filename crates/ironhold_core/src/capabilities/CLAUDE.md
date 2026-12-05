@@ -91,7 +91,7 @@ sets the click-projection height.
 
 `Visibility` is presentation state: the animation guard hides every `animation_policy` entity at spawn and reveals it after asset IO, so a fixed-tick system
 that reads it is not replay-deterministic. The simulation's own "hidden" is the `GameplayHidden` marker (`runtime/scene_manager`, set only by
-`Action::SetEntityVisible`). The tick side (`valid_target`/`is_hidden_target`, Tab, `target_auto_clear_system`, `npc_ai_system`, `interactable_system`) reads
+`Action::SetEntityVisible`). The tick side (`valid_target`/`is_hidden_target`, Tab, `target_auto_clear_system`, `npc_behavior_system`, `interactable_system`) reads
 the marker only. The capture systems (`click_select_capture_system`, `aim_target_capture_system`) skip `GameplayHidden` **or** `Visibility::Hidden` ("pick what
 you can see"; the pick is recorded by id, so replay-safe). The three reveal paths (`animation_playback_system` x2, `animation_policy_loader_system`) do not
 reveal a `GameplayHidden` entity. `schedule_order_tests::fixed_update_systems_do_not_read_visibility` fails when a `FixedUpdate` system reads `Visibility`

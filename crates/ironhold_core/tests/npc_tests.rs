@@ -124,7 +124,7 @@ fn test_npc_gameplay_hidden_stops_the_npc_but_presentation_hidden_does_not() {
     app.update();
     app.world_mut().spawn((Transform::from_translation(Vec3::ZERO), GlobalTransform::default(), npc_aggro_test_player_controller()));
 
-    let mut spawn_npc = |app: &mut App, id: &str, z: f32| -> Entity {
+    let spawn_npc = |app: &mut App, id: &str, z: f32| -> Entity {
         let pos = Vec3::new(50.0, 0.0, z);
         app.world_mut().spawn((
             SpawnId(id.to_string()), Transform::from_translation(pos), GlobalTransform::default(),

@@ -584,6 +584,25 @@ mod hide_own_body {
         assert!(app.world().get::<OwnBodyHidden>(hidden).is_some());
     }
 
+    /// R1b review: the designer hides the player (`GameplayHidden`), a hiding first-person camera takes over and then leaves: the body must stay hidden,
+    /// not become visible but unusable.
+    #[test]
+    fn a_gameplay_hidden_body_stays_hidden_through_a_hide_own_body_camera_round_trip() {
+        use ironhold_core::runtime::scene_manager::GameplayHidden;
+        let (mut app, player) = loaded_app("fp_hidden");
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::SetEntityVisible { entity: "p".to_string(), visible: false });
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(app.world().get::<GameplayHidden>(player).is_some(), "precondition: hidden by the designer");
+        switch_camera(&mut app, "far");
+        switch_camera(&mut app, "default");
+        assert!(app.world().get::<OwnBodyHidden>(player).is_some(), "precondition: the hiding first-person camera took over again");
+        switch_camera(&mut app, "far");
+        assert_eq!(app.world().get::<Visibility>(player), Some(&Visibility::Hidden), "leaving first person must not show a body the designer hid");
+        assert!(app.world().get::<GameplayHidden>(player).is_some());
+    }
+
     #[test]
     fn a_body_the_designer_hid_is_not_unhidden_by_a_camera_switch() {
         let (mut app, player) = loaded_app("fp_visible");

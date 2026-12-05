@@ -376,7 +376,13 @@ fn s2_a_presentation_hidden_npc_spots_the_player_but_a_gameplay_hidden_one_does_
         app.world_mut().entity_mut(reg["snake_01"]).insert(Visibility::Hidden);
         app.world_mut().entity_mut(reg["snake_02"]).insert(ironhold_core::runtime::scene_manager::GameplayHidden);
     };
-    let script = |app: &mut App| idle(app, 3 * 64);
+    let script = |app: &mut App| {
+        idle(app, 3 * 64);
+        // The setup inserts must still be in place (a behaviour entry action or the reveal guard must not have overwritten them), or the asserts below prove less.
+        let reg = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.clone();
+        assert_eq!(app.world().get::<Visibility>(reg["snake_01"]), Some(&Visibility::Hidden), "snake_01 is still presentation-hidden");
+        assert!(app.world().get::<ironhold_core::runtime::scene_manager::GameplayHidden>(reg["snake_02"]).is_some(), "snake_02 still carries the marker");
+    };
     let a = run_with(setup, |_| {}, None, script);
     assert!(spotted(&a, "snake_01"), "a presentation-hidden NPC still spots the player");
     assert!(!spotted(&a, "snake_02"), "a GameplayHidden NPC does nothing");

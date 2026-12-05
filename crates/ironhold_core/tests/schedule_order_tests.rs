@@ -953,7 +953,9 @@ fn fixed_update_systems_do_not_read_visibility() {
     // (system, why it may touch `Visibility`)
     const ALLOWED: &[(&str, &str)] = &[(
         "action_executor_system",
-        "its `SceneV2Params` bundle borrows the UI panels' `Visibility` (shop, container, dialogue, inventory panels) to open and close them, and writes the entity's own          `Visibility` for `SetEntityVisible`; neither is a gameplay decision made from `Visibility`",
+        "its `SceneV2Params` bundle borrows the UI panels' `Visibility` (shop, container, dialogue, inventory panels; every query is `With<*PanelMarker>`) to open and close \
+         them, and `ToggleInventory` decides open versus close from the inventory panel's `Visibility` (deterministic: only executor/UI code writes it; redesign: read \
+         `inventory_ui` state instead). It makes no gameplay decision from an entity's `Visibility`",
     )];
     let mut app = setup_test_app();
     let fixed = support::inspect_schedule(&mut app, FixedUpdate);

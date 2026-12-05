@@ -263,7 +263,6 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
             // The generic `Time`: in the control tick it is `Time<Virtual>`, not `Time<Fixed>` (see `control_tick_system`).
             ("Time", world.resource_id::<Time>()),
         ];
-        let visibility_id = world.components().component_id::<Visibility>();
         let label = |access: &bevy::ecs::query::FilteredAccessSet, write: bool| -> BTreeSet<&'static str> {
             let combined = access.combined_access();
             tracked
@@ -279,6 +278,7 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
 
         // Step 1: `Schedule::initialize` moves systems and conditions out of the graph, so collect access first.
         schedule.graph_mut().initialize(world);
+        let visibility_id = world.components().component_id::<Visibility>().expect("`Visibility` is registered once the schedule is initialised");
         let mut systems = Vec::new();
         let mut system_keys = Vec::new();
         for (key, system, conditions) in schedule.graph().systems.iter() {
@@ -294,7 +294,7 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
                 reads: label(access, false),
                 writes: label(access, true),
                 cond_reads,
-                reads_visibility: visibility_id.is_some_and(|id| access.combined_access().has_component_read(id)),
+                reads_visibility: access.combined_access().has_component_read(visibility_id),
                 gated: !conditions.is_empty(),
             });
             system_keys.push(key);

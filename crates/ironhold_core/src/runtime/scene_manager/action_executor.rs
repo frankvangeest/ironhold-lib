@@ -1177,9 +1177,11 @@ pub fn action_executor_system(
                                 crate::capabilities::camera::OwnBodyHidden,
                             ));
                         } else if scene_state.own_body_hidden.get(owner).is_ok() {
-                            commands.entity(owner)
-                                .remove::<crate::capabilities::camera::OwnBodyHidden>()
-                                .insert(Visibility::Inherited);
+                            commands.entity(owner).remove::<crate::capabilities::camera::OwnBodyHidden>();
+                            // A designer's `SetEntityVisible(false)` since the camera hid the body wins: stay hidden (else visible but `GameplayHidden`).
+                            if scene_state.gameplay_hidden.get(owner).is_err() {
+                                commands.entity(owner).insert(Visibility::Inherited);
+                            }
                         }
                     }
                     // A registry preset switch marks this camera "overridden" so

@@ -235,7 +235,9 @@ pub enum Action {
     /// Show or hide a spawned entity by its ID.
     /// `visible: true` restores the entity; `visible: false` hides it (entity remains in ECS).
     /// World labels (health bars, stat labels) tracking the entity are hidden automatically.
-    /// Gameplay effect: a hidden entity is skipped by the interact key (it is not interactable until shown again).
+    /// Gameplay effect: a hidden entity is skipped by the interact key and by Tab/click/crosshair targeting (a target held on it clears), and a hidden NPC
+    /// stands still and ignores hits, `npc.dead` and `npc.revive` sent while hidden. It stays hidden when its model finishes loading. Colliders, `trigger_zone`,
+    /// collectibles and NPC detection of a hidden player ignore it. Shown again (`visible: true`) it is interactable and targetable again.
     /// Inside behavior files, `{self}` in `entity` is resolved to the entity's spawn ID.
     /// Example: `SetEntityVisible(entity: "{self}", visible: false)`.
     SetEntityVisible {

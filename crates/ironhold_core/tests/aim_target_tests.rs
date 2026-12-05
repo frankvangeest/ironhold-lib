@@ -178,6 +178,18 @@ fn the_target_is_cleared_when_it_leaves_the_crosshair_and_hidden_targets_are_ski
     assert_eq!(target_of(&app, player), None, "a hidden (dead) target cannot be aimed at");
 }
 
+/// R1b: a `GameplayHidden` entity dead ahead must not win the crosshair pick and then be rejected by the applier: the capture skips it, so the next candidate
+/// (a plain target a little off-centre) is picked.
+#[test]
+fn the_crosshair_falls_through_a_gameplay_hidden_entity_to_the_next_candidate() {
+    let (mut app, player) = aim_app(Some(AimTargetDef::default()));
+    let dead = spawn_target(&mut app, "dead", AHEAD);
+    spawn_target(&mut app, "other", AHEAD + Vec3::new(0.3, 0.0, 0.0));
+    app.world_mut().entity_mut(dead).insert(ironhold_core::runtime::scene_manager::GameplayHidden);
+    settle(&mut app);
+    assert_eq!(target_of(&app, player).as_deref(), Some("other"), "the hidden entity is skipped, the next candidate is picked");
+}
+
 /// R1b: the crosshair is a capture system, so it also skips a presentation-hidden entity ("pick what you can see"; the pick is recorded by id, so replay-safe).
 #[test]
 fn the_crosshair_skips_a_presentation_hidden_entity_and_picks_it_once_shown() {
