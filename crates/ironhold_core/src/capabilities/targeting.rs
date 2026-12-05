@@ -3,7 +3,7 @@ use bevy::math::Isometry3d;
 use bevy::window::PrimaryWindow;
 use bevy::input::gamepad::Gamepad;
 use crate::runtime::messages::GameEvent;
-use crate::runtime::scene_manager::{SpawnId, PrefabKey, SpawnRegistry};
+use crate::runtime::scene_manager::{GameplayHidden, SpawnId, PrefabKey, SpawnRegistry};
 use crate::runtime::sim_clock::SimClock;
 use crate::runtime::sim_input::{AimSample, SimInput, SimInputRead, TargetClick};
 use crate::runtime::sim_tick::sim_active;
@@ -217,6 +217,7 @@ pub fn click_select_capture_system(
     cameras: Query<(Entity, &Camera, &GlobalTransform, Option<&SplitViewportSlot>, Option<&CameraTargets>), With<Camera3d>>,
     selectables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&SelectAimHeight>), With<ClickSelectable>>,
     visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
     players: Query<(Entity, &SpawnId, Option<&PlayerIndex>), With<PlayerTarget>>,
     ui_interactions: Query<&Interaction>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
@@ -262,7 +263,8 @@ pub fn click_select_capture_system(
     // A screen-distance tie goes to the id that sorts first, not to query order (D4): the click is recorded input, so this keeps local replay stable.
     let mut best: Option<(f32, String)> = None;
     for (entity, spawn_id, gt, aim_height) in &selectables {
-        if visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
+        // Capture side: pick what you can see (presentation-hidden) and what is not designer-hidden. The pick is recorded by id, so this stays replay-safe.
+        if hidden_q.contains(entity) || visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
             continue;
         }
         let height = aim_height.map_or(SELECT_AIM_HEIGHT, |h| h.0);
@@ -316,17 +318,19 @@ mod click_tie_tests {
     }
 }
 
-/// The one rule for "this entity may not be a target": it is `Visibility::Hidden` (dead and hidden, a corpse swap in progress).
-fn is_hidden_target(entity: Entity, visibility_q: &Query<&Visibility>) -> bool {
-    visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden)
+/// The one tick-side rule for "this entity may not be a target": it carries the simulation-owned [`GameplayHidden`] marker (hidden by
+/// `SetEntityVisible`: dead and hidden, a corpse swap in progress). `Visibility` is presentation and never read here (R1b); the capture systems
+/// (click, crosshair) additionally skip a `Visibility::Hidden` entity.
+fn is_hidden_target(entity: Entity, hidden_q: &Query<(), With<GameplayHidden>>) -> bool {
+    hidden_q.contains(entity)
 }
 
 /// The single validity predicate of a selected target id: the entity exists in the `SpawnRegistry` and is not hidden. Returns the entity when the
 /// target is valid. Shared by the auto-clear and **every applier** (click, crosshair), so a recorded click or a crosshair sample (a level kept across a
 /// frame's ticks, applied again in each of them) can never re-select a target the auto-clear removed a tick earlier (a 30 fps frame runs two ticks).
-fn valid_target(id: &str, registry: &SpawnRegistry, visibility_q: &Query<&Visibility>) -> Option<Entity> {
+fn valid_target(id: &str, registry: &SpawnRegistry, hidden_q: &Query<(), With<GameplayHidden>>) -> Option<Entity> {
     let entity = *registry.entities.get(id)?;
-    (!is_hidden_target(entity, visibility_q)).then_some(entity)
+    (!is_hidden_target(entity, hidden_q)).then_some(entity)
 }
 
 /// Applies the frame's recorded clicks (`SimInput`'s `TargetClick`s) in click order. First in `GameStreamSet::Targeting`, ahead of Tab, the
@@ -340,7 +344,7 @@ pub fn target_click_apply_system(
     mut current_target: ResMut<CurrentTarget>,
     mut game_events: MessageWriter<GameEvent>,
     mut game_vars: ResMut<GameVariables>,
-    visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
 ) {
     let clicks = input.target_clicks();
     if clicks.is_empty() {
@@ -350,7 +354,7 @@ pub fn target_click_apply_system(
     for click in clicks {
         match click {
             TargetClick::Select { player, target } => {
-                let Some(target_entity) = valid_target(target, &registry, &visibility_q) else { continue };
+                let Some(target_entity) = valid_target(target, &registry, &hidden_q) else { continue };
                 let prefab = prefab_keys.get(target_entity).ok().map(|p| p.0.clone());
                 let Some((_, mut player_target, player_index)) = players.iter_mut().find(|(id, _, _)| &id.0 == player) else { continue };
                 let is_primary = is_primary_player(player_index);
@@ -389,7 +393,7 @@ pub fn tab_targeting_system(
     targetable: Query<(Entity, &SpawnId, &Transform), With<Targetable>>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
     prefab_keys: Query<&PrefabKey>,
-    visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
     mut current_target: ResMut<CurrentTarget>,
     mut game_events: MessageWriter<GameEvent>,
     mut game_vars: ResMut<GameVariables>,
@@ -435,7 +439,7 @@ pub fn tab_targeting_system(
         let mut candidates: Vec<(Entity, String, f32)> = targetable
             .iter()
             .filter_map(|(entity, spawn_id, tf)| {
-                if is_hidden_target(entity, &visibility_q) {
+                if is_hidden_target(entity, &hidden_q) {
                     return None;
                 }
                 let dist = tf.translation.distance(player_pos);
@@ -509,6 +513,7 @@ pub fn aim_target_capture_system(
     >,
     targetables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&SelectAimHeight>), With<Targetable>>,
     visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
     parents: Query<&ChildOf>,
     windows: Query<&Window, With<PrimaryWindow>>,
     players: Query<&SpawnId, With<PlayerTarget>>,
@@ -545,7 +550,7 @@ pub fn aim_target_capture_system(
             // Candidates inside the catch circle and range, nearest the centre first (ties by SpawnId).
             let mut candidates: Vec<(f32, &str, Entity, Vec3)> = Vec::new();
             for (entity, spawn_id, gt, aim_height) in &targetables {
-                if entity == owner || visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
+                if entity == owner || hidden_q.contains(entity) || visibility_q.get(entity).is_ok_and(|v| *v == Visibility::Hidden) {
                     continue;
                 }
                 let height = aim_height.map_or(SELECT_AIM_HEIGHT, |h| h.0);
@@ -603,7 +608,7 @@ pub fn aim_target_apply_system(
     mut current_target: ResMut<CurrentTarget>,
     mut game_events: MessageWriter<GameEvent>,
     mut game_vars: ResMut<GameVariables>,
-    visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
 ) {
     let samples = input.aim();
     if samples.is_empty() {
@@ -618,7 +623,7 @@ pub fn aim_target_apply_system(
                 if player_target.0.as_deref() != Some(id.as_str()) {
                     // A target that left the registry or became hidden between capture and this tick (the sample outlives the auto-clear of an
                     // earlier tick of the same frame) is not selected.
-                    let Some(entity) = valid_target(id, &registry, &visibility_q) else { continue };
+                    let Some(entity) = valid_target(id, &registry, &hidden_q) else { continue };
                     let prefab = prefab_keys.get(entity).ok().map(|p| p.0.clone());
                     apply_player_target(
                         id, prefab.as_deref(), is_primary, is_multiplayer,
@@ -725,11 +730,11 @@ pub fn target_auto_clear_system(
     mut game_vars: ResMut<GameVariables>,
     mut game_events: MessageWriter<GameEvent>,
     registry: Res<SpawnRegistry>,
-    visibility_q: Query<&Visibility>,
+    hidden_q: Query<(), With<GameplayHidden>>,
 ) {
     for (mut player_target, player_index) in &mut controllers {
         let Some(target_id) = player_target.0.clone() else { continue };
-        let should_clear = valid_target(&target_id, &registry, &visibility_q).is_none();
+        let should_clear = valid_target(&target_id, &registry, &hidden_q).is_none();
         if should_clear {
             let is_primary = is_primary_player(player_index);
             clear_player_target(is_primary, &mut player_target, &mut current_target, &mut game_vars, &mut game_events);

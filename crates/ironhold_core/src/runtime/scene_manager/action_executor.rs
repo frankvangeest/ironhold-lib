@@ -839,9 +839,9 @@ pub fn action_executor_system(
                     commands.entity(e).insert(vis).remove::<crate::capabilities::camera::OwnBodyHidden>();
                     // R1: the simulation's own "hidden" flag (interact skips it); `Visibility` is presentation state, see `GameplayHidden`.
                     if visible {
-                        commands.entity(e).remove::<crate::capabilities::GameplayHidden>();
+                        commands.entity(e).remove::<crate::runtime::scene_manager::GameplayHidden>();
                     } else {
-                        commands.entity(e).insert(crate::capabilities::GameplayHidden);
+                        commands.entity(e).insert(crate::runtime::scene_manager::GameplayHidden);
                     }
                     crate::action_trace!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
                 } else {

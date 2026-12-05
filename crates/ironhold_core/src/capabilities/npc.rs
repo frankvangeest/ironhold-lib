@@ -5,6 +5,7 @@ use crate::schema::stats::StatMap;
 use crate::capabilities::player::CharacterController;
 use crate::capabilities::animation_resolver::LocomotionState;
 use crate::runtime::messages::*;
+use crate::runtime::scene_manager::GameplayHidden;
 use std::collections::{HashMap, HashSet};
 
 /// Populated by `npc_hit_relay_system` (Update, after `action_executor_system`) when an
@@ -244,7 +245,7 @@ pub fn npc_behavior_system(
         &GlobalTransform,
         &mut Velocity,
         Option<&mut LocomotionState>,
-        Option<&Visibility>,
+        Has<GameplayHidden>,
         Option<&StatMap>,
     )>,
     player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>), With<CharacterController>>,
@@ -270,9 +271,10 @@ pub fn npc_behavior_system(
     // The events this tick, by NPC id: the NPC loop walks query order, so the writes are sorted (stable) before they leave (D4).
     let mut npc_events: Vec<(String, String)> = Vec::new();
 
-    for (npc_entity, mut npc, mut transform, global_tf, mut velocity, loco_opt, visibility, stat_map_opt) in &mut npc_query {
-        // Skip hidden entities (dead/despawned).
-        if visibility.is_some_and(|v| *v == Visibility::Hidden) {
+    for (npc_entity, mut npc, mut transform, global_tf, mut velocity, loco_opt, gameplay_hidden, stat_map_opt) in &mut npc_query {
+        // Skip designer-hidden entities (dead/despawned): the simulation-owned `GameplayHidden` marker, never `Visibility` (presentation, set by the
+        // animation guard at spawn). Queued hits/deaths/revives for this tick were drained above and are dropped for a hidden NPC.
+        if gameplay_hidden {
             velocity.linvel.x = 0.0;
             velocity.linvel.z = 0.0;
             continue;

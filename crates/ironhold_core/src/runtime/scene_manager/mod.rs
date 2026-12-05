@@ -473,6 +473,19 @@ pub struct WorldLabelRank(pub u8);
 #[derive(Component, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SpawnId(pub String);
 
+/// Simulation-owned "hidden by the designer" flag: inserted by `Action::SetEntityVisible(visible: false)` and removed by `visible: true`, never by the engine's
+/// own presentation code. The fixed-tick systems skip an entity that carries it: `interactable_system` (interact), the targeting tick side (Tab, held-target
+/// validity, auto-clear) and `npc_ai_system` (a hidden NPC stands still). The capture systems (click, crosshair) additionally skip `Visibility::Hidden`
+/// ("pick what you can see").
+///
+/// It is NOT `Visibility`: the animation guard inserts `Visibility::Hidden` on every `animation_policy` entity at spawn and reveals it once its asset has loaded,
+/// so a fixed-tick system reading `Visibility` would depend on asset IO timing (not replay-deterministic, and different on native and WASM). The reveal paths
+/// skip an entity that carries this marker, so a designer-hidden entity stays hidden when its model finishes loading.
+///
+/// Scope: colliders, `trigger_zone`, `collectible` and NPC detection of a hidden player do not look at it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct GameplayHidden;
+
 /// The prefab catalog key this entity was spawned from (e.g. `"enemy_orc_melee"`).
 /// Distinct from `SpawnId` which is the per-instance id (e.g. `"orc_01"`). Lets systems
 /// show a human-readable type name alongside the instance id (targeting UI, debug, etc.).

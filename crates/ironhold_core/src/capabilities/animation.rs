@@ -80,10 +80,10 @@ pub fn animation_playback_system(
     children_query: Query<&Children>,
     names: Query<&Name>,
     time: Res<Time>,
-    // A player whose `hide_own_body` camera hid it must stay hidden: both reveal paths below
-    // (pose confirmed, 5 s failsafe) insert `Visibility::Inherited` on the root, which would put the
-    // body back in front of the camera as soon as the animation policy loads.
-    own_body_hidden: Query<(), With<crate::capabilities::camera::OwnBodyHidden>>,
+    // An entity hidden on purpose must stay hidden: a player whose `hide_own_body` camera hid it (`OwnBodyHidden`) or an entity a designer hid with
+    // `SetEntityVisible(false)` (`GameplayHidden`). Both reveal paths below (pose confirmed, 5 s failsafe) insert `Visibility::Inherited` on the root,
+    // which would put it back as soon as the animation policy loads.
+    reveal_blocked: Query<(), Or<(With<crate::capabilities::camera::OwnBodyHidden>, With<crate::runtime::scene_manager::GameplayHidden>)>>,
 ) {
     /// If an entity is still hidden waiting for a confirmed pose this long after
     /// `awaiting_reveal_since` was stamped, reveal it anyway — an incorrect pose is preferable
@@ -103,7 +103,7 @@ pub fn animation_playback_system(
                     );
                     controller.awaiting_reveal = false;
                     controller.awaiting_reveal_since = None;
-                    if !own_body_hidden.contains(entity) {
+                    if !reveal_blocked.contains(entity) {
                         commands.entity(entity).insert(Visibility::Inherited);
                     }
                 }
@@ -390,7 +390,7 @@ pub fn animation_playback_system(
                                 controller.awaiting_reveal = false;
                                 controller.awaiting_reveal_since = None;
                                 info!("[DIAG] [{}] revealing {:?} — pose confirmed applied", entity_name, entity);
-                                if !own_body_hidden.contains(entity) {
+                                if !reveal_blocked.contains(entity) {
                                     commands.entity(entity).insert(Visibility::Inherited);
                                 }
                             }
