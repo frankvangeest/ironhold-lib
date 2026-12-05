@@ -362,6 +362,27 @@ fn s2_two_npcs_equidistant_from_one_player() {
     check_ties(setup, script);
 }
 
+/// R1b: an NPC the animation loading guard still hides (`Visibility::Hidden`, no `GameplayHidden`) acts exactly like a visible one; a `GameplayHidden` NPC
+/// does not. The first run would change with asset IO timing if `npc.rs` read `Visibility`.
+#[test]
+fn s2_a_presentation_hidden_npc_spots_the_player_but_a_gameplay_hidden_one_does_not() {
+    let spotted = |a: &[Record], id: &str| a.iter().any(|r| r.events.iter().any(|e| e == &format!("npc.player_spotted:{id}")));
+    let setup = |app: &mut App| {
+        with_player(app);
+        place(app, "snake_01", Vec3::new(-5.0, 0.0, 0.0));
+        place(app, "snake_02", Vec3::new(5.0, 0.0, 0.0));
+        let reg = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.clone();
+        // Inserted after the NPCs' behaviours are active in the real flow; here right after placement, which is the same state for the NPC system.
+        app.world_mut().entity_mut(reg["snake_01"]).insert(Visibility::Hidden);
+        app.world_mut().entity_mut(reg["snake_02"]).insert(ironhold_core::runtime::scene_manager::GameplayHidden);
+    };
+    let script = |app: &mut App| idle(app, 3 * 64);
+    let a = run_with(setup, |_| {}, None, script);
+    assert!(spotted(&a, "snake_01"), "a presentation-hidden NPC still spots the player");
+    assert!(!spotted(&a, "snake_02"), "a GameplayHidden NPC does nothing");
+    check_ties(setup, script);
+}
+
 /// The `entity.interacted:` / `entity.interact_blocked:` / `player.attack_missed` events of a run, in order.
 fn press_events(a: &[Record]) -> Vec<&String> {
     a.iter().flat_map(|r| r.events.iter()).filter(|e| e.starts_with("entity.interact") || e.as_str() == "player.attack_missed").collect()
