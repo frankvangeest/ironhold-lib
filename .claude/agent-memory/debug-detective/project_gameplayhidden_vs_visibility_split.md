@@ -1,20 +1,25 @@
 ---
 name: project-gameplayhidden-vs-visibility-split
-description: R1 (2026-12-04) added sim-owned GameplayHidden for interact only; targeting still reads Visibility::Hidden, and the animation-guard reveal can leave an entity visible yet GameplayHidden
+description: GameplayHidden (sim) vs Visibility (presentation) after R1b; capture skips both, tick reads marker only; SetCameraMode unhide still reveals a GameplayHidden player
 metadata:
   type: project
 ---
 
-Since R1 (`feature/interact_nearest_only`, 2026-12-04) "hidden" has two sources of truth:
-`GameplayHidden` (inserted/removed only by `Action::SetEntityVisible`, read by `interactable_system`)
-and `Visibility::Hidden` (read by `targeting.rs` `is_hidden_target` and friends, which the animation
-guard also sets at spawn on every `animation_policy` entity until asset IO finishes).
+R1 (2026-12-04) added the sim-owned `GameplayHidden` for interact; R1b (`feature/sim_hidden_marker`, reviewed
+2026-12-05) moved it to `runtime/scene_manager/mod.rs` and made the tick side (Tab, `valid_target`, auto-clear,
+`npc_behavior_system`) read the marker only, while the capture systems (click, crosshair) skip marker OR
+`Visibility::Hidden`. The three animation reveal sites skip a `GameplayHidden` entity via `reveal_blocked`.
 
-**Why:** R1 avoided `Visibility` in the tick for determinism but did not migrate targeting. Also,
-per [[project-visibility-hide-overridden-by-reveal-and-unparented-widgets]], the guard's reveal
-re-inserts `Visibility::Inherited`, so a designer hide issued before the asset loads leaves the
-entity visible on screen but still `GameplayHidden` (F does nothing, counts as a miss).
+**Residual gaps seen in the R1b review:**
+- `Action::SetCameraMode` un-hide branch (`action_executor.rs` ~1179) inserts `Visibility::Inherited` whenever
+  `OwnBodyHidden` is present, without checking `GameplayHidden` (player hidden by designer, then FP hide_own_body
+  camera on, then off -> visible but still GameplayHidden).
+- The access-based guard `fixed_update_systems_do_not_read_visibility` allowlists the whole
+  `action_executor_system`; `ToggleInventory` there does decide open/close from panel `Visibility`.
+- Aim-driven players lose a held target whenever it is presentation-hidden (GLTF re-spawn re-hide), Tab/click
+  players keep it: intended asymmetry.
 
-**How to apply:** when reviewing anything that asks "is this entity hidden/dead", check which flag it
-reads; flag new `Visibility` reads in fixed-tick systems. Only `SetEntityVisible(true)` clears the
-marker (respawn via a fresh `Spawn` gets a new entity, so no leak).
+**How to apply:** when reviewing "is this entity hidden/dead", check which flag it reads; any new
+`insert(Visibility::Inherited|Visible)` on a world entity must check `GameplayHidden` (and `OwnBodyHidden`).
+Only `SetEntityVisible(true)` clears the marker (a fresh `Spawn` gets a new entity). Related:
+[[project-visibility-hide-overridden-by-reveal-and-unparented-widgets]].

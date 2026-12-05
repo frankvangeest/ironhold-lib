@@ -115,4 +115,4 @@
 - [Query order != Entity id order](project_query_order_vs_entity_id_perturbation.md) — reorder via marker insert/remove
 - [D5 perturbation blind spots](project_d5_harness_perturbation_blind_spots.md) — later inserts re-sort rows
 - [Headless behavior-by-path fails](project_headless_behavior_path_loads_fail.md) — behaviors never activate headless
-- [GameplayHidden vs Visibility](project_gameplayhidden_vs_visibility_split.md) — interact reads marker, targeting reads Visibility
+- [GameplayHidden vs Visibility](project_gameplayhidden_vs_visibility_split.md) — R1b: tick reads marker, capture both; SetCameraMode unhide gap

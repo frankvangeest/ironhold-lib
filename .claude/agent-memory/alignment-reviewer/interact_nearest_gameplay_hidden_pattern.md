@@ -1,22 +1,25 @@
 ---
 name: interact-nearest-gameplay-hidden
-description: R1 interact-nearest-only + sim-owned GameplayHidden marker (set only by SetEntityVisible); what to check when a sim loop wants "hidden" or a press picks one of many
+description: R1/R1b sim-owned GameplayHidden marker (set only by SetEntityVisible) for interact, targeting tick, NPC; capture-vs-tick split; doc traps to check when reviewing "hidden" changes
 metadata:
   type: project
 ---
 
-R1 (feature/interact_nearest_only, reviewed 2026-12-04, verdict ALIGNED): `interactable_system` picks ONE interactable per pressing player via
-`cmp_dist_then_id` min-scan; no schema change. `GameplayHidden` (capabilities/interactable.rs) is inserted/removed ONLY in the
-`Action::SetEntityVisible` executor arm; interact queries `Without<GameplayHidden>`.
+R1 (2026-12-04, ALIGNED): `interactable_system` picks ONE interactable per pressing player (`cmp_dist_then_id`); skips `GameplayHidden`.
+R1b (feature/sim_hidden_marker, reviewed 2026-12-05): marker moved to `runtime/scene_manager/mod.rs`; targeting tick side (`valid_target`,
+`is_hidden_target`, Tab, auto-clear) and `npc_behavior_system` read the marker only; capture (click, crosshair) skip marker OR `Visibility::Hidden`;
+3 reveal sites skip it via `reveal_blocked`; `schedule_order_tests::fixed_update_systems_do_not_read_visibility` is the guard (allowlist: action_executor).
 
-**Why:** `Visibility` is presentation state (animation guard hides every animation_policy entity at spawn, reveals after asset IO), so reading it
-in FixedUpdate is non-deterministic. Designer route to the marker = the existing action, no new RON surface.
+**Why:** `Visibility` is presentation (animation guard hides every animation_policy entity at spawn), so reading it in FixedUpdate is not
+replay-deterministic. Designer route = existing `SetEntityVisible`, no new RON surface.
 
-**How to apply:**
-- Targeting/aim/NPC still read `Visibility` (`is_hidden_target`) -> R1b backlog; until then "hidden" means two things (hidden-at-spawn corpse is
-  interactable but not targetable). Flag any new sim loop that reads `Visibility` instead of the marker.
-- No designer knob to prefer one overlapping interactable over another (no `priority:` field) and `hint_text` is unrendered, so the player
-  cannot see which is "nearest" -> redesign candidate, prompt item logged in backlog line "R1 follow-ups".
-- Stale multi-fire comments survived the sweep in action_executor.rs (OpenShop/OpenContainer "two in range of one press") and action_tests.rs;
-  grep "one interact press" on similar sweeps. Schema doc on `Action::SetEntityVisible` (schema/actions.rs) omitted the interact effect.
+**How to apply (doc traps seen in R1b review):**
+- The NPC system is `npc_behavior_system`; R1b docs called it `npc_ai_system` (mod.rs doc, capabilities/CLAUDE.md).
+- `schema/actions.rs` SetEntityVisible doc comment lags behind docs/20 each round (R1b: still "interact only").
+- "events queued are dropped" for a hidden NPC means npc.hit/dead/revive relay queues only; the entity FSM keeps running. Wording easily
+  reads as "FSM events dropped".
+- A hidden NPC mid-attack never emits `npc.player_lost`, so its behavior FSM stays in its attack loop and keeps damaging the player.
+- docs/20 `animation_policy` row: a 404 policy entity is invisible forever yet Tab-targetable; click/crosshair never pick it.
+- docs/30 "nearest visible player" = FOV/LOS, not GameplayHidden (detection ignores the marker).
+- Redesign candidate: SetEntityVisible conflates presentation and gameplay-active (no invisible-but-active ghost/stealth enemy) -> R-b SetEntityActive.
 Related: [[item-gated-interactable]], [[spawnid-tiebreak]], [[lootable-corpse]].

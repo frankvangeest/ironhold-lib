@@ -37,7 +37,7 @@
 - [Event pipeline & intent layer](event_pipeline_intent_layer.md) — pipeline IS intent/exec/result; intent layer SHIPPED (action_bar routes through it); per-slot loop (no longer one-slot-per-frame) and per-player cost gate both fixed
 - [Animation seek/freeze constraints](animation_seek_freeze_constraints.md) — bevy_animation 0.18 facts: paused clip is never faded out (permanent blend bug), seek applies only on clip change, must be durable for WASM GLTF respawn
 - [Spawn-frame visibility accounting](spawn_frame_visibility_accounting.md) — SpawnScene runs after Update so "hide after spawn" is always ≥1 rendered frame too late; animate_targets writes nothing the frame a graph is created
-- [Visibility is not sim state](visibility_not_sim_state.md) — 3 writers; reveal clobbers designer hide; R1b review: 3 reveal sites (incl entity_spawner ~540), capture vs tick readers, NPC pre-behaviour edge loss
+- [Visibility is not sim state](visibility_not_sim_state.md) — 3 writers; reveal clobbers designer hide; R1b review: 3 reveal sites (incl entity_spawner ~540), capture vs tick readers, NPC pre-behaviour edge loss; R1b code: access-guard blind spots
 - [Animation two-stage pipeline](animation_two_stage_pipeline.md) — resolver (single writer of .current, owns stop_action sentinel) vs animation.rs (graph build/play)
 - [Audio mute/volume state machine](audio_mute_state_machine.md) — AudioState.muted is single source of truth; bind:audio_state label is pure read projection driven only by executor-emitted audio.muted/unmuted
 - [Guard vs behavior distinction](guard_vs_behavior_distinction.md) — emission guards (panel_open) belong in Rust not RON; LogicState is a scalar mode-slot not an orthogonal flag
