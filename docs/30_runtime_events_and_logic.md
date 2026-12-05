@@ -213,7 +213,7 @@ See `docs/20_data_formats.md` — `stats.ron` and `Instance stats (stat_template
 
 #### Entity visibility / timing actions ✅
 - `ShowDamagePopup { entity, amount }` ✅ — spawns a floating `+N` / `-N` world-space label above the entity with the given spawn ID; style (font size, duration, rise speed, colours) configured via `damage_popup_style` in `.project.ron`; `{self}` is substituted in behavior contexts
-- `SetEntityVisible { entity, visible }` ✅ — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts
+- `SetEntityVisible { entity, visible }` ✅ — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts; a hidden entity is skipped by interact, targeting and NPC AI (not by colliders or trigger zones)
 - `EmitEventAfterDelay { event, delay_secs }` ✅ — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up; see `docs/20_data_formats.md`, "Timing resolution"); thrown away when the scene is replaced (also one queued after the `LoadScene` in the same list); `{self}` substituted in behavior contexts
 
 #### UI actions
@@ -735,7 +735,7 @@ Applies actions to the world. Key design points:
 - `SetStat { key, value }` — sets a stat to an absolute value, clamped to `[min, max]`; decreasing resets regen cooldown. Same dot-routing and `{self}` substitution as `ModifyStat`.
 - `ShowDamagePopup { entity, amount }` — spawns a floating `+N` / `-N` world-space label above the entity with the given spawn ID; style configured via `damage_popup_style` in `.project.ron`; `{self}` substituted in behavior contexts
 - `ShowFloatingText { entity, text, offset? }` — spawns a floating text label (warm yellow) above the entity; rises and fades like `ShowDamagePopup`; use for status messages, selection feedback, etc.; `{self}` and `{target}` substituted in both `entity` and `text`. Optional `offset: (x, y, z)` overrides the default spawn height from `damage_popup_style.spawn_offset` — set a different Y to prevent two simultaneous texts from stacking at the same position (e.g. ability name fires at default height, kill confirmation fires at `offset: (0.0, -0.02, 0.0)`)
-- `SetEntityVisible { entity, visible }` — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts
+- `SetEntityVisible { entity, visible }` — shows or hides a spawned entity by spawn ID; entity stays in ECS (stats and behavior FSM keep running); world-space labels tracking the entity auto-hide; `{self}` substituted in behavior contexts; a hidden entity is skipped by interact, targeting and NPC AI (not by colliders or trigger zones)
 - `SetUiVisible { id, visible }` — shows or hides a scene `ui:` node (or `Group` subtree) by its `id`; every node with that id, base scene and overlay alike; unknown id is a silent no-op; not for panels or the `ActionBar` (validate rejects them); no `{self}`/`{target}` substitution
 - `EmitEventAfterDelay { event, delay_secs }` — fires `GameEvent::Trigger(event)` after `delay_secs` seconds (counted in 1/64 s steps, rounded up); thrown away when the scene is replaced, so no delayed event survives a scene transition (not even one queued after the `LoadScene` in the same list); `{self}` substituted in behavior contexts
 - `SpawnEffect { key, position, entity }` — bursts a particle effect from `AssetCatalog.effects`; `entity` (spawn ID) takes precedence over `position` (world coords); the effect def `offset` is added to the resolved position; `{self}` substituted in behavior contexts; silently skips on unknown key or unresolvable entity; see `docs/20_data_formats.md` for `EffectDef` fields. **WASM:** sphere particles and flame sprite particles (`uv_distort > 0` or `uv_scroll_speed > 0`) compile separate WebGPU pipelines — fire one warmup burst per variant on `scene.ready` at `position: Some((0.0, -100.0, 0.0))` to pre-compile both pipelines before the player can interact.
@@ -1186,7 +1186,7 @@ two timers are only independent if they belong to two different entities, hence 
   panel bound to a gone entity, with the container still counted as open, permanently blocking
   interact/pickup/tab-targeting.
 - **The player's target selection clears when the targeted entity is genuinely despawned, not just
-  hidden.** `target_auto_clear_system` originally only checked `Visibility::Hidden` on an entity
+  hidden.** `target_auto_clear_system` originally only checked whether an entity was hidden (then by `Visibility`, now by the sim-owned `GameplayHidden`) on an entity
   still present in `SpawnRegistry` — correct for the old hide-in-place revival, but a real
   `Despawn` (this feature's death sequence) removes the entity from the registry outright. Treating
   "not found in the registry" the same as "hidden" prevents a stale target from silently surviving
