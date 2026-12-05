@@ -4407,6 +4407,18 @@ fn test_only_primary_player_target_mirrors_into_current_target_and_global_events
     assert!(!changed_fired, "a non-primary player's target selection must not emit global target.changed events");
 }
 
+/// R1b: the auto-clear reads the simulation-owned marker only. A target that is merely `Visibility::Hidden` (the animation loading guard) stays selected.
+#[test]
+fn test_target_auto_clear_ignores_presentation_only_visibility() {
+    let mut app = setup_test_app();
+    app.update();
+    let player = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("loading_enemy".to_string())), PlayerIndex(0))).id();
+    let loading = app.world_mut().spawn((SpawnId("loading_enemy".to_string()), Visibility::Hidden)).id();
+    app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("loading_enemy".to_string(), loading);
+    app.update();
+    assert_eq!(app.world().get::<PlayerTarget>(player).unwrap().0.as_deref(), Some("loading_enemy"), "presentation-hidden is not designer-hidden: the target stays");
+}
+
 #[test]
 fn test_target_auto_clear_is_per_player() {
 
@@ -4420,7 +4432,7 @@ fn test_target_auto_clear_is_per_player() {
         test_character_controller(), PlayerTarget(Some("visible_enemy".to_string())), PlayerIndex(1),
     )).id();
 
-    let hidden = app.world_mut().spawn((SpawnId("hidden_enemy".to_string()), Visibility::Hidden)).id();
+    let hidden = app.world_mut().spawn((SpawnId("hidden_enemy".to_string()), ironhold_core::runtime::scene_manager::GameplayHidden)).id();
     let visible = app.world_mut().spawn((SpawnId("visible_enemy".to_string()), Visibility::Visible)).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("hidden_enemy".to_string(), hidden);
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("visible_enemy".to_string(), visible);

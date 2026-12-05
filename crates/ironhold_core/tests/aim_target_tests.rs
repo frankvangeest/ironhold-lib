@@ -173,9 +173,22 @@ fn the_target_is_cleared_when_it_leaves_the_crosshair_and_hidden_targets_are_ski
     settle(&mut app);
     assert_eq!(target_of(&app, player), None, "no longer under the crosshair: cleared");
 
-    app.world_mut().entity_mut(t).insert((Transform::from_translation(AHEAD), Visibility::Hidden));
+    app.world_mut().entity_mut(t).insert((Transform::from_translation(AHEAD), ironhold_core::runtime::scene_manager::GameplayHidden));
     settle(&mut app);
     assert_eq!(target_of(&app, player), None, "a hidden (dead) target cannot be aimed at");
+}
+
+/// R1b: the crosshair is a capture system, so it also skips a presentation-hidden entity ("pick what you can see"; the pick is recorded by id, so replay-safe).
+#[test]
+fn the_crosshair_skips_a_presentation_hidden_entity_and_picks_it_once_shown() {
+    let (mut app, player) = aim_app(Some(AimTargetDef::default()));
+    let t = spawn_target(&mut app, "dummy", AHEAD);
+    app.world_mut().entity_mut(t).insert(Visibility::Hidden);
+    settle(&mut app);
+    assert_eq!(target_of(&app, player), None, "a presentation-hidden entity is not picked by the crosshair");
+    app.world_mut().entity_mut(t).insert(Visibility::Inherited);
+    settle(&mut app);
+    assert_eq!(target_of(&app, player).as_deref(), Some("dummy"), "picked once shown");
 }
 
 #[test]
@@ -297,7 +310,7 @@ struct HideAt(u64, Entity);
 
 fn hide_on_tick(hide: Res<HideAt>, tick: Res<ironhold_core::runtime::sim_tick::SimTick>, mut commands: Commands) {
     if tick.0 == hide.0 {
-        commands.entity(hide.1).insert(Visibility::Hidden);
+        commands.entity(hide.1).insert(ironhold_core::runtime::scene_manager::GameplayHidden);
     }
 }
 
@@ -317,7 +330,7 @@ fn a_target_hidden_in_the_first_tick_of_a_two_tick_frame_is_not_reselected_by_th
     app.update();
     let t1 = app.world().resource::<ironhold_core::runtime::sim_tick::SimTick>().0;
     assert_eq!(t1, t0 + 2, "precondition: the frame ran exactly two ticks");
-    assert!(app.world().get::<Visibility>(dummy).is_some_and(|v| *v == Visibility::Hidden), "precondition: hidden in the first tick");
+    assert!(app.world().get::<ironhold_core::runtime::scene_manager::GameplayHidden>(dummy).is_some(), "precondition: hidden in the first tick");
     assert_eq!(target_of(&app, player), None, "the second tick's applier did not select the hidden target again");
 }
 
