@@ -11,6 +11,7 @@
 
 ## Active
 
+- [ ] **Co-op player ties by `player_index` and lowest-free-index hot join (D4 redesign R2; Active, branch `feature/co_op_ties_by_player_index`, 2026-12-06)** - `cmp_player`/`pick_player` in `runtime/ordering.rs` read through a `player_slot` accessor; monster detection, `entity.attacked` attribution, interact order and the five query-order pickers tie by `(player_index, SpawnId)`; `JoinPlayer` takes the lowest free index with the camera slot from the viewport counter, duplicate warnings. Plan: `planning/features/co_op_ties_by_player_index.md`.
 - [ ] **Backend abstraction (`ironhold_backend` + Nakama adapter)** _(2026-10-25, Frank)_ - RON-declared online features (`backend.ron`), online Actions and `backend.*` events in core, a fake in-memory backend, then the Nakama adapter (sign-in, cloud saves, leaderboards, lobbies, matchmaker, relay transport), namespaced by `game_id` so one Nakama can serve several games. Phases v1-v5 and open questions: `planning/features/backend_abstraction.md` (Status: In progress, v1 Done (8745ef9, 2026-10-27; contract, FakeBackend, sign-in and leaderboard actions, `backend_demo`), v2 Done (e97da79, 2026-10-28; Nakama adapter on native and web, server module, `ironhold backend config`, deployed to the homelab and playtested), v3 (lobbies, matchmaker) next, split into v3a (lobbies over REST) and v3b (realtime socket + matchmaker) after the 2026-11-05 plan-review: see the Queued items "Backend v3a" and "Backend v3b"; plan-review round 1 done 2026-10-25, seven decisions answered 2026-10-27).
 
 
