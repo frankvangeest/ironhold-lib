@@ -264,7 +264,8 @@ pub fn gamepad_bind_system(
 
     // R2: unbound players claim a pad in player-number order (P1 first); two sharing a number go to the lower `SpawnId`, never to query order.
     let mut pending_order: Vec<(u32, Option<&str>, Entity)> = query.iter()
-        .filter(|(_, _, _, bound)| bound.0.is_none())
+        // Only players with a gamepad seed can ever claim a pad (the loop below skips the others first), so a keyboard-only scene collects nothing here.
+        .filter(|(_, _, controller, bound)| bound.0.is_none() && controller.inputs.gamepad_index.is_some())
         .map(|(e, idx, _, _)| (crate::capabilities::player::player_slot(idx), spawn_ids.get(e).ok().map(|s| s.0.as_str()), e))
         .collect();
     pending_order.sort_by(|a, b| crate::runtime::ordering::cmp_player(a.0, a.1, b.0, b.1));

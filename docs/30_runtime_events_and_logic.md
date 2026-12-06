@@ -511,7 +511,7 @@ without an id sorts last.
 
 **Tip:** zero-padded lowercase ids (`chest_01` ... `chest_10`, as the demo projects use) make the order you read in your scene file the order the engine uses.
 Ids the engine makes itself follow the same rule but you cannot choose them: a `{new_id}` corpse (`zombie_01_corpse_10` sorts before `zombie_01_corpse_9`)
-a hot-joined player (`{prefab_key}_{counter}`, for example `player_p3_grid_7`) and a `Spawn` with no `id` (`{prefab}_{counter}`, so `zombie_10` sorts before
+a hot-joined player (`{prefab_key}_{counter}`, for example `player_p3_grid_7`; monster detection, hit attribution and interact order go by its `player_index` first) and a `Spawn` with no `id` (`{prefab}_{counter}`, so `zombie_10` sorts before
 `zombie_9`: give wave spawns that need a stable order an explicit `id:`). Exact ties are rare (two things spawned on the same spot, mirrored
 layouts), and you should still not build rules that need one. Not covered: two players entering the same trigger zone in one step (the event
 carries no player), the order of physics contacts themselves, and entities built inside a composite prefab (nested children carry no spawn id, so their ties

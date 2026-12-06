@@ -186,7 +186,7 @@ pub fn pick_primary_player<'a>(
     players: impl Iterator<Item = (&'a str, Option<u32>)>,
     fallback: Option<&'a str>,
 ) -> Option<&'a str> {
-    crate::runtime::ordering::pick_player(players.map(|(id, idx)| (idx.unwrap_or(0), Some(id), id)))
+    crate::runtime::ordering::pick_player(players.map(|(id, idx)| (crate::capabilities::player::slot_or_primary(idx), Some(id), id)))
         .or(fallback)
 }
 

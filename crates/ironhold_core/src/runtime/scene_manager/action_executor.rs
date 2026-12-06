@@ -987,7 +987,7 @@ pub fn action_executor_system(
                     .and_then(|e| scene_state.prefab_keys.get(*e).ok())
                     .map(|p| p.0.clone());
                 let is_multiplayer = scene_state.player_targets.iter().count() >= 2;
-                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.player_spawn_ids);
+                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players);
                 // Mirror into the primary player's PlayerTarget (not just CurrentTarget) —
                 // otherwise the ring (target_indicator_system) and target_auto_clear_system,
                 // both now driven by PlayerTarget, would never react to a rule-driven SetTarget.
@@ -1012,7 +1012,7 @@ pub fn action_executor_system(
             }
             Action::ClearTarget => {
                 crate::action_trace!("Action::ClearTarget");
-                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.player_spawn_ids);
+                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players);
                 if let Some(entity) = primary {
                     if let Ok((_, mut player_target, _)) = scene_state.player_targets.get_mut(entity) {
                         crate::capabilities::targeting::clear_player_target(
@@ -1032,7 +1032,7 @@ pub fn action_executor_system(
                     duration_secs, intensity, owner_player
                 );
                 let target_player = owner_player.and_then(|n| {
-                    let resolved = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.player_spawn_ids);
+                    let resolved = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players);
                     if resolved.is_none() {
                         warn!(
                             "Action::CameraShake: owner_player {} has no live player entity \
@@ -1114,7 +1114,7 @@ pub fn action_executor_system(
                         .map(|(e, ..)| e)
                         .collect(),
                     Some(n) => {
-                        let Some(player_entity) = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.player_spawn_ids) else {
+                        let Some(player_entity) = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players) else {
                             warn!(
                                 "Action::SetCameraMode: owner_player {} has no live player entity \
                                  (not yet joined, or out of range) — ignoring",
@@ -1686,7 +1686,7 @@ pub fn action_executor_system(
                 let (sx, sy, sz) = match spawn_params.spawn_points.0.get(spawn_point_key.as_str()) {
                     Some(&pt) => pt,
                     None => {
-                        let primary_pos = primary_player_entity(&scene_state.player_targets, &scene_state.player_spawn_ids)
+                        let primary_pos = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players)
                             .and_then(|e| scene_state.global_transforms.get(e).ok())
                             .map(|gt| gt.translation())
                             .unwrap_or(Vec3::ZERO);
@@ -1753,13 +1753,13 @@ fn resolve_player_entity_by_index(
         (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
         With<crate::capabilities::player::CharacterController>,
     >,
-    player_spawn_ids: &Query<&SpawnId, With<crate::capabilities::player::CharacterController>>,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
 ) -> Option<Entity> {
     // R2: two players sharing the index go to the lower `SpawnId`, not to query order.
     crate::runtime::ordering::pick_player_with_slot(
         n,
         player_targets.iter().map(|(entity, _, idx)| {
-            (crate::capabilities::player::player_slot(idx), player_spawn_ids.get(entity).ok().map(|s| s.0.as_str()), entity)
+            (crate::capabilities::player::player_slot(idx), primary_players.get(entity).ok().map(|(s, _)| s.0.as_str()), entity)
         }),
     )
 }
@@ -1771,7 +1771,7 @@ fn primary_player_entity(
         (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
         With<crate::capabilities::player::CharacterController>,
     >,
-    player_spawn_ids: &Query<&SpawnId, With<crate::capabilities::player::CharacterController>>,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
 ) -> Option<Entity> {
-    resolve_player_entity_by_index(0, player_targets, player_spawn_ids)
+    resolve_player_entity_by_index(0, player_targets, primary_players)
 }

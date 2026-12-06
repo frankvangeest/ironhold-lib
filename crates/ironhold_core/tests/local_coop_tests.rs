@@ -5563,6 +5563,50 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
     assert_eq!(loaded_stats.0["mana"].current, 999.0, "the shared global pool must never be touched when both players have their own StatMap-backed pool");
 }
 
+/// R2: two players that both own a slot (a shared `player_index`, an authoring mistake) are resolved by the lower `SpawnId`, not by query order: the
+/// cost is charged to that player's pool and the slot fires for it. Both spawn orders, so a first-in-query-order pick fails one of them.
+#[test]
+fn test_action_bar_slot_with_two_owners_charges_the_lower_spawn_id() {
+    use ironhold_core::capabilities::action_bar::ActionSlotUi;
+    use ironhold_core::schema::scene_v2::SlotCost;
+    use ironhold_core::schema::stats::{StatMap, LiveStat};
+
+    for ids in [["player_a", "player_b"], ["player_b", "player_a"]] {
+        let mut app = setup_test_app();
+        app.update();
+        app.world_mut().spawn(ActionSlotUi {
+            slot_key: "1".to_string(),
+            resolved_key: Some(KeyCode::Digit1),
+            resolved_gamepad_button: None,
+            resolved_mouse_button: None,
+            do_actions: vec![Action::SetVariable("fired".to_string(), "yes".to_string())],
+            cooldown_secs: None,
+            cost: Some(SlotCost { stat: "mana".to_string(), amount: 20.0 }),
+            owner_player: Some(0),
+            bar_id: String::new(),
+        });
+        let mut players = Vec::new();
+        for id in ids {
+            let mut stats = StatMap::default();
+            stats.0.insert("mana".to_string(), LiveStat::new(stat_def(50.0, 50.0)));
+            let entity = app.world_mut().spawn((
+                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerIndex(0), stats,
+            )).id();
+            app.world_mut().resource_mut::<SpawnRegistry>().entities.insert(id.to_string(), entity);
+            players.push((id, entity));
+        }
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit1);
+        app.update();
+        let mana = |app: &App, id: &str| {
+            let entity = players.iter().find(|(i, _)| *i == id).unwrap().1;
+            app.world().get::<StatMap>(entity).unwrap().0["mana"].current
+        };
+        assert_eq!(app.world().resource::<GameVariables>().0.get("fired").map(String::as_str), Some("yes"), "spawn order {ids:?}: the slot fires once");
+        assert_eq!(mana(&app, "player_a"), 30.0, "spawn order {ids:?}: the lower SpawnId pays the cost");
+        assert_eq!(mana(&app, "player_b"), 50.0, "spawn order {ids:?}: the other player is not charged");
+    }
+}
+
 #[test]
 fn test_action_bar_cost_falls_back_to_global_pool_when_player_has_no_stat_map() {
     use ironhold_core::capabilities::action_bar::ActionSlotUi;

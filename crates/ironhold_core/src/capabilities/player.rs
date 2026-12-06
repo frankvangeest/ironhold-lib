@@ -148,7 +148,12 @@ pub struct PlayerIndex(pub u32);
 /// `targeting::is_primary_player`). **Every "which player" rule reads the number through this one function**, so the later move from `PlayerIndex` to a
 /// session-wide player slot (backlog: "Player seat redesign") is a one-function change.
 pub fn player_slot(index: Option<&PlayerIndex>) -> u32 {
-    index.map_or(0, |i| i.0)
+    slot_or_primary(index.map(|i| i.0))
+}
+
+/// The one place that says "no index counts as 0" for an index that is already a plain `Option<u32>` (`item_txn::pick_primary_player`).
+pub fn slot_or_primary(index: Option<u32>) -> u32 {
+    index.unwrap_or(0)
 }
 
 /// This player's currently selected target (spawn ID), independent of every other player's.

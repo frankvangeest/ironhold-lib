@@ -759,8 +759,6 @@ pub struct SceneStateParams<'w, 's> {
     /// would silently stop reacting to these two rule-driven actions. See
     /// `planning/features/per_player_split_screen_targeting.md`.
     pub player_targets: Query<'w, 's, (Entity, &'static mut crate::capabilities::player::PlayerTarget, Option<&'static crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
-    /// The `SpawnId` of each player: the tie-break between two players that share a `player_index` (`runtime::ordering::pick_player_with_slot`), never query order.
-    pub player_spawn_ids: Query<'w, 's, &'static SpawnId, With<crate::capabilities::player::CharacterController>>,
     pub audio_state: ResMut<'w, AudioState>,
     /// Runtime player preference for their own nameplate, flipped by `Action::ToggleOwnNameplate`.
     pub nameplate_pref: ResMut<'w, crate::capabilities::nameplate::PlayerNameplatePreference>,
