@@ -1666,6 +1666,163 @@ fn test_hot_join_spawns_at_the_correct_1_based_spawn_point_not_on_top_of_an_exis
     }
 }
 
+/// R2: like [`load_grid_scene_with_join_slots`], but the scene-authored players hold exactly the given `player_index` values (`test_player_{i+1}` has
+/// `player_index: i`), so a scene with GAPS can be built (`[0, 2]`). Every index not authored gets a `join_prefab_keys` entry.
+fn load_grid_scene_with_authored_indices(app: &mut App, authored: &[u32]) {
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1,
+        initial_scene: "scenes/t.ron".to_string(),
+        ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let mut entities_ron = String::new();
+    for &i in authored {
+        entities_ron.push_str(&format!(
+            r#"(id: "p{i}", prefab: "test_player_{idx}", transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
+            i = i, idx = i + 1, x = -4.0 + (i as f32) * 3.0
+        ));
+    }
+    let mut spawn_points_ron = String::new();
+    let mut join_keys_ron = String::new();
+    for slot in 0..MAX_SPLIT_PLAYERS {
+        spawn_points_ron.push_str(&format!(r#""player_{}_start": ({:.1}, 0.5, 0.0), "#, slot + 1, -4.0 + (slot as f32) * 3.0));
+        if authored.contains(&slot) {
+            join_keys_ron.push_str("None, ");
+        } else {
+            join_keys_ron.push_str(&format!("Some(\"test_player_{}\"), ", slot + 1));
+        }
+    }
+    let ron_str = format!(
+        "(schema_version: 2, entities: [{entities_ron}], ui: [], spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
+    );
+    let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
+    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update();
+    app.update();
+    app.update();
+}
+
+/// `(player_index, camera slot)` of every live player, sorted by index: the camera is found through its `CameraTargets`.
+fn player_indices_and_camera_slots(app: &mut App) -> Vec<(u32, u32)> {
+    let cameras: Vec<(u32, Entity)> = {
+        let mut q = app.world_mut().query::<(&SplitViewportSlot, &CameraTargets)>();
+        q.iter(app.world()).filter_map(|(slot, targets)| targets.0.first().map(|p| (slot.0, *p))).collect()
+    };
+    let mut out: Vec<(u32, u32)> = cameras.into_iter()
+        .map(|(slot, player)| (app.world().get::<PlayerIndex>(player).expect("a camera target carries a PlayerIndex").0, slot))
+        .collect();
+    out.sort();
+    out
+}
+
+fn grid_catalogs(app: &mut App) {
+    n_player_catalogs_with_split(
+        app, MAX_SPLIT_PLAYERS,
+        Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
+    );
+}
+
+/// R2: a joiner takes the LOWEST FREE `player_index`, and its camera slot stays the contiguous viewport count. Scene players authored at 0 and 2 (a gap)
+/// plus one join: the joiner is index 1 (the old rule, the live slot count, gave a second index 2: the same P-label, colour and ring layer, and the
+/// action bar of owner 2 tied between two players), on camera slot 2.
+#[test]
+fn test_hot_join_takes_the_lowest_free_player_index_not_the_live_slot_count() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 2]);
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (2, 1)], "precondition: authored indices 0 and 2, camera slots 0 and 1");
+
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    assert_eq!(
+        player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1)],
+        "the joiner fills the gap (player_index 1) and takes the next contiguous camera slot (2)"
+    );
+
+    // The next join takes the next free index (3), on camera slot 3.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1), (3, 3)]);
+}
+
+/// R2: two joins in one executor pass get distinct indices (1 then 3) and distinct camera slots (2 then 3): the second sees the first through the queue.
+#[test]
+fn test_hot_join_same_frame_double_join_with_a_gap_gets_distinct_indices() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 2]);
+    {
+        let mut queue = app.world_mut().resource_mut::<ActionQueue>();
+        queue.push(Action::JoinPlayer);
+        queue.push(Action::JoinPlayer);
+    }
+    app.update();
+    app.update();
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1), (3, 3)]);
+}
+
+/// R2: a queued player spawn (`Action::Spawn` of a player prefab) holds its `player_index` until it drains: a join processed in the same pass skips it.
+#[test]
+fn test_hot_join_skips_an_index_a_queued_player_spawn_already_holds() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 2]);
+    app.world_mut().resource_mut::<PendingEntitySpawns>().0.push_back(QueuedSpawn {
+        prefab_def: PrefabDef::default(),
+        model_path: String::new(),
+        transform: Transform::from_xyz(20.0, 0.5, 0.0),
+        spawn_id: "spawned_player_test".to_string(),
+        prefab_key: "test_player_2".to_string(),
+        project_root: String::new(),
+        player_config: Some(minimal_player_config(None, 1, None)),
+        is_hot_join: false,
+    });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let indices: std::collections::BTreeSet<u32> = {
+        let mut q = app.world_mut().query::<&PlayerIndex>();
+        q.iter(app.world()).map(|p| p.0).collect()
+    };
+    assert_eq!(indices, std::collections::BTreeSet::from([0, 1, 2, 3]), "the joiner must take 3, not duplicate the queued spawn's 1");
+    assert_eq!(app.world_mut().query::<&CharacterController>().iter(app.world()).count(), 4);
+}
+
+/// R2: a join is refused (no 5th player, no duplicate index) when every `player_index` below `MAX_SPLIT_PLAYERS` is taken, here by three authored
+/// players and one queued spawn, although only three split cameras exist.
+#[test]
+fn test_hot_join_is_refused_when_every_player_index_below_the_cap_is_taken() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1, 2]);
+    app.world_mut().resource_mut::<PendingEntitySpawns>().0.push_back(QueuedSpawn {
+        prefab_def: PrefabDef::default(),
+        model_path: String::new(),
+        transform: Transform::from_xyz(20.0, 0.5, 0.0),
+        spawn_id: "spawned_player_test".to_string(),
+        prefab_key: "test_player_4".to_string(),
+        project_root: String::new(),
+        player_config: Some(minimal_player_config(None, 3, None)),
+        is_hot_join: false,
+    });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let indices: Vec<u32> = {
+        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut v: Vec<u32> = q.iter(app.world()).map(|p| p.0).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(indices, vec![0, 1, 2, 3], "only the three authored players and the queued spawn: the join found no free index below the cap");
+}
+
 #[test]
 fn test_hot_join_at_cap_warns_and_noops() {
     let mut app = setup_test_app();

@@ -394,15 +394,18 @@ pub fn drain_spawn_queue_system(
                     &mut stat_ui_queue,
                     None,
                 );
-                let slot = player_config.player_index;
+                // R2: the camera slot (viewport position, `Camera.order`) is the contiguous count of split cameras so far, NOT the joiner's `player_index`
+                // (its seat, the lowest free one: authored indices 0 and 2 plus a join give index 1, camera slot 2). Joins drain in FIFO order, so slots stay
+                // contiguous exactly as before.
+                let slot = active_split_slot_count.0.unwrap_or(0);
                 spawn_split_camera_for_player(
                     &mut commands, active_tonemapping.0, &player_config, player_entity, slot,
                     *ring_visibility == super::TargetRingVisibilityMode::OwnViewportOnly,
                 );
                 active_split_slot_count.0 = Some(active_split_slot_count.0.unwrap_or(0) + 1);
                 info!(
-                    "Action::JoinPlayer: spawned player at slot {} (live split slots now {})",
-                    slot, active_split_slot_count.0.unwrap()
+                    "Action::JoinPlayer: spawned player_index {} at camera slot {} (live split slots now {})",
+                    player_config.player_index, slot, active_split_slot_count.0.unwrap()
                 );
                 continue;
             }
@@ -750,6 +753,19 @@ pub(crate) fn spawn_players_and_camera(
              player. With 2+ players sharing that status, they will fight over the shared \
              CurrentTarget resource and each emit their own global target.changed/target.cleared \
              events. Give each player a unique player_index (0, 1, 2, ...) to fix."
+        );
+    }
+    // R2: any shared `player_index` (not only 0) means two players with the same P-label, colour and ring layer, and ties between them fall back to their
+    // `SpawnId`s. Index 0 is already covered above, so it is not repeated here.
+    let mut shared: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+    for pc in player_configs {
+        *shared.entry(pc.player_index).or_insert(0) += 1;
+    }
+    for (index, count) in shared.into_iter().filter(|(index, count)| *index != 0 && *count > 1) {
+        warn!(
+            "Scene has {} players with `player_index: {}` — they share one P-label, colour and target-ring layer, and a tie between them goes to the lower \
+             SpawnId. Give each player a unique player_index (0, 1, 2, ...).",
+            count, index
         );
     }
 
