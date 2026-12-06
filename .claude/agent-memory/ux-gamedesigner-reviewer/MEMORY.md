@@ -19,7 +19,7 @@
 
 - [entity.attacked co-op attribution](project_npc_attacked_coop_attribution.md) — nearest-player rule documented only in docs/30 ~109; docs/20 NPC section silent
 
-- [Beta 0.5 replay plan review](project_deterministic_replay_plan_review.md) — content-hash should warn not refuse; golden home+rebase; playback must not SubmitScore; Firefox=WebGL2
+- [Beta 0.5 replay plan review r1+r2](project_deterministic_replay_plan_review.md) — r1 closed; r2 open: `#` header not RON, truncation vs loader, web Load/rebase/exit flows
 
 - [static_scene_mode plan+impl review](project_static_scene_mode_plan_review.md) — Static never announces; keep ?static=1 out of designer docs; PauseGame contract lives in 5 doc spots
 
