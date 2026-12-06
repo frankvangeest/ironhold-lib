@@ -109,6 +109,52 @@ fn test_npc_aggro_on_hit_idle_to_investigating() {
     );
 }
 
+/// R1b: an NPC carrying the simulation-owned `GameplayHidden` marker does nothing (it stands still); one that is only `Visibility::Hidden` (what the
+/// animation loading guard sets at spawn) still acts, so the NPC does not depend on asset IO timing. A hidden NPC also drops the hit it was queued
+/// (the queues are drained before the loop), so a hit landing while it is hidden is not replayed on show.
+#[test]
+fn test_npc_gameplay_hidden_stops_the_npc_but_presentation_hidden_does_not() {
+    use ironhold_core::capabilities::{NpcAgent, NpcState, npc_behavior_system};
+    use ironhold_core::capabilities::npc::NpcHitQueue;
+    use ironhold_core::runtime::scene_manager::GameplayHidden;
+    use ironhold_core::schema::catalog::NpcOnPlayerNear;
+    use bevy_rapier3d::prelude::Velocity;
+
+    let mut app = setup_test_app();
+    app.update();
+    app.world_mut().spawn((Transform::from_translation(Vec3::ZERO), GlobalTransform::default(), npc_aggro_test_player_controller()));
+
+    let spawn_npc = |app: &mut App, id: &str, z: f32| -> Entity {
+        let pos = Vec3::new(50.0, 0.0, z);
+        app.world_mut().spawn((
+            SpawnId(id.to_string()), Transform::from_translation(pos), GlobalTransform::default(),
+            Velocity { linvel: Vec3::ZERO, angvel: Vec3::ZERO },
+            npc_aggro_test_npc_agent(id, NpcOnPlayerNear::Chase, pos),
+        )).id()
+    };
+    let marked = spawn_npc(&mut app, "marked", 0.0);
+    let presentation = spawn_npc(&mut app, "presentation", 5.0);
+    let control = spawn_npc(&mut app, "control", 10.0);
+    app.world_mut().entity_mut(marked).insert((GameplayHidden, Visibility::Inherited));
+    app.world_mut().entity_mut(presentation).insert(Visibility::Hidden);
+    for id in ["marked", "presentation", "control"] {
+        app.world_mut().resource_mut::<NpcHitQueue>().0.insert(id.to_string(), Vec3::ZERO);
+    }
+    let _ = app.world_mut().run_system_once(npc_behavior_system);
+
+    let state = |app: &App, e: Entity| app.world().entity(e).get::<NpcAgent>().unwrap().state.clone();
+    assert!(matches!(state(&app, marked), NpcState::Idle), "a GameplayHidden NPC does nothing");
+    assert!(matches!(state(&app, presentation), NpcState::Investigating), "a presentation-only Visibility::Hidden NPC still acts");
+    assert!(matches!(state(&app, control), NpcState::Investigating), "control: a plain NPC acts");
+    assert!(app.world().resource::<NpcHitQueue>().0.is_empty(), "the queue was drained, so the hidden NPC's hit is dropped, not kept for later");
+
+    // Shown again: the marker is gone, the NPC reacts to a new hit.
+    app.world_mut().entity_mut(marked).remove::<GameplayHidden>();
+    app.world_mut().resource_mut::<NpcHitQueue>().0.insert("marked".to_string(), Vec3::ZERO);
+    let _ = app.world_mut().run_system_once(npc_behavior_system);
+    assert!(matches!(state(&app, marked), NpcState::Investigating), "shown again: the NPC acts");
+}
+
 /// Runs `entity.attacked:{id}` through `npc_hit_relay_system` with the given players and one NPC at `npc_pos`, and
 /// returns what ended up in `NpcHitQueue` for that id. Players carry only `Transform` (`GlobalTransform` is left at its
 /// default), exactly like the other tests here, so a relay that reads `GlobalTransform` sees every player at the origin.

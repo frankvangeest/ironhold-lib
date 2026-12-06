@@ -943,3 +943,31 @@ fn no_system_outside_the_fixed_tick_writes_the_action_queue() {
     }
     assert!(offenders.is_empty(), "systems that write the ActionQueue outside the fixed tick: {offenders:?}");
 }
+
+/// R1b: no fixed-tick system reads `Visibility`, bar the allowlist below (each entry needs a reason). `Visibility` is presentation state (the animation guard
+/// hides every `animation_policy` entity at spawn and reveals it after asset IO), so a sim system that decides gameplay from it is not replay-deterministic.
+/// The simulation's own "hidden" is `GameplayHidden` (`runtime::scene_manager`); the capture layer (`RunFixedMainLoop`) may read `Visibility` ("pick what you
+/// can see"). The check reads each system's real query access, so a new file or a reader hidden in a `SystemParam` bundle is caught too.
+#[test]
+fn fixed_update_systems_do_not_read_visibility() {
+    // (system, why it may touch `Visibility`)
+    const ALLOWED: &[(&str, &str)] = &[(
+        "action_executor_system",
+        "its `SceneV2Params` bundle borrows the UI panels' `Visibility` (shop, container, dialogue, inventory panels; every query is `With<*PanelMarker>`) to open and close \
+         them, and `ToggleInventory` decides open versus close from the inventory panel's `Visibility` (deterministic: only executor/UI code writes it; redesign: read \
+         `inventory_ui` state instead). It makes no gameplay decision from an entity's `Visibility`",
+    )];
+    let mut app = setup_test_app();
+    let fixed = support::inspect_schedule(&mut app, FixedUpdate);
+    let mut offenders: Vec<&str> = fixed.systems.iter().filter(|s| s.reads_visibility).map(|s| s.short.as_str()).collect();
+    offenders.sort();
+    offenders.dedup();
+    let unexpected: Vec<&&str> = offenders.iter().filter(|o| !ALLOWED.iter().any(|(a, _)| a == *o)).collect();
+    assert!(
+        unexpected.is_empty(),
+        "a FixedUpdate system reads `Visibility` (presentation state: not replay-deterministic). Read `GameplayHidden` instead, or move the read to the capture layer: {unexpected:?}"
+    );
+    for (name, reason) in ALLOWED {
+        assert!(offenders.contains(name), "stale allowlist entry `{name}` ({reason}): it no longer reads `Visibility`, remove it");
+    }
+}

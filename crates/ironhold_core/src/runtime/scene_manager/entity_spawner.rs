@@ -490,7 +490,7 @@ pub fn animation_policy_loader_system(
     asset_catalog: Res<LoadedAssetCatalog>,
     asset_server: Res<AssetServer>,
     time: Res<Time>,
-    own_body_hidden: Query<(), With<crate::capabilities::camera::OwnBodyHidden>>,
+    reveal_blocked: Query<(), Or<(With<crate::capabilities::camera::OwnBodyHidden>, With<crate::runtime::scene_manager::GameplayHidden>)>>,
 ) {
     for (entity, pending_policy, mut controller, mut active_override) in &mut pending {
         if let Some(policy) = policies.get(&pending_policy.0) {
@@ -536,7 +536,7 @@ pub fn animation_policy_loader_system(
                         controller.awaiting_reveal = false;
                         controller.awaiting_reveal_since = None;
                         // A `hide_own_body` player stays hidden (see `animation_playback_system`).
-                        if !own_body_hidden.contains(entity) {
+                        if !reveal_blocked.contains(entity) {
                             commands.entity(entity).insert(Visibility::Inherited);
                         }
                     }

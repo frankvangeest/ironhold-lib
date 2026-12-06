@@ -185,6 +185,8 @@ pub struct SystemReport {
     pub writes: std::collections::BTreeSet<&'static str>,
     /// Resources read by the system's own run conditions (`conflicting_systems()` ignores condition access).
     pub cond_reads: std::collections::BTreeSet<&'static str>,
+    /// The system reads the `Visibility` component (presentation state) in a query. R1b: no fixed-tick system may, bar an allowlist (`schedule_order_tests`).
+    pub reads_visibility: bool,
     /// The system has a run condition of its own, or sits in a set (an anonymous `run_if` group included) that has one. Ungated systems run in the
     /// control tick too.
     pub gated: bool,
@@ -276,6 +278,7 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
 
         // Step 1: `Schedule::initialize` moves systems and conditions out of the graph, so collect access first.
         schedule.graph_mut().initialize(world);
+        let visibility_id = world.components().component_id::<Visibility>().expect("`Visibility` is registered once the schedule is initialised");
         let mut systems = Vec::new();
         let mut system_keys = Vec::new();
         for (key, system, conditions) in schedule.graph().systems.iter() {
@@ -291,6 +294,7 @@ pub fn inspect_schedule<L: bevy::ecs::schedule::ScheduleLabel + Clone>(app: &mut
                 reads: label(access, false),
                 writes: label(access, true),
                 cond_reads,
+                reads_visibility: access.combined_access().has_component_read(visibility_id),
                 gated: !conditions.is_empty(),
             });
             system_keys.push(key);

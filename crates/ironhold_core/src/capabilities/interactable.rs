@@ -4,7 +4,7 @@ use crate::capabilities::player::{BoundGamepad, CharacterController};
 use crate::runtime::sim_input::SimInputRead;
 use crate::capabilities::inventory::{has_item, LoadedInventoryUi, PlayerInventory};
 use crate::runtime::messages::*;
-use crate::runtime::scene_manager::SpawnId;
+use crate::runtime::scene_manager::{GameplayHidden, SpawnId};
 
 /// Marks an entity as player-interactable.
 ///
@@ -27,13 +27,6 @@ pub struct Interactable {
     /// `None` (the default) means no gate — unchanged legacy behavior.
     pub requires_item: Option<String>,
 }
-
-/// Simulation-owned "hidden by the designer" flag: inserted by `Action::SetEntityVisible(visible: false)` and removed by `visible: true`, never by the engine's
-/// own presentation code. `interactable_system` skips an entity that carries it. It is NOT `Visibility`: the animation guard inserts `Visibility::Hidden` on every
-/// `animation_policy` entity at spawn and reveals it once its asset has loaded, so reading `Visibility` in the fixed tick would make interact depend on asset IO
-/// timing (not replay-deterministic, and different on native and WASM).
-#[derive(Component, Debug, Clone, Copy, Default)]
-pub struct GameplayHidden;
 
 /// Checks each frame whether each player is within range of any `Interactable` entity
 /// and that player's own interact key/button was just pressed. The interact key is read from

@@ -839,9 +839,9 @@ pub fn action_executor_system(
                     commands.entity(e).insert(vis).remove::<crate::capabilities::camera::OwnBodyHidden>();
                     // R1: the simulation's own "hidden" flag (interact skips it); `Visibility` is presentation state, see `GameplayHidden`.
                     if visible {
-                        commands.entity(e).remove::<crate::capabilities::GameplayHidden>();
+                        commands.entity(e).remove::<crate::runtime::scene_manager::GameplayHidden>();
                     } else {
-                        commands.entity(e).insert(crate::capabilities::GameplayHidden);
+                        commands.entity(e).insert(crate::runtime::scene_manager::GameplayHidden);
                     }
                     crate::action_trace!("Action::SetEntityVisible: '{}' -> {:?}", entity_id, vis);
                 } else {
@@ -1177,9 +1177,11 @@ pub fn action_executor_system(
                                 crate::capabilities::camera::OwnBodyHidden,
                             ));
                         } else if scene_state.own_body_hidden.get(owner).is_ok() {
-                            commands.entity(owner)
-                                .remove::<crate::capabilities::camera::OwnBodyHidden>()
-                                .insert(Visibility::Inherited);
+                            commands.entity(owner).remove::<crate::capabilities::camera::OwnBodyHidden>();
+                            // A designer's `SetEntityVisible(false)` since the camera hid the body wins: stay hidden (else visible but `GameplayHidden`).
+                            if scene_state.gameplay_hidden.get(owner).is_err() {
+                                commands.entity(owner).insert(Visibility::Inherited);
+                            }
                         }
                     }
                     // A registry preset switch marks this camera "overridden" so

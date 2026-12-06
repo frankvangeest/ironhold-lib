@@ -367,6 +367,100 @@ fn a_hide_own_body_player_stays_hidden_through_the_failsafe_reveal() {
     assert_eq!(*app.world().get::<Visibility>(control).unwrap(), Visibility::Inherited, "control: an ordinary player is revealed");
 }
 
+/// R1b: a designer-hidden entity (`SetEntityVisible(false)` -> `GameplayHidden`) must stay hidden through the pose-confirmed reveal, like `OwnBodyHidden`.
+#[test]
+fn a_gameplay_hidden_entity_stays_hidden_through_the_pose_confirmed_reveal() {
+    use ironhold_core::runtime::scene_manager::GameplayHidden;
+    let mut app = setup_test_app();
+    app.init_asset::<bevy::animation::AnimationClip>();
+    app.update();
+
+    let entity = spawn_test_entity(&mut app);
+    app.world_mut().entity_mut(entity).insert((Visibility::Hidden, GameplayHidden));
+    app.world_mut().get_mut::<AnimationController>(entity).unwrap().awaiting_reveal = true;
+    push_request(&mut app, entity, AnimationRequest {
+        clip_or_id: "pose_a".to_string(),
+        start_at_fraction: Some(1.0),
+        freeze: true,
+    });
+    for _ in 0..6 {
+        app.update();
+    }
+    assert!(
+        !app.world().get::<AnimationController>(entity).unwrap().awaiting_reveal,
+        "precondition: the pose was confirmed, so the reveal path ran"
+    );
+    assert_eq!(*app.world().get::<Visibility>(entity).unwrap(), Visibility::Hidden, "the reveal must not show a designer-hidden entity");
+}
+
+/// R1b: ... and through the 5 s failsafe reveal; the control (no marker) IS revealed.
+#[test]
+fn a_gameplay_hidden_entity_stays_hidden_through_the_failsafe_reveal() {
+    use ironhold_core::runtime::scene_manager::GameplayHidden;
+    let mut app = setup_test_app();
+    app.init_asset::<bevy::animation::AnimationClip>();
+    app.update();
+
+    let entity = spawn_test_entity(&mut app);
+    app.world_mut().entity_mut(entity).insert((Visibility::Hidden, GameplayHidden));
+    {
+        let mut c = app.world_mut().get_mut::<AnimationController>(entity).unwrap();
+        c.awaiting_reveal = true;
+        c.awaiting_reveal_since = Some(-100.0);
+    }
+    app.update();
+    assert!(
+        !app.world().get::<AnimationController>(entity).unwrap().awaiting_reveal,
+        "precondition: the failsafe reveal path ran"
+    );
+    assert_eq!(*app.world().get::<Visibility>(entity).unwrap(), Visibility::Hidden, "the failsafe must not show a designer-hidden entity");
+
+    let control = spawn_test_entity(&mut app);
+    app.world_mut().entity_mut(control).insert(Visibility::Hidden);
+    {
+        let mut c = app.world_mut().get_mut::<AnimationController>(control).unwrap();
+        c.awaiting_reveal = true;
+        c.awaiting_reveal_since = Some(-100.0);
+    }
+    app.update();
+    assert_eq!(*app.world().get::<Visibility>(control).unwrap(), Visibility::Inherited, "control: an ordinary entity is revealed");
+}
+
+/// R1b: the third reveal site, `animation_policy_loader_system`'s no-`initial_override` path (merchants, NPCs, monsters, players), also keeps a
+/// designer-hidden entity hidden; the control (no marker) is revealed.
+#[test]
+fn the_policy_loader_reveal_keeps_a_gameplay_hidden_entity_hidden() {
+    use ironhold_core::runtime::scene_manager::{animation_policy_loader_system, GameplayHidden, LoadedAssetCatalog, PendingAnimationPolicy};
+    let mut app = setup_test_app();
+    app.init_asset::<bevy::animation::AnimationClip>();
+    app.init_asset::<AnimationPolicy>();
+    app.init_resource::<LoadedAssetCatalog>();
+    app.add_systems(Update, animation_policy_loader_system);
+    app.update();
+
+    let make = |app: &mut App, hidden: bool| -> Entity {
+        let entity = spawn_test_entity(app);
+        let policy = app.world_mut().get::<AnimationPolicyComponent>(entity).unwrap().0.clone();
+        let handle = app.world_mut().resource_mut::<Assets<AnimationPolicy>>().add(policy);
+        let mut e = app.world_mut().entity_mut(entity);
+        e.remove::<AnimationPolicyComponent>();
+        e.insert((PendingAnimationPolicy(handle), Visibility::Hidden));
+        if hidden {
+            e.insert(GameplayHidden);
+        }
+        app.world_mut().get_mut::<AnimationController>(entity).unwrap().awaiting_reveal = true;
+        entity
+    };
+    let hidden = make(&mut app, true);
+    let control = make(&mut app, false);
+    app.update();
+    for e in [hidden, control] {
+        assert!(!app.world().get::<AnimationController>(e).unwrap().awaiting_reveal, "precondition: the loader reveal path ran");
+    }
+    assert_eq!(*app.world().get::<Visibility>(hidden).unwrap(), Visibility::Hidden, "the loader must not show a designer-hidden entity");
+    assert_eq!(*app.world().get::<Visibility>(control).unwrap(), Visibility::Inherited, "control: an ordinary entity is revealed");
+}
+
 #[test]
 fn out_of_range_fraction_is_clamped() {
     let mut app = setup_test_app();

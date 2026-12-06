@@ -4407,6 +4407,47 @@ fn test_only_primary_player_target_mirrors_into_current_target_and_global_events
     assert!(!changed_fired, "a non-primary player's target selection must not emit global target.changed events");
 }
 
+/// R1b: the auto-clear reads the simulation-owned marker only. A target that is merely `Visibility::Hidden` (the animation loading guard) stays selected.
+#[test]
+fn test_target_auto_clear_ignores_presentation_only_visibility() {
+    let mut app = setup_test_app();
+    app.update();
+    let player = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("loading_enemy".to_string())), PlayerIndex(0))).id();
+    let loading = app.world_mut().spawn((SpawnId("loading_enemy".to_string()), Visibility::Hidden)).id();
+    app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("loading_enemy".to_string(), loading);
+    // Control in the same app: a target hidden by the designer (the marker) DOES clear, so the update really ran the auto-clear.
+    let player2 = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("dead_enemy".to_string())), PlayerIndex(1))).id();
+    let dead = app.world_mut().spawn((SpawnId("dead_enemy".to_string()), ironhold_core::runtime::scene_manager::GameplayHidden)).id();
+    app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("dead_enemy".to_string(), dead);
+    app.update();
+    assert_eq!(app.world().get::<PlayerTarget>(player2).unwrap().0, None, "control: a GameplayHidden target clears");
+    assert_eq!(app.world().get::<PlayerTarget>(player).unwrap().0.as_deref(), Some("loading_enemy"), "presentation-hidden is not designer-hidden: the target stays");
+}
+
+/// R1b: Tab skips a `GameplayHidden` entity (no `target.changed:` for it) and still picks one that is only `Visibility::Hidden` (a model still loading).
+#[test]
+fn test_tab_skips_a_gameplay_hidden_entity_but_not_a_presentation_hidden_one() {
+    use ironhold_core::runtime::scene_manager::GameplayHidden;
+    let mut app = setup_test_app();
+    app.update();
+    let mut inputs = test_input_map();
+    inputs.target_next = Some("Tab".to_string());
+    let player = app.world_mut().spawn((
+        CharacterController { inputs, ..test_character_controller() },
+        PlayerTarget::default(), PlayerIndex(0), Transform::default(), GlobalTransform::default(),
+    )).id();
+    let marked = spawn_targetable_at(&mut app, "marked", Vec3::new(1.0, 0.0, 0.0));
+    let loading = spawn_targetable_at(&mut app, "loading", Vec3::new(2.0, 0.0, 0.0));
+    app.world_mut().entity_mut(marked).insert(GameplayHidden);
+    app.world_mut().entity_mut(loading).insert(Visibility::Hidden);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Tab);
+    app.update();
+    assert_eq!(app.world().get::<PlayerTarget>(player).unwrap().0.as_deref(), Some("loading"), "Tab skips the marked (nearer) entity and takes the presentation-hidden one");
+    let changed_marked = app.world().resource::<Messages<GameEvent>>().iter_current_update_messages()
+        .any(|e| matches!(e, GameEvent::Trigger(name) if name == "target.changed:marked"));
+    assert!(!changed_marked, "no target.changed event for the hidden entity");
+}
+
 #[test]
 fn test_target_auto_clear_is_per_player() {
 
@@ -4420,7 +4461,7 @@ fn test_target_auto_clear_is_per_player() {
         test_character_controller(), PlayerTarget(Some("visible_enemy".to_string())), PlayerIndex(1),
     )).id();
 
-    let hidden = app.world_mut().spawn((SpawnId("hidden_enemy".to_string()), Visibility::Hidden)).id();
+    let hidden = app.world_mut().spawn((SpawnId("hidden_enemy".to_string()), ironhold_core::runtime::scene_manager::GameplayHidden)).id();
     let visible = app.world_mut().spawn((SpawnId("visible_enemy".to_string()), Visibility::Visible)).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("hidden_enemy".to_string(), hidden);
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("visible_enemy".to_string(), visible);
