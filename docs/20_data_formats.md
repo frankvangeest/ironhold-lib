@@ -175,7 +175,7 @@ File extension must be `.scene.ron`.
 | `show_nameplates` | `bool` | Enable the nameplate system for NPCs/props in this scene. Default: `false`. When `true`, entities tagged at spawn time display a floating name + pixel stat-bar widget above them. Individual prefabs can override this per-entity via `PrefabDef.nameplate`. Does **not** govern the player's own nameplate — see `show_player_nameplate` below. |
 | `nameplate_options` | `Option<NameplateOptionsDef>` | Scene-wide nameplate display configuration. Cosmetic fields (offset, font, colors, bars) apply regardless of `show_nameplates`/`show_player_nameplate`; `faction_filter` only matters when `show_nameplates: true`. Omit to use all defaults. See [Nameplate system](#nameplate-system-nameplateoptionsdef-) below. |
 | `max_view_box` | `Option<(f32,f32,f32,f32)>` | Hard XZ movement boundary `(min_x, min_z, max_x, max_z)` in world units. Every player's position is clamped inside this box each physics tick (vertical movement/jumping is unaffected); velocity on the clamped axis is zeroed so the player doesn't jitter against the edge. Intended for local co-op scenes with a shared camera, so players can't wander out of frame — but works for any scene. Omit to disable (most scenes have no boundary). |
-| `join_prefab_keys` | `Vec<Option<String>>` | Per-slot player prefab keys for `Action::JoinPlayer` hot-join. See [Local co-op hot join](#local-co-op-hot-join) below. |
+| `join_prefab_keys` | `Vec<Option<String>>` | Player prefab per seat, indexed by `player_index` (P1 = `0`), for `Action::JoinPlayer` hot-join; a joiner takes the lowest free seat. See [Local co-op hot join](#local-co-op-hot-join) below. |
 
 **Example:**
 ```ron
@@ -2091,7 +2091,7 @@ Named entity templates. Scenes reference prefabs by key; the runtime resolves th
 | `dialogue` | `Option<String>` | Project-relative path to a `.dialogue.ron` conversation file. When combined with `interactable`, pressing the interact key auto-fires `StartDialogue`. See [`dialogues/*.dialogue.ron`](#dialoguesnamedialogueron--dialoguedef-). |
 | `display_name` | `Option<String>` | `None` | Human-readable name shown in the nameplate widget above this entity. Falls back to the prefab catalog key (e.g. `"enemy_orc_melee"`) when absent. Only meaningful when the nameplate system is active. |
 | `nameplate` | `Option<bool>` | `None` | Per-prefab nameplate visibility override. `true` = always show (bypasses scene faction filter; still respects `max_distance`). `false` = never show, even when the scene has `show_nameplates`/`show_player_nameplate: true`. Absent = inherit from the scene default — `show_nameplates` + `faction_filter` for NPCs/props, or `show_player_nameplate` for the player prefab (whichever the entity is). |
-| `player_index` | `u32` | `0` | **Local co-op only.** Which player slot this prefab controls (P1 = `0`, P2 = `1`, ...) when a scene has 2+ entities tagged `"player"`. Meaningless for single-player scenes. Forwarded onto the spawned entity as a queryable `PlayerIndex` component, read by: the split-screen "P{n}" corner HUD label; per-player targeting (which player is "primary" — see the Targeting section); `ActionBar((owner_player: n))`, which matches a bar's slots to whichever player entity carries this value (see `ActionBar`'s "Per-player action bars" subsection); and `SplitScreenDef.own_viewport_only`'s ring/camera layer assignment (keys on `player_index % 4` — see [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)). Always assign a unique index in `0..4` per player — a duplicate `player_index: 0` (or omitting it on 2+ players) makes them fight over "primary" status, and a runtime `warn!` fires if this happens; a duplicate or out-of-range value under `own_viewport_only` is separately warned about too. Any duplicate `player_index` (not just `0`) among 2+ player-tagged entities in one scene is additionally caught at design time by `ironhold_cli validate --strict` (`duplicate_player_index`). |
+| `player_index` | `u32` | `0` | **Local co-op only.** Which seat (player number) this prefab controls (P1 = `0`, P2 = `1`, ...) when a scene has 2+ entities tagged `"player"`. Meaningless for single-player scenes. Ties between players go by this number, P1 before P2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates when two are equally near, and the order simultaneous interact presses are handled in (both players act). A hot-joined player takes the lowest free number. Forwarded onto the spawned entity as a queryable `PlayerIndex` component, read by: the split-screen "P{n}" corner HUD label; per-player targeting (which player is "primary" — see the Targeting section); `ActionBar((owner_player: n))`, which matches a bar's slots to whichever player entity carries this value (see `ActionBar`'s "Per-player action bars" subsection); and `SplitScreenDef.own_viewport_only`'s ring/camera layer assignment (keys on `player_index % 4` — see [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)). Always assign a unique index in `0..4` per player — a duplicate `player_index: 0` (or omitting it on 2+ players) makes them fight over "primary" status, and a runtime `warn!` fires if this happens (any other shared number is warned at scene load too, and an `Action::Spawn` of a player prefab whose number a live or queued player already holds warns and keeps it); a duplicate or out-of-range value under `own_viewport_only` is separately warned about too. Any duplicate `player_index` (not just `0`) among 2+ player-tagged entities in one scene is additionally caught at design time by `ironhold_cli validate --strict` (`duplicate_player_index`). |
 
 ### Special tag: `"flycam"` ✅
 
@@ -2973,15 +2973,14 @@ field: it's simply never read, no warning is logged, and this is a documented no
 > **Give every player a unique `player_index` (0 through 3).** Ring/camera visibility is keyed on
 > `player_index % 4` — two players whose index collides under that modulo (a duplicate value, or
 > any index of 4 or higher) end up sharing a reserved viewport, silently defeating this field for
-> that pair (a scene-load warning is logged if this happens). `own_viewport_only: true` combined
+> that pair (a scene-load warning is logged if this happens). A hot join never duplicates a number: it takes the lowest free one, so authored players at `0` and `2` plus one join give the joiner `1`. `own_viewport_only: true` combined
 > with a non-hot-join `Action::Spawn` of a new `"player"`-tagged prefab is also warned rather than
 > silently mishandled: that spawn path's camera never restricts its own viewport, so the new player
 > would otherwise see no rings at all, not even their own. A plain duplicate `player_index` (not
 > just a same-modulo collision) among 2+ player-tagged prefabs placed in the same scene's
 > `entities:` list — including the common case where both simply omit it, since it defaults to
 > `0` — is separately flagged by `ironhold_cli validate --strict` (`duplicate_player_index`).
-> Scoped to `entities:` only, unlike the sibling `duplicate_gamepad_index` check: a hot-joined
-> player's `player_index` is always overwritten with the runtime-computed join slot
+> Scoped to `entities:` only, unlike the sibling `duplicate_gamepad_index` check: a hot-joined player's `player_index` is always overwritten with the lowest free number at join
 > (`Action::JoinPlayer`), so a join prefab's own authored `player_index` is never actually used
 > and checking `join_prefab_keys` here would false-positive on reusing one prefab across slots.
 
@@ -3234,43 +3233,40 @@ from a single-player scene, or hot-**leaving**, are not supported in v1 — see
 split-screen feature also gates this one.
 
 **`join_prefab_keys: Vec<Option<String>>`** (scene-level field, see the fields table above) maps
-each **absolute slot number** (0-based — the same numbering as `PlayerIndex`/`SplitViewportSlot`)
-to the prefab a joiner into that slot should use. A scene's `entities:`-declared players already
-occupy the low slots, so a 2-player scene that wants a 3rd/4th hot-join slot writes:
+each **`player_index`** (0-based; the player's seat, P1 = `0`)
+to the prefab a joiner taking that seat should use. A scene's `entities:`-declared players already
+hold their own numbers, so a 2-player scene that wants a 3rd/4th hot-join seat writes:
 
 ```ron
 // scenes/my_scene.scene.ron
 join_prefab_keys: [None, None, "player_p3_grid", "player_p4_grid"],
 ```
 
-Slots `0`/`1` are `None` because those players are already scene-authored — only the *empty*
-slots need an entry. A join into a slot with no entry (index past the end of the list, or an
-explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing joins either.
+Entries `0`/`1` are `None` because those players are already scene-authored — only the *free*
+seats need an entry. A join into a seat with no entry (index past the end of the list, or an
+explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing joins either. A gap in your authored numbers is a free seat too: it needs its own entry, or every join stops at that gap (players at `0` and `2` need an entry at index `1`).
 
 **`Action::JoinPlayer`** (no payload) spawns the next joiner:
 
-1. Computes the next slot from the live split-slot count, **plus** any `Action::JoinPlayer`s
-   already queued (but not yet spawned) this same step — two joins processed in one step never
-   collide on the same slot.
-2. No-ops with a `warn!` if that slot would exceed `MAX_SPLIT_PLAYERS` (4) — emits
+1. Takes the **lowest free `player_index`**: the lowest number that no live player and no already-queued player spawn holds. A gap is filled before the count grows (scene players at `0` and `2` plus a join give `1`), so a join never duplicates a number, and two joins processed in one step never collide. The joiner's camera takes the next contiguous viewport slot, which is layout and is not the same number as the `player_index`.
+2. No-ops with a `warn!` if the split cameras are already at `MAX_SPLIT_PLAYERS` (4), or every `player_index` below it is taken — emits
    `coop.lobby_full` on the join that brings the count *to* the cap, so a scene can hide a
    "press to join" prompt on that event (see the caveat below).
-3. Resolves the joiner's prefab from `join_prefab_keys[next_slot]`. The joiner's spawn id is `{prefab_key}_{counter}` (for example
-   `player_p3_grid_7`) and takes part in tie-breaks like any other id ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): a join prefab whose name sorts before `player_01`
-   would win every tie against the first player.
-4. Resolves the joiner's spawn position from `spawn_points["player_{next_slot + 1}_start"]` —
+3. Resolves the joiner's prefab from `join_prefab_keys[player_index]`. The joiner's spawn id is `{prefab_key}_{counter}` (for example
+   `player_p3_grid_7`) and is only an address: ties between players go by `player_index` first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
+4. Resolves the joiner's spawn position from `spawn_points["player_{player_index + 1}_start"]` —
    1-based, matching the `player_1_start"`.."player_4_start"` naming `room6.scene.ron` already
-   uses (`next_slot` itself, like `PlayerIndex`, is 0-based). `room6`'s own `spawn_points` are
+   uses (`player_index` itself is 0-based). `room6`'s own `spawn_points` are
    never actually read by anything — its players are placed via `transform`, not spawn points —
    so this is a fresh live consumer of that naming convention, not a pre-tested one; get the
    `+ 1` offset wrong and a joiner silently lands on an existing player's position instead of
    their own. Falls back to the primary player's current position + a small
-   `(1.5 * slot, 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
+   `(1.5 * player_index, 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
    this at design time for every reachable `join_prefab_keys` slot — a missing `player_{N}_start`
    is a hard error, not just a runtime fallback discovered during a playtest.
-5. **Overrides `PlayerIndex` to `next_slot`**, regardless of whatever `player_index` the joined
-   prefab itself declares. A prefab reused as a join target for a different slot in a different
-   scene (e.g. `player_p3_grid`'s baked `player_index: 2`) always gets the slot's index at join
+5. **Overrides `PlayerIndex` to the lowest free number**, regardless of whatever `player_index` the joined
+   prefab itself declares. A prefab reused as a join target for a different seat in a different
+   scene (e.g. `player_p3_grid`'s baked `player_index: 2`) always gets its seat's number at join
    time, not its own baked value — don't rely on the prefab's own `player_index` for a hot-joined
    player, only for one placed directly in `entities:`.
 
@@ -3413,7 +3409,7 @@ merge/split transitions. Party-mode and single-player scenes never get a label �
 > player prefab a distinct `player_index` that matches its intended quadrant (as every
 > `local_coop_demo` example already does — `player_p1_grid` through `player_p4_grid` set
 > `player_index: 0` through `3`); otherwise two players could show the same "P" number, or a
-> label that doesn't match its actual quadrant.
+> label that doesn't match its actual quadrant. Keep authored numbers contiguous (`0`, `1`, ...) if you want the P-number to match the quadrant: a hot-joined player takes the lowest free number (its seat) and shows it in the next free quadrant (with authored players at `0` and `2`, the joiner shows as `P2` in the third quadrant).
 
 > **Label color is a fixed engine palette, independent of `material:`.** The four label colors are
 > hardcoded (`PLAYER_LABEL_COLORS` in `capabilities/camera.rs`) to visually match
@@ -3446,7 +3442,7 @@ Events emitted:
 
 **Hidden NPCs.** An NPC hidden with `SetEntityVisible(visible: false)` stands still and ignores the hits, `npc.dead` and `npc.revive` signals sent to it while hidden; NPCs still detect a player who is hidden this way. See the `SetEntityVisible` row under Actions for the trap (a hidden NPC cannot leave its attack state). An NPC whose model is still loading is not hidden in this sense: it acts at once, and on a slow load it can miss its first `npc.player_reached`.
 
-**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the spawn `id` that sorts first wins, here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
+**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the lower `player_index` wins (P1 before P2), here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
 
 **`NpcDef` fields** (`components.npc`):
 
@@ -4028,7 +4024,7 @@ column.
 | `LoadSceneOverlay("path")` | Load a `.scene.ron` as an overlay on top of the current scene (e.g. a menu; it does **not** pause the game, add `PauseGame` to the state's `entry_actions` for that) without unloading it; only the UI section spawns, tagged `OverlayEntity`; a transparent full-screen backdrop blocks clicks through to the base scene |
 | `UnloadOverlay` | Remove all `OverlayEntity` entities (dismiss the current overlay) |
 | `ToggleOverlay("path")` | If an overlay is active, unload it; otherwise load `path` as an overlay. Use for an ESC-style toggle bound to one key/button |
-| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity }` | Enqueue a prefab spawn (max 2 per 1/64 s step, up to 128 per second on every machine); `id` auto-generated if omitted (`{prefab}_{counter}`, which sorts like any id: see [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)); supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
+| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity }` | Enqueue a prefab spawn (max 2 per 1/64 s step, up to 128 per second on every machine; a `"player"`-tagged prefab keeps its authored `player_index` and warns if a live or queued player already holds that number); `id` auto-generated if omitted (`{prefab}_{counter}`, which sorts like any id: see [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)); supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
 | `PreloadPrefab("key")` | Load a prefab's GLB early and cache the handle; fire on `scene.ready` to eliminate the first-spawn WASM decode stall |
 | `PreloadGlb("key")` | Load a **model catalog** GLB (from `assets.ron` `models:`) early — use for animation-source GLBs that have no prefab entry. The full GLTF including all clips is decoded and cached; the handle is kept alive in `PreloadedGlbHandles` until the next scene load. Validates that the key exists in `assets.ron` |
 | `Despawn("id")` | Remove a previously spawned entity by its spawn ID |
@@ -4068,7 +4064,7 @@ column.
 | `StartDialogue(npc_id: "id", dialogue_path: "dialogues/npc.dialogue.ron")` | Open the `DialoguePanel` UI for the given NPC and begin playing the `.dialogue.ron` conversation. Emits `dialogue.started:{npc_id}`. Auto-fired when the player interacts with an entity that has `PrefabDef.dialogue` set; can also be fired from `state_machine.ron`. |
 | `AdvanceDialogue` | Advance the current dialogue to the next node. No-op when the current node has visible choices (player must click a choice button). |
 | `EndDialogue` | Close the dialogue panel immediately. Emits `dialogue.ended:{path}`. Cleared automatically on `LoadScene`. |
-| `JoinPlayer` | Hot-join a new player into an already `Grid`-split local co-op scene, growing the split-screen layout live (up to `MAX_SPLIT_PLAYERS`) with no scene reload. No-ops with a `warn!` outside a `Grid`-split scene, at the cap, or with no `join_prefab_keys` entry for the next slot. Emits `coop.lobby_full` on the join that reaches the cap. See [Local co-op hot join](#local-co-op-hot-join) above. |
+| `JoinPlayer` | Hot-join a new player into an already `Grid`-split local co-op scene, growing the split-screen layout live (up to `MAX_SPLIT_PLAYERS`) with no scene reload. The joiner takes the lowest free `player_index`. No-ops with a `warn!` outside a `Grid`-split scene, at the cap, or with no `join_prefab_keys` entry for that `player_index`. Emits `coop.lobby_full` on the join that reaches the cap. See [Local co-op hot join](#local-co-op-hot-join) above. |
 | `SignIn` | Start the online session defined in `backend.ron`. Answers `backend.signed_in`, `backend.sign_in_failed` or `backend.unreachable` later; `backend.status` and `backend.display_name` keep Labels up to date. With no backend it answers `backend.offline`. See [`backend.ron`](#backendron--backendconfig-). |
 | `SignOut` | End the online session. Answers `backend.signed_out`. |
 | `SubmitScore(leaderboard: "id", score_var: "var")` | Send the whole number held in the variable `score_var` to a leaderboard declared in `backend.ron`. Answers `score.submitted:{leaderboard}` or `score.submit_failed:{leaderboard}` (reason in `backend.last_error`). Fails rather than sending 0 if the variable is not a whole number or the leaderboard is not declared. Example: `SubmitScore(leaderboard: "best", score_var: "score")` |

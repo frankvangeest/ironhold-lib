@@ -8,7 +8,7 @@ use crate::runtime::messages::*;
 use crate::runtime::scene_manager::GameplayHidden;
 use std::collections::{HashMap, HashSet};
 
-/// Populated by `npc_hit_relay_system` (Update, after `action_executor_system`) when an
+/// Populated by `npc_hit_relay_system` (`FixedUpdate`, `PostExecute`, after `action_executor_system`) when an
 /// `entity.attacked:*` event fires. Maps NPC id → attacker world position.
 /// Drained by `npc_behavior_system` (FixedUpdate) via `std::mem::take`.
 #[derive(Resource, Default)]
@@ -105,8 +105,9 @@ pub struct NpcAgent {
 // ── Visibility helper ─────────────────────────────────────────────────────────
 
 /// Returns `(player_entity, player_world_pos, distance)` for the nearest player
-/// that passes the FOV and (optionally) line-of-sight checks. A distance tie goes to the player whose `SpawnId` sorts first
-/// (`runtime::ordering`), so the result does not depend on the order `players` is in (query order).
+/// that passes the FOV and (optionally) line-of-sight checks. A distance tie goes to the lower player number (`player_index`, P1 before P2; the last
+/// `players` field), then to the `SpawnId` that sorts first (`runtime::ordering::cmp_player`), so the result does not depend on the order `players` is in
+/// (query order) or on the spawn counter inside a hot-joined player's id.
 fn find_nearest_visible_player<'r>(
     npc_entity: Entity,
     npc_pos: Vec3,
@@ -114,12 +115,12 @@ fn find_nearest_visible_player<'r>(
     fov_cos: f32,
     requires_los: bool,
     eye_height: f32,
-    players: &[(Entity, Vec3, Option<&str>)],
+    players: &[(Entity, Vec3, Option<&str>, u32)],
     rapier: Option<&'r RapierContext<'r>>,
 ) -> Option<(Entity, Vec3, f32)> {
-    let mut best: Option<(Entity, Vec3, f32, Option<&str>)> = None;
+    let mut best: Option<(Entity, Vec3, f32, Option<&str>, u32)> = None;
 
-    for &(player_entity, player_pos, player_id) in players {
+    for &(player_entity, player_pos, player_id, player_slot) in players {
         let to_player = player_pos - npc_pos;
         let dist = to_player.length();
         // A non-finite distance (broken physics) is skipped: `total_cmp` orders a negative NaN before every number, so it would win the comparison below.
@@ -157,50 +158,51 @@ fn find_nearest_visible_player<'r>(
             }
         }
 
-        let better = best.map_or(true, |(_, _, best_dist, best_id)| {
-            crate::runtime::ordering::cmp_dist_then_id(dist, player_id, best_dist, best_id).is_lt()
+        let better = best.map_or(true, |(_, _, best_dist, best_id, best_slot)| {
+            crate::runtime::ordering::cmp_dist_then_player(dist, player_slot, player_id, best_dist, best_slot, best_id).is_lt()
         });
         if better {
-            best = Some((player_entity, player_pos, dist, player_id));
+            best = Some((player_entity, player_pos, dist, player_id, player_slot));
         }
     }
 
-    best.map(|(e, pos, dist, _)| (e, pos, dist))
+    best.map(|(e, pos, dist, _, _)| (e, pos, dist))
 }
 
-// ── Hit relay (Update) ────────────────────────────────────────────────────────
+// ── Hit relay (FixedUpdate) ────────────────────────────────────────────────────────
 
 /// The player an `entity.attacked:{id}` is attributed to: the one nearest the hit NPC at `npc_pos`, a distance tie
-/// broken by the lowest `SpawnId` in string order (so `player_10` sorts before `player_2`; a player without one sorts
-/// last), so the result does not depend on query order unless two players share a `SpawnId` (a warned collision).
+/// broken by the lower player number (`player_index`, P1 before P2; a player without one counts as 0), then by the lowest `SpawnId` in string order (a
+/// player without one sorts last), so the result depends neither on query order nor on the spawn counter inside a hot-joined player's id, unless two
+/// players share both a number and a `SpawnId` (both warned collisions).
 /// The event does not carry the attacker's identity yet (the proper fix is an attacker token on the event, see
 /// `planning/backlog.md`), so "nearest player" is the shipped heuristic. Positions are `Transform` translations: players
 /// and NPCs are root entities, and `Transform` is current in `Update` where `GlobalTransform` is a tick stale.
 ///
 /// `npc_pos` is `None` when the NPC is not in the world yet (a `Spawn` and an `entity.attacked` in the same frame): there
-/// is no distance to compare, so the lowest `SpawnId` wins and the NPC still reacts once it exists. A non-finite
+/// is no distance to compare, so the lowest player number, then the lowest `SpawnId`, wins and the NPC still reacts once it exists. A non-finite
 /// position (broken physics) is ignored rather than allowed to win a `total_cmp`.
 fn nearest_player_pos<'a>(
     npc_pos: Option<Vec3>,
-    players: impl Iterator<Item = (Vec3, Option<&'a str>)>,
+    players: impl Iterator<Item = (Vec3, Option<&'a str>, u32)>,
 ) -> Option<Vec3> {
-    use crate::runtime::ordering::{cmp_dist_then_id, cmp_id};
+    use crate::runtime::ordering::{cmp_dist_then_player, cmp_player};
     let npc_pos = npc_pos.filter(|p| p.is_finite());
     players
-        .filter(|(pos, _)| pos.is_finite())
-        .min_by(|(pos_a, id_a), (pos_b, id_b)| match npc_pos {
-            Some(npc_pos) => cmp_dist_then_id(npc_pos.distance_squared(*pos_a), *id_a, npc_pos.distance_squared(*pos_b), *id_b),
-            None => cmp_id(*id_a, *id_b),
+        .filter(|(pos, _, _)| pos.is_finite())
+        .min_by(|(pos_a, id_a, slot_a), (pos_b, id_b, slot_b)| match npc_pos {
+            Some(npc_pos) => cmp_dist_then_player(npc_pos.distance_squared(*pos_a), *slot_a, *id_a, npc_pos.distance_squared(*pos_b), *slot_b, *id_b),
+            None => cmp_player(*slot_a, *id_a, *slot_b, *id_b),
         })
-        .map(|(pos, _)| pos)
+        .map(|(pos, _, _)| pos)
 }
 
-/// Runs in Update, after `action_executor_system`.
-/// Reads GameEvent messages written in the same Update tick and populates the three NPC queues
+/// Runs in `FixedUpdate` (`GameplaySet::PostExecute`), after `action_executor_system`.
+/// Reads GameEvent messages written in the same tick and populates the three NPC queues
 /// so `npc_behavior_system` (FixedUpdate) can react next tick.
 pub fn npc_hit_relay_system(
     mut reader: MessageReader<GameEvent>,
-    player_query: Query<(&Transform, Option<&crate::runtime::SpawnId>), With<CharacterController>>,
+    player_query: Query<(&Transform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerIndex>), With<CharacterController>>,
     npc_query: Query<(&NpcAgent, &Transform)>,
     mut hit_queue: ResMut<NpcHitQueue>,
     mut dead_queue: ResMut<NpcDeadQueue>,
@@ -212,7 +214,9 @@ pub fn npc_hit_relay_system(
             // any more: `nearest_player_pos` copes with `None`. Duplicate ids (a warned collision) measure from the
             // first NPC found, and every NPC with that id gets the result.
             let npc_pos = npc_query.iter().find(|(npc, _)| npc.npc_id == id).map(|(_, t)| t.translation);
-            let players = player_query.iter().map(|(t, spawn_id)| (t.translation, spawn_id.map(|s| s.0.as_str())));
+            let players = player_query.iter().map(|(t, spawn_id, index)| {
+                (t.translation, spawn_id.map(|s| s.0.as_str()), crate::capabilities::player::player_slot(index))
+            });
             if let Some(pos) = nearest_player_pos(npc_pos, players) {
                 hit_queue.0.insert(id.to_string(), pos);
             }
@@ -248,7 +252,7 @@ pub fn npc_behavior_system(
         Has<GameplayHidden>,
         Option<&StatMap>,
     )>,
-    player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>), With<CharacterController>>,
+    player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerIndex>), With<CharacterController>>,
     rapier_context: Option<ReadRapierContext>,
     mut hit_queue: ResMut<NpcHitQueue>,
     mut dead_queue: ResMut<NpcDeadQueue>,
@@ -258,15 +262,15 @@ pub fn npc_behavior_system(
     let rapier = rapier_context.as_ref().and_then(|rc| rc.single().ok());
     let dt = time.delta_secs();
 
-    // Drain queues populated by npc_hit_relay_system (Update) in the previous frame.
+    // Drain queues populated by npc_hit_relay_system (the previous tick's `PostExecute`).
     let hit_map: HashMap<String, Vec3> = std::mem::take(&mut hit_queue.0); // det: lookup-only
     let dead_set: HashSet<String> = std::mem::take(&mut dead_queue.0); // det: lookup-only
     let revive_set: HashSet<String> = std::mem::take(&mut revive_queue.0); // det: lookup-only
 
     // Snapshot all player positions once per tick.
-    let players: Vec<(Entity, Vec3, Option<&str>)> = player_query
+    let players: Vec<(Entity, Vec3, Option<&str>, u32)> = player_query
         .iter()
-        .map(|(e, gt, id)| (e, gt.translation(), id.map(|s| s.0.as_str())))
+        .map(|(e, gt, id, index)| (e, gt.translation(), id.map(|s| s.0.as_str()), crate::capabilities::player::player_slot(index)))
         .collect();
     // The events this tick, by NPC id: the NPC loop walks query order, so the writes are sorted (stable) before they leave (D4).
     let mut npc_events: Vec<(String, String)> = Vec::new();
@@ -375,8 +379,8 @@ pub fn npc_behavior_system(
                     // rather than snapping straight home.
                     let last_pos = visible.map(|(_, p, _)| p)
                         .or_else(|| npc.target
-                            .and_then(|t| players.iter().find(|(e, _, _)| *e == t))
-                            .map(|(_, p, _)| *p));
+                            .and_then(|t| players.iter().find(|(e, _, _, _)| *e == t))
+                            .map(|(_, p, _, _)| *p));
                     if let Some(pos) = last_pos.filter(|_| can_aggro) {
                         npc.last_known_attacker_pos = Some(pos);
                         npc.investigate_timer = 0.0;
@@ -510,8 +514,8 @@ pub fn npc_behavior_system(
                         .map(|(_, p, _)| (npc_pos - p).with_y(0.0))
                         .unwrap_or(Vec3::ZERO),
                     _ => npc.target
-                        .and_then(|t| players.iter().find(|(e, _, _)| *e == t))
-                        .map(|(_, p, _)| (*p - npc_pos).with_y(0.0))
+                        .and_then(|t| players.iter().find(|(e, _, _, _)| *e == t))
+                        .map(|(_, p, _, _)| (*p - npc_pos).with_y(0.0))
                         .unwrap_or(Vec3::ZERO),
                 };
                 apply_movement(&mut velocity, &mut transform, move_dir, npc.chase_speed, drag);

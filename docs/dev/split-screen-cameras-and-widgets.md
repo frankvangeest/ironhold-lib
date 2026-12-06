@@ -66,8 +66,7 @@ anywhere.
   `spawn_split_camera_for_player`) — gets `RenderLayers::layer(0).with(ring_layer_for_player(
   player_index))`, keyed on `PlayerConfig.player_index`, not spawn/loop order — they can diverge
   when a scene authors player entities out of `player_index` order (see the reversed-order test);
-  hot-join can NOT diverge here, since `Action::JoinPlayer` sets both `player_index` and the spawn
-  slot to the same `next_slot` value.
+  hot-join does not diverge from the ring layer, which follows `player_index` (the lowest free one), while the camera's viewport slot is the separate contiguous count of split cameras (R2); a joiner that fills a gap gets a low index on a later slot.
 - Each ring entity (`target_indicator_system`) gets `RenderLayers::layer(ring_layer_for_player(
   owner_player_index))` only — no layer 0, since a ring never needs to be "ordinary scene
   geometry."

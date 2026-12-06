@@ -58,7 +58,7 @@ remains is:
    can't, since both reject primitive-shaped prefabs earlier (see sites 2 and 3).
 5. **Hot-join spawn** (`local_coop_hot_join_leave.md`) — `action_executor.rs`'s `Action::JoinPlayer`
    arm assembles a `PlayerConfig` via the same `assemble_player_config()` helper as site 2, then
-   overrides `PlayerIndex` to the target slot, sets `PlayerConfig.bound_gamepad` directly from any
+   overrides `PlayerIndex` to the lowest free index (R2; the camera slot is the contiguous split-camera count), sets `PlayerConfig.bound_gamepad` directly from any
    captured `PendingJoinGamepad` (see `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join"), and pushes a
    `QueuedSpawn` with `is_hot_join: true`.
    `drain_spawn_queue_system`'s `is_hot_join` branch calls `spawn_player_entity_core` directly

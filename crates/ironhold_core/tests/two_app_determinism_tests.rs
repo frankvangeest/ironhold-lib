@@ -503,8 +503,9 @@ fn s2_interact_ignores_a_presentation_only_visibility_hidden() {
 }
 
 /// D4 (2026-12-04): two players press interact on one tick, each in range of a different chest only. Which player's press is handled first decides the
-/// order of the two `entity.interacted` events; it follows `SpawnId` order (`interactable.rs`), not the order the player query walks. Added by the D4
-/// mutation check: the two-chests scenario above has one player, so removing the player sort survived.
+/// order of the two `entity.interacted` events; with no `PlayerIndex` on either player (both count as index 0) it follows `SpawnId` order
+/// (`interactable.rs`), not the order the player query walks; R2 adds the player number first (`s2_interact_presses_are_handled_in_player_number_order`).
+/// Added by the D4 mutation check: the two-chests scenario above has one player, so removing the player sort survived.
 #[test]
 fn s2_two_players_interact_on_one_tick_each_with_their_own_chest() {
     let setup = |app: &mut App| {
@@ -533,7 +534,7 @@ fn s2_two_players_interact_on_one_tick_each_with_their_own_chest() {
     assert_eq!(
         interacted,
         ["entity.interacted:chest_swords_01", "entity.interacted:chest_01"],
-        "each player must interact with its own chest, in player-id order (player_01 first), or this test is vacuous"
+        "each player must interact with its own chest, in player-id order (player_01 first; neither has a PlayerIndex, so both count as index 0), or this test is vacuous"
     );
     check_ties(setup, script);
 }
@@ -746,6 +747,102 @@ fn s2_an_attacked_npc_picks_the_lowest_spawn_id_of_two_equidistant_players() {
     let moved = a.last().unwrap().digest.iter().find(|d| d.starts_with("ent[snake_01]")).cloned().unwrap_or_default();
     assert!(!moved.contains("pos=00000000,"), "the snake must have moved toward a player, or this test is vacuous: {moved}");
     check_ties(setup, script);
+}
+
+// ── R2: players tie by `player_index` (P1 before P2), then by id ───────────────────────────────────────────────────────
+
+use ironhold_core::capabilities::player::PlayerIndex;
+
+/// The demo scene plus two players (`player_01`, `player_02`) at the origin. `player_01` gets `PlayerIndex(index_01)` and `player_02` gets `PlayerIndex(index_02)`.
+/// Index 0 is P1: with the indices crossed (`player_01` = 1, `player_02` = 0) the id order and the player-number order disagree, so a test can only pass
+/// if the tie follows the number. (The harness cannot run a real `Action::JoinPlayer`; a hot-joined player's id is `{prefab}_{counter}`, which these ids imitate.)
+fn with_two_indexed_players(app: &mut App, index_01: u32, index_02: u32) {
+    with_player(app);
+    let second = app.world_mut().spawn((
+        SpawnId("player_02".to_string()),
+        Transform::default(),
+        player_controller(),
+        PlayerTarget::default(),
+    )).id();
+    let first = *app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.get("player_01").unwrap();
+    app.world_mut().entity_mut(first).insert(PlayerIndex(index_01));
+    app.world_mut().entity_mut(second).insert(PlayerIndex(index_02));
+    app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_02".to_string(), second);
+}
+
+/// R2: two players press interact on one tick: the events follow the player NUMBER, not the id. `player_02` is P1 (index 0) and stands at `chest_01`, so
+/// its event comes first although `player_01` sorts first by id. Fails on the id-ordered code (it gives `chest_swords_01` first).
+#[test]
+fn s2_interact_presses_are_handled_in_player_number_order() {
+    let setup = |app: &mut App| with_two_indexed_players(app, 1, 0);
+    let script = |app: &mut App| {
+        idle(app, 2);
+        place(app, "chest_01", Vec3::new(-20.0, 0.0, 0.0));
+        place(app, "chest_swords_01", Vec3::new(20.0, 0.0, 0.0));
+        place(app, "player_01", Vec3::new(19.0, 0.0, 0.0));
+        place(app, "player_02", Vec3::new(-19.0, 0.0, 0.0));
+        press(app, KeyCode::KeyF);
+        idle(app, 4);
+    };
+    let a = run_with(setup, |_| {}, None, script);
+    let interacted: Vec<&String> = a.iter().flat_map(|r| r.events.iter()).filter(|e| e.starts_with("entity.interacted:")).collect();
+    assert_eq!(
+        interacted,
+        ["entity.interacted:chest_01", "entity.interacted:chest_swords_01"],
+        "player_02 is P1 (index 0): its press comes first although player_01 sorts first by id, or this test is vacuous"
+    );
+    check_ties(setup, script);
+}
+
+/// R2: two equidistant players inside the snake's detection radius: it chases the one with the lower `player_index`, whatever the ids sort like. Run both
+/// ways round: the snake must end up on the side of the index-0 player each time (side = the sign of its lateral offset), so neither run can pass by
+/// accident.
+#[test]
+fn s2_npc_detection_tie_goes_to_the_lower_player_number() {
+    for (index_01, index_02) in [(1, 0), (0, 1)] {
+        // `player_01` stands on the left (-right), `player_02` on the right (+right); the index-0 player decides the side.
+        let expect_right = index_02 == 0;
+        let setup = move |app: &mut App| with_two_indexed_players(app, index_01, index_02);
+        let script = move |app: &mut App| {
+            idle(app, 2);
+            place(app, "snake_01", Vec3::ZERO);
+            let snake = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities["snake_01"];
+            let (fwd, right) = { let t = app.world().entity(snake).get::<Transform>().unwrap(); (Vec3::from(t.forward()), Vec3::from(t.right())) };
+            place(app, "player_01", fwd * 5.0 - right * 3.0);
+            place(app, "player_02", fwd * 5.0 + right * 3.0);
+            idle(app, 64);
+            let lateral = app.world().entity(snake).get::<Transform>().unwrap().translation.dot(right);
+            assert!(lateral.abs() > 0.05, "the snake must have moved sideways, or this test is vacuous: {lateral}");
+            assert_eq!(lateral > 0.0, expect_right, "indices ({index_01}, {index_02}): the snake must chase the index-0 player (lateral offset {lateral})");
+        };
+        run_with(setup, |_| {}, None, script);
+        check_ties(setup, script);
+    }
+}
+
+/// R2: `entity.attacked` with two equidistant players is attributed to the lower `player_index` (not the lower id), so the hit snake investigates that
+/// player's position. Both ways round, like the detection test.
+#[test]
+fn s2_an_attacked_npc_picks_the_lower_player_number_of_two_equidistant_players() {
+    for (index_01, index_02) in [(1, 0), (0, 1)] {
+        // `player_01` at -x, `player_02` at +x; the index-0 player is the attributed attacker.
+        let expect_positive_x = index_02 == 0;
+        let setup = move |app: &mut App| with_two_indexed_players(app, index_01, index_02);
+        let script = move |app: &mut App| {
+            idle(app, 2);
+            place(app, "player_01", Vec3::new(-10.0, 0.0, 0.0));
+            place(app, "player_02", Vec3::new(10.0, 0.0, 0.0));
+            place(app, "snake_01", Vec3::ZERO);
+            app.world_mut().resource_mut::<ActionQueue>().push(Action::EmitEvent("entity.attacked:snake_01".to_string()));
+            idle(app, 64);
+            let snake = app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities["snake_01"];
+            let x = app.world().entity(snake).get::<Transform>().unwrap().translation.x;
+            assert!(x.abs() > 0.05, "the snake must have moved toward a player, or this test is vacuous: {x}");
+            assert_eq!(x > 0.0, expect_positive_x, "indices ({index_01}, {index_02}): the snake must investigate the index-0 player (x = {x})");
+        };
+        run_with(setup, |_| {}, None, script);
+        check_ties(setup, script);
+    }
 }
 
 /// Two players at a bit-equal distance, both inside the snake's detection radius and field of view: `find_nearest_visible_player` keeps the first of

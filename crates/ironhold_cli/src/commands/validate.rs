@@ -1982,7 +1982,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     // playtest. The `player_{slot + 1}_start` spawn-point check (debug-detective finding) is
     // folded into this same slot-by-slot walk, deliberately gated behind the other three: a slot
     // beyond `MAX_SPLIT_PLAYERS` can never actually be hot-joined into at all (the executor bails
-    // on `next_slot >= MAX_SPLIT_PLAYERS` before ever reading `join_prefab_keys`), and neither can
+    // when the split cameras are at `MAX_SPLIT_PLAYERS` or no `player_index` below it is free, before ever reading `join_prefab_keys`), and neither can
     // one whose prefab is missing/non-player/Primitive -- demanding a spawn point for a slot that
     // can never be reached would be a false positive, not a real authoring mistake.
     if let Some(catalog) = prefab_catalog {
@@ -4742,9 +4742,7 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     // runtime `warn!`s' own severity).
     //
     // Deliberately `entities:`-only, unlike the sibling `duplicate_gamepad_index` check above:
-    // `Action::JoinPlayer` (`action_executor.rs`) unconditionally overwrites a hot-joined player's
-    // `player_index` with the runtime-computed join slot (`player_config.player_index =
-    // next_slot`) -- the join prefab's own authored `player_index` is never actually used, unlike
+    // `Action::JoinPlayer` (`action_executor.rs`) unconditionally overwrites a hot-joined player's `player_index` with the lowest free one (`player_config.player_index = next_index`, R2) -- the join prefab's own authored `player_index` is never actually used, unlike
     // `gamepad_index`, which the join path genuinely does read from the prefab (except when a
     // gamepad-triggered join captures the pad directly). Checking `join_prefab_keys` here would
     // false-positive on the natural, working authoring pattern of reusing one prefab (or two

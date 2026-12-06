@@ -1,6 +1,6 @@
 # Feature: Co-op ties go to the lowest `player_index`, and a joiner takes the lowest free one (D4 redesign R2)
 
-_Status: Ready (plan-review rounds 1-3 done, Frank accepted the decisions 2026-12-06)_
+_Status: Done 2026-12-06 (`6333129`)_
 _Planned at: `7e8acf1` (2026-12-06)_
 
 ## What
@@ -84,3 +84,10 @@ Staged path:
 - A scene with authored indices 0 and 2 plus a hot join gives the joiner index 1 and camera slot 2; no two live players share an index after any join sequence the tests drive.
 - No shipped project changes behaviour (grep confirms contiguous indices wherever `join_prefab_keys` is used).
 - `cargo check -p ironhold_cli` clean; the full one-file-at-a-time test loop green.
+
+## Results (2026-12-06)
+
+- Shipped as planned: `cmp_player`/`pick_player`/`lowest_free_index` in `runtime/ordering.rs`; monster detection, `entity.attacked` attribution, interact order and the query-order pickers tie by `(player_index, SpawnId)`; `JoinPlayer` takes the lowest free index, the camera slot comes from the viewport counter; duplicate-index warnings.
+- Every new test fails on the old code (the gamepad "lower index before lower id" case is a regression guard that also passes on old code, logged in the R2 follow-ups). 13 of 13 mutations are killed. Full one-file-at-a-time loop and `cargo check -p ironhold_cli` green.
+- Playtest (Frank, `local_coop_demo` room8): joins of P3 and P4, labels, colours, cap refusal, no console errors. Room8 has no monsters or action bar, and no project combines those with hot join; logged as "Play modes in the 3rd person demo".
+- Follow-ups: backlog "R2 follow-ups (logged 2026-12-06 from the R2 code review)" and "Player seat redesign and its stages".

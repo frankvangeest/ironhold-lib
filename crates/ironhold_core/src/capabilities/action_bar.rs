@@ -303,9 +303,13 @@ pub fn action_bar_input_system(
         }
 
         // ── Resolve the acting player for this slot ─────────────────────────────
-        let Some((spawn_id, player_target, _, player_stats, _controller, bound)) = players.iter()
-            .find(|(_, _, idx, _, _, _)| owns_slot(slot.owner_player, *idx))
-        else { continue };
+        // R2: two players that both own the slot (a shared `player_index`, an authoring mistake) go to the lower id, never to query order. The overlay below
+        // (`action_bar_visual_system`) picks the same way, so the dim always agrees with the player the input system charges.
+        let Some((spawn_id, player_target, _, player_stats, _controller, bound)) = crate::runtime::ordering::pick_player(
+            players.iter()
+                .filter(|(_, _, idx, _, _, _)| owns_slot(slot.owner_player, *idx))
+                .map(|row| (crate::capabilities::player::player_slot(row.2), Some(row.0.0.as_str()), row)),
+        ) else { continue };
 
         let gamepad_fired = slot.resolved_gamepad_button.is_some_and(|btn| {
             bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok())
@@ -536,7 +540,7 @@ pub fn action_bar_visual_system(
     cooldowns: Res<CooldownMap>,
     loaded_stats: Option<Res<LoadedStats>>,
     slots: Query<(&ActionSlotUi, &Children, Option<&ActionSlotItem>)>,
-    players: Query<(Option<&PlayerIndex>, Option<&StatMap>), With<CharacterController>>,
+    players: Query<(Option<&SpawnId>, Option<&PlayerIndex>, Option<&StatMap>), With<CharacterController>>,
     mut overlays: Query<(&CooldownOverlay, &mut BackgroundColor)>,
     counts: Query<&SlotItemCount>,
 ) {
@@ -550,9 +554,11 @@ pub fn action_bar_visual_system(
         // Only the current value is needed here, never the dot-routed deduct key — resolve_cost_
         // source is written so this never allocates a string on this per-frame path.
         let cost_ok = slot.cost.as_ref().map(|c| {
-            let player_stats = players.iter()
-                .find(|(idx, _)| owns_slot(slot.owner_player, *idx))
-                .and_then(|(_, ps)| ps);
+            let player_stats = crate::runtime::ordering::pick_player(
+                players.iter()
+                    .filter(|(_, idx, _)| owns_slot(slot.owner_player, *idx))
+                    .map(|(id, idx, ps)| (crate::capabilities::player::player_slot(idx), id.map(|s| s.0.as_str()), ps)),
+            ).flatten();
             resolve_cost_source(&c.stat, player_stats, loaded_stats.as_deref()).0 >= c.amount
         }).unwrap_or(true);
 

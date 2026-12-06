@@ -118,6 +118,7 @@ A system that writes events or actions inside a loop over a query, or picks a ne
 `(id, payload)`, `sort_by` (stable) with `runtime::ordering::cmp_id` when there are two or more, then write; compare `(distance, id)` with
 `cmp_dist_then_id` for nearest-wins. Sorting the loops that issue `Commands` also normalises downstream row order: a side effect, never load-bearing. A new
 system like this adds a scenario to `tests/two_app_determinism_tests.rs` (or a direct test in `tests/entity_order_tests.rs` when the order comes from Rapier).
+**Players tie by number first (R2):** between two players (monster detection, `entity.attacked` attribution, the interact visiting order, and every "which player" pick) the key is `(player_slot, id)` through `cmp_player`/`pick_player` and the `player_slot` accessor (`player.rs`), never the id alone, because a hot-joined id is `{prefab}_{counter}`. A new "first player that..." loop must use `pick_player`/`pick_player_with_slot`, never `.find` in query order. A joiner's `player_index` is the lowest free one (`ordering::lowest_free_index`), not the split slot count; its camera slot is the contiguous viewport count.
 Designer rule: `docs/30_runtime_events_and_logic.md`, "When two things tie".
 
 ## `Interactable`

@@ -15,7 +15,7 @@ accidental-press/hold-to-confirm requirement)_
 | Phase | Backlog item | Status | Completed |
 |---|---|---|---|
 | v1 | Hot **join** (keyboard only) into an already-`Grid`-split scene, up to `MAX_SPLIT_PLAYERS`, incremental single-camera-add | Done | 2026-07-20 |
-| v2 | Hot **leave** (despawn + slot renumber + cleanup) | Revised — recommend confirmation pass | — |
+| v2 | Hot **leave** (despawn + slot renumber + cleanup) | Revised — recommend confirmation pass (R2, 2026-12-06, already split the seat from the camera slot: a join takes the lowest free `player_index`, the camera slot is the contiguous count; v2 only renumbers camera slots) | — |
 
 **Plan-review note (2026-07-19):** Both reviewers returned Needs-more-design-work on the first
 draft's "despawn every camera and rebuild the whole layout" strategy for join — resolved by a

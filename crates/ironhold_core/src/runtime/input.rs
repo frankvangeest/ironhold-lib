@@ -222,6 +222,7 @@ pub fn unclaimed_gamepad_trigger_system(
 /// diagnostic; expected to resolve within a fraction of a second in the common case.
 pub fn gamepad_bind_system(
     mut query: Query<(Entity, Option<&PlayerIndex>, &CharacterController, &mut BoundGamepad)>,
+    spawn_ids: Query<&crate::runtime::SpawnId>,
     gamepad_query: Query<(Entity, &Gamepad)>,
     pending_spawns: Res<PendingEntitySpawns>,
     time: Res<Time>,
@@ -261,11 +262,13 @@ pub fn gamepad_bind_system(
         warned.retain(|&e| query.contains(e));
     }
 
-    let mut pending_order: Vec<(u32, Entity)> = query.iter()
-        .filter(|(_, _, _, bound)| bound.0.is_none())
-        .map(|(e, idx, _, _)| (idx.map(|i| i.0).unwrap_or(0), e))
+    // R2: unbound players claim a pad in player-number order (P1 first); two sharing a number go to the lower `SpawnId`, never to query order.
+    let mut pending_order: Vec<(u32, Option<&str>, Entity)> = query.iter()
+        // Only players with a gamepad seed can ever claim a pad (the loop below skips the others first), so a keyboard-only scene collects nothing here.
+        .filter(|(_, _, controller, bound)| bound.0.is_none() && controller.inputs.gamepad_index.is_some())
+        .map(|(e, idx, _, _)| (crate::capabilities::player::player_slot(idx), spawn_ids.get(e).ok().map(|s| s.0.as_str()), e))
         .collect();
-    pending_order.sort_by_key(|(idx, _)| *idx);
+    pending_order.sort_by(|a, b| crate::runtime::ordering::cmp_player(a.0, a.1, b.0, b.1));
 
     for (player_entity, player_index, _controller, bound) in &query {
         let Some(gp_entity) = bound.0 else { continue };
@@ -285,7 +288,7 @@ pub fn gamepad_bind_system(
         }
     }
 
-    for (_, player_entity) in pending_order {
+    for (_, _, player_entity) in pending_order {
         let Ok((_, player_index, controller, mut bound)) = query.get_mut(player_entity) else { continue };
         let Some(seed) = controller.inputs.gamepad_index else { continue };
         let Some(&gp_entity) = sorted_gamepads.get(seed) else { continue };

@@ -144,6 +144,18 @@ pub enum PlayerOwnership {
 #[derive(Component, Clone, Copy, Default)]
 pub struct PlayerIndex(pub u32);
 
+/// The key players tie on (R2, `runtime::ordering::cmp_player`): the player's number, `0` when it has no `PlayerIndex` (same definition as
+/// `targeting::is_primary_player`). **Every "which player" rule reads the number through this one function**, so the later move from `PlayerIndex` to a
+/// session-wide player slot (backlog: "Player seat redesign") is a one-function change.
+pub fn player_slot(index: Option<&PlayerIndex>) -> u32 {
+    slot_or_primary(index.map(|i| i.0))
+}
+
+/// The one place that says "no index counts as 0" for an index that is already a plain `Option<u32>` (`item_txn::pick_primary_player`).
+pub fn slot_or_primary(index: Option<u32>) -> u32 {
+    index.unwrap_or(0)
+}
+
 /// This player's currently selected target (spawn ID), independent of every other player's.
 /// Inserted alongside `PlayerIndex`/`CharacterController` at both player-construction sites
 /// (GLB: `spawn_player_entity_core` in `entity_spawner.rs`; primitive: inline in

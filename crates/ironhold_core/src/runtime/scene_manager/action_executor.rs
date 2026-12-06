@@ -313,8 +313,19 @@ pub fn action_executor_system(
                     None
                 };
 
-                if player_config.is_some() {
+                if let Some(pc) = &player_config {
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
+                    // R2: an authored `player_index` that a live or queued player already holds is kept (character select and deliberate spawns choose it on
+                    // purpose), but it is a shared number: ties between the two fall back to their `SpawnId`s, and the P-label, colour and ring layer are shared.
+                    let taken = scene_state.player_targets.iter().any(|(_, _, idx)| crate::capabilities::player::player_slot(idx) == pc.player_index)
+                        || spawn_params.pending_spawns.0.iter().any(|q| q.player_config.as_ref().is_some_and(|c| c.player_index == pc.player_index));
+                    if taken {
+                        warn!(
+                            "Action::Spawn: player prefab '{}' has player_index {}, which a live or queued player already holds. Both keep it; give each player a \
+                             unique player_index (0, 1, 2, ...).",
+                            prefab, pc.player_index
+                        );
+                    }
                 }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
@@ -976,9 +987,7 @@ pub fn action_executor_system(
                     .and_then(|e| scene_state.prefab_keys.get(*e).ok())
                     .map(|p| p.0.clone());
                 let is_multiplayer = scene_state.player_targets.iter().count() >= 2;
-                let primary = scene_state.player_targets.iter()
-                    .find(|(_, _, idx)| crate::capabilities::targeting::is_primary_player(*idx))
-                    .map(|(e, _, _)| e);
+                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players);
                 // Mirror into the primary player's PlayerTarget (not just CurrentTarget) —
                 // otherwise the ring (target_indicator_system) and target_auto_clear_system,
                 // both now driven by PlayerTarget, would never react to a rule-driven SetTarget.
@@ -1003,9 +1012,7 @@ pub fn action_executor_system(
             }
             Action::ClearTarget => {
                 crate::action_trace!("Action::ClearTarget");
-                let primary = scene_state.player_targets.iter()
-                    .find(|(_, _, idx)| crate::capabilities::targeting::is_primary_player(*idx))
-                    .map(|(e, _, _)| e);
+                let primary = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players);
                 if let Some(entity) = primary {
                     if let Ok((_, mut player_target, _)) = scene_state.player_targets.get_mut(entity) {
                         crate::capabilities::targeting::clear_player_target(
@@ -1025,7 +1032,7 @@ pub fn action_executor_system(
                     duration_secs, intensity, owner_player
                 );
                 let target_player = owner_player.and_then(|n| {
-                    let resolved = resolve_player_entity_by_index(n, &scene_state.player_targets);
+                    let resolved = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players);
                     if resolved.is_none() {
                         warn!(
                             "Action::CameraShake: owner_player {} has no live player entity \
@@ -1107,7 +1114,7 @@ pub fn action_executor_system(
                         .map(|(e, ..)| e)
                         .collect(),
                     Some(n) => {
-                        let Some(player_entity) = resolve_player_entity_by_index(n, &scene_state.player_targets) else {
+                        let Some(player_entity) = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players) else {
                             warn!(
                                 "Action::SetCameraMode: owner_player {} has no live player entity \
                                  (not yet joined, or out of range) — ignoring",
@@ -1589,25 +1596,41 @@ pub fn action_executor_system(
                 let queued_hot_joins = spawn_params.pending_spawns.0.iter()
                     .filter(|q| q.is_hot_join)
                     .count() as u32;
-                let next_slot = slot_count + queued_hot_joins;
-                if next_slot >= MAX_SPLIT_PLAYERS {
+                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `player_index`.
+                let viewport_slot = slot_count + queued_hot_joins;
+                if viewport_slot >= MAX_SPLIT_PLAYERS {
                     warn!(
                         "Action::JoinPlayer: scene is already at MAX_SPLIT_PLAYERS ({}) — ignoring join.",
                         MAX_SPLIT_PLAYERS
                     );
                     continue;
                 }
+                // R2: the joiner's `player_index` (its seat: P-label, colour, ring layer, action-bar owner, tie order) is the LOWEST FREE one among the live
+                // players and every queued spawn that carries a player config (hot joins and `Action::Spawn` players alike), never the live slot count: authored
+                // indices 0 and 2 plus a join would otherwise give two players index 2, and so would any join after a leave.
+                let next_index = crate::runtime::ordering::lowest_free_index(
+                    scene_state.player_targets.iter()
+                        .map(|(_, _, idx)| crate::capabilities::player::player_slot(idx))
+                        .chain(spawn_params.pending_spawns.0.iter().filter_map(|q| q.player_config.as_ref().map(|c| c.player_index))),
+                );
+                if next_index >= MAX_SPLIT_PLAYERS {
+                    warn!(
+                        "Action::JoinPlayer: every player_index below MAX_SPLIT_PLAYERS ({}) is taken — ignoring join.",
+                        MAX_SPLIT_PLAYERS
+                    );
+                    continue;
+                }
                 let scene = spawn_params.scene_handle.as_ref()
                     .and_then(|h| spawn_params.scenes.get(&h.0));
-                let Some(prefab_key) = scene.and_then(|s| s.join_prefab_keys.get(next_slot as usize))
+                let Some(prefab_key) = scene.and_then(|s| s.join_prefab_keys.get(next_index as usize))
                     .cloned()
                     .flatten()
                 else {
                     warn!(
-                        "Action::JoinPlayer: scene has no join_prefab_keys entry for slot {} — \
-                         ignoring join. Add a join_prefab_keys entry for this slot to enable \
+                        "Action::JoinPlayer: scene has no join_prefab_keys entry for player_index {} — \
+                         ignoring join. Add a join_prefab_keys entry for this index to enable \
                          joining.",
-                        next_slot
+                        next_index
                     );
                     continue;
                 };
@@ -1656,19 +1679,18 @@ pub fn action_executor_system(
                 let spawn_id = format!("{}_{}", prefab_key, spawn_params.registry.counter);
 
                 // `player_N_start` is 1-based everywhere else in the project (room6/room7/room8
-                // and every doc example) — `next_slot` is the 0-based absolute slot number, so
+                // and every doc example) — `next_index` is the 0-based `player_index`, so
                 // it must be offset by 1 here or a joiner silently lands on an existing player's
                 // spawn point instead of their own (alignment-reviewer finding).
-                let spawn_point_key = format!("player_{}_start", next_slot + 1);
+                let spawn_point_key = format!("player_{}_start", next_index + 1);
                 let (sx, sy, sz) = match spawn_params.spawn_points.0.get(spawn_point_key.as_str()) {
                     Some(&pt) => pt,
                     None => {
-                        let primary_pos = scene_state.player_targets.iter()
-                            .find(|(_, _, idx)| crate::capabilities::targeting::is_primary_player(*idx))
-                            .and_then(|(e, _, _)| scene_state.global_transforms.get(e).ok())
+                        let primary_pos = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players)
+                            .and_then(|e| scene_state.global_transforms.get(e).ok())
                             .map(|gt| gt.translation())
                             .unwrap_or(Vec3::ZERO);
-                        let nudged = primary_pos + Vec3::new(1.5 * next_slot as f32, 0.0, 0.0);
+                        let nudged = primary_pos + Vec3::new(1.5 * next_index as f32, 0.0, 0.0);
                         (nudged.x, nudged.y, nudged.z)
                     }
                 };
@@ -1681,7 +1703,7 @@ pub fn action_executor_system(
                     (sx, sy, sz),
                     spawn_params.nameplate_config.player_enabled,
                 );
-                player_config.player_index = next_slot;
+                player_config.player_index = next_index;
 
                 // Gamepad-triggered join: bind the specific pad that pressed the join button
                 // directly to this player's `PlayerConfig.bound_gamepad` — no round-trip through
@@ -1696,8 +1718,8 @@ pub fn action_executor_system(
                 player_config.bound_gamepad = spawn_params.pending_join_gamepad.0.take();
 
                 info!(
-                    "Action::JoinPlayer: queued join for slot {} (prefab '{}') at ({:.1}, {:.1}, {:.1})",
-                    next_slot, prefab_key, sx, sy, sz
+                    "Action::JoinPlayer: queued join as player_index {} (camera slot {}, prefab '{}') at ({:.1}, {:.1}, {:.1})",
+                    next_index, viewport_slot, prefab_key, sx, sy, sz
                 );
 
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
@@ -1711,7 +1733,7 @@ pub fn action_executor_system(
                     is_hot_join: true,
                 });
 
-                if next_slot + 1 == MAX_SPLIT_PLAYERS {
+                if viewport_slot + 1 == MAX_SPLIT_PLAYERS {
                     game_events.write(GameEvent::Trigger("coop.lobby_full".to_string()));
                 }
             }
@@ -1731,9 +1753,25 @@ fn resolve_player_entity_by_index(
         (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
         With<crate::capabilities::player::CharacterController>,
     >,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
 ) -> Option<Entity> {
-    player_targets.iter().find_map(|(entity, _, idx)| {
-        let matches = idx.map_or(n == 0, |i| i.0 == n);
-        matches.then_some(entity)
-    })
+    // R2: two players sharing the index go to the lower `SpawnId`, not to query order.
+    crate::runtime::ordering::pick_player_with_slot(
+        n,
+        player_targets.iter().map(|(entity, _, idx)| {
+            (crate::capabilities::player::player_slot(idx), primary_players.get(entity).ok().map(|(s, _)| s.0.as_str()), entity)
+        }),
+    )
+}
+
+/// The primary player (index 0, or no `PlayerIndex`: the `targeting::is_primary_player` definition) for the actions that act on "the player" (`SetTarget`,
+/// `ClearTarget`, a `JoinPlayer` spawn-point fallback). Two players sharing index 0 go to the lower `SpawnId` (R2), never to query order.
+fn primary_player_entity(
+    player_targets: &Query<
+        (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
+        With<crate::capabilities::player::CharacterController>,
+    >,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+) -> Option<Entity> {
+    resolve_player_entity_by_index(0, player_targets, primary_players)
 }
