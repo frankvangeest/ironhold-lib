@@ -26,4 +26,12 @@ Round 2 (verdict Needs more design work, narrower):
 - **Any `SimClock` hold pauses `Time<Virtual>`**: Update presentation on virtual time (a splash/loading-scene animation) freezes during a loading hold.
 - No `.gitattributes`: raw-byte content hashes differ between a Windows CRLF checkout and LF served files; normalise `\r` or hash a canonical form.
 
+Round 3 (revision 3, S1 pulled forward; verdict Needs more design work, text-level only):
+- **The hot-join slot is a sim output:** `Action::JoinPlayer`'s executor arm computes `lowest_free_index` over live players + queued spawns (`action_executor.rs` ~1611). A join log entry cannot "carry the PlayerSlot"; the command is the press plus the pad token, the slot is derived (at most an expected-value check).
+- `capabilities::player::player_slot(Option<&PlayerIndex>) -> u32` already exists as R2's one-function seam; its name collides with the planned `PlayerSlot` type.
+- `PauseHold` has no `Loading` yet (`Menu/Static/FocusLoss/Session`, idempotent BTreeSet): boot, on-demand and Replace loading sharing one variant would let the first finished reason release the others; derive the hold each frame from one "sim assets pending" predicate instead.
+- `mark_replace_load_announced_system` (last of `Interpret`, tick and control tick) is the in-tick point where a Replace hold can be taken deterministically (old world runs exactly the read tick).
+- Only terrain builds a collider from a mesh (`terrain.rs` ~111); GLB bytes are not sim input, no animation-finished events exist.
+- f32 sums are not associative: "same total mouse motion over different frame splits gives bit-equal yaw" needs fixed-point (integer) accumulation in capture.
+
 **How to apply:** when this plan comes back (round 3) or its phases reach code review, check these are addressed; related: [[fixed-tick-pipeline-facts]], [[determinism-networking]], [[player-index-identity-facts]], [[static-scene-mode-facts]], [[asset-fetch-failure-handling]].
