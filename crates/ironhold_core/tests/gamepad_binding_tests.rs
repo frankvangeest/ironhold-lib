@@ -630,6 +630,69 @@ fn test_duplicate_gamepad_index_seed_never_double_binds_within_one_pass() {
     );
 }
 
+/// R2: two unbound players sharing a `player_index` (an authoring mistake the engine warns about) and a duplicated gamepad seed: the pad goes to the lower
+/// `SpawnId`, whichever of them the query yields first. Spawned in both orders, so a pass that follows query order fails one of the two runs.
+#[test]
+fn test_a_shared_player_index_gives_the_pad_to_the_lower_spawn_id_not_to_query_order() {
+    use ironhold_core::runtime::SpawnId;
+    for ids in [["player_a", "player_b"], ["player_b", "player_a"]] {
+        let mut app = setup_test_app();
+        app.update();
+        let gamepad = connect_test_gamepad(&mut app);
+        app.update();
+        let mut players = Vec::new();
+        for id in ids {
+            let mut inputs = test_input_map();
+            inputs.gamepad_index = Some(0);
+            players.push((id, app.world_mut().spawn((
+                SpawnId(id.to_string()),
+                CharacterController { inputs, ..test_character_controller() },
+                PlayerIndex(0),
+                BoundGamepad::default(),
+            )).id()));
+        }
+        advance_past_stability_window(&mut app);
+        app.world_mut().run_system_once(gamepad_bind_system).unwrap();
+        let bound = |id: &str| {
+            let entity = players.iter().find(|(i, _)| *i == id).unwrap().1;
+            app.world().get::<BoundGamepad>(entity).unwrap().0
+        };
+        assert_eq!(bound("player_a"), Some(gamepad), "spawn order {ids:?}: the lower SpawnId takes the pad");
+        assert_eq!(bound("player_b"), None, "spawn order {ids:?}: the other stays pending");
+    }
+}
+
+/// R2: the player number comes before the id: `player_z` is P1 (index 0) and wins the pad over `player_a` (index 1), in both spawn orders.
+#[test]
+fn test_the_lower_player_index_takes_the_pad_before_the_lower_spawn_id() {
+    use ironhold_core::runtime::SpawnId;
+    for ids in [[("player_a", 1), ("player_z", 0)], [("player_z", 0), ("player_a", 1)]] {
+        let mut app = setup_test_app();
+        app.update();
+        let gamepad = connect_test_gamepad(&mut app);
+        app.update();
+        let mut players = Vec::new();
+        for (id, index) in ids {
+            let mut inputs = test_input_map();
+            inputs.gamepad_index = Some(0);
+            players.push((id, app.world_mut().spawn((
+                SpawnId(id.to_string()),
+                CharacterController { inputs, ..test_character_controller() },
+                PlayerIndex(index),
+                BoundGamepad::default(),
+            )).id()));
+        }
+        advance_past_stability_window(&mut app);
+        app.world_mut().run_system_once(gamepad_bind_system).unwrap();
+        let bound = |id: &str| {
+            let entity = players.iter().find(|(i, _)| *i == id).unwrap().1;
+            app.world().get::<BoundGamepad>(entity).unwrap().0
+        };
+        assert_eq!(bound("player_z"), Some(gamepad), "spawn order {ids:?}: P1 takes the pad");
+        assert_eq!(bound("player_a"), None, "spawn order {ids:?}: P2 stays pending");
+    }
+}
+
 // ── Post-implementation-review findings: hot-join in-flight races ──────────────────────────
 
 /// system-architect / debug-detective finding (post-implementation review):

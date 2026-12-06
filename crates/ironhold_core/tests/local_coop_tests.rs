@@ -3939,6 +3939,76 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     );
 }
 
+/// R2: with two players sharing `PlayerIndex(0)` (an authoring mistake), "the primary player" is the lower `SpawnId`, not whichever the query yields first:
+/// `Action::SetTarget` and `Action::ClearTarget` act on it. Both spawn orders, so a first-in-query-order pick fails one of them.
+#[test]
+fn test_set_and_clear_target_act_on_the_lower_spawn_id_when_two_players_share_index_zero() {
+    for ids in [["player_a", "player_b"], ["player_b", "player_a"]] {
+        let mut app = setup_test_app();
+        app.update();
+        let mut players = Vec::new();
+        for id in ids {
+            let entity = app.world_mut().spawn((
+                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerIndex(0),
+            )).id();
+            players.push((id, entity));
+        }
+        spawn_targetable_at(&mut app, "enemy_a", Vec3::new(2.0, 0.0, 0.0));
+        let target_of = |app: &App, id: &str| {
+            let entity = players.iter().find(|(i, _)| *i == id).unwrap().1;
+            app.world().get::<PlayerTarget>(entity).unwrap().0.clone()
+        };
+
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::SetTarget("enemy_a".to_string()));
+        for _ in 0..3 { app.update(); }
+        assert_eq!(target_of(&app, "player_a").as_deref(), Some("enemy_a"), "spawn order {ids:?}: SetTarget acts on the lower SpawnId");
+        assert_eq!(target_of(&app, "player_b"), None, "spawn order {ids:?}: the other player is untouched");
+
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::ClearTarget);
+        for _ in 0..3 { app.update(); }
+        assert_eq!(target_of(&app, "player_a"), None, "spawn order {ids:?}: ClearTarget acts on the lower SpawnId");
+    }
+}
+
+/// R2: a click on a camera with no single owner (no `CameraTargets`) acts for the primary player; two players sharing `PlayerIndex(0)` go to the lower
+/// `SpawnId`, not to query order. Both spawn orders.
+#[test]
+fn test_click_with_no_camera_owner_acts_for_the_lower_spawn_id_when_two_players_share_index_zero() {
+    for ids in [["player_a", "player_b"], ["player_b", "player_a"]] {
+        let mut app = setup_test_app();
+        app.update();
+        spawn_primary_window(&mut app, 1280, 720, 1.0);
+        let mut players = Vec::new();
+        for id in ids {
+            let entity = app.world_mut().spawn((SpawnId(id.to_string()), PlayerTarget::default(), PlayerIndex(0))).id();
+            players.push((id, entity));
+        }
+        // One full-window camera that carries no `CameraTargets`: the click falls back to "the primary player".
+        let (t, g, cam) = ortho_camera_bundle(
+            Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 10.0, true, 0,
+            Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(1280, 720), ..default() }),
+            UVec2::new(1280, 720),
+        );
+        app.world_mut().spawn((Camera3d::default(), cam, t, g, SplitViewportSlot(0)));
+        let entity = app.world_mut().spawn((
+            SpawnId("clicked".to_string()),
+            GlobalTransform::from_translation(Vec3::ZERO),
+            ClickSelectable,
+        )).id();
+        app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("clicked".to_string(), entity);
+
+        set_cursor_position(&mut app, 640.0, 360.0);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.update();
+        let target_of = |id: &str| {
+            let e = players.iter().find(|(i, _)| *i == id).unwrap().1;
+            app.world().get::<PlayerTarget>(e).unwrap().0.clone()
+        };
+        assert_eq!(target_of("player_a").as_deref(), Some("clicked"), "spawn order {ids:?}: the click acts for the lower SpawnId");
+        assert_eq!(target_of("player_b"), None, "spawn order {ids:?}: the other player is untouched");
+    }
+}
+
 #[test]
 fn test_tab_targeting_each_player_cycles_independently() {
 

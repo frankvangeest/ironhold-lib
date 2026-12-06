@@ -248,8 +248,12 @@ pub fn click_select_capture_system(
 
     // Resolve which player this click acts for.
     let single_owner = targets.filter(|t| t.0.len() == 1).and_then(|t| t.0.first().copied());
+    // R2: with no single owner the primary player acts; two players sharing index 0 go to the lower `SpawnId`, never to query order (the pick is recorded in `SimInput`).
     let acting_player = single_owner.or_else(|| {
-        players.iter().find(|(_, _, idx)| is_primary_player(*idx)).map(|(e, _, _)| e)
+        crate::runtime::ordering::pick_player_with_slot(
+            0,
+            players.iter().map(|(e, id, idx)| (crate::capabilities::player::player_slot(idx), Some(id.0.as_str()), e)),
+        )
     });
     let Some(acting_player) = acting_player else { return };
     // A player whose first-person camera has `aim_target` is targeted by the crosshair: a click is a shot,

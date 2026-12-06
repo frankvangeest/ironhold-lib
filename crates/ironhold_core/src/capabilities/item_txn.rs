@@ -186,9 +186,7 @@ pub fn pick_primary_player<'a>(
     players: impl Iterator<Item = (&'a str, Option<u32>)>,
     fallback: Option<&'a str>,
 ) -> Option<&'a str> {
-    players
-        .min_by_key(|(id, idx)| (idx.unwrap_or(0), *id))
-        .map(|(id, _)| id)
+    crate::runtime::ordering::pick_player(players.map(|(id, idx)| (idx.unwrap_or(0), Some(id), id)))
         .or(fallback)
 }
 

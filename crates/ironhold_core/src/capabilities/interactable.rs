@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::input::gamepad::Gamepad;
-use crate::capabilities::player::{BoundGamepad, CharacterController};
+use crate::capabilities::player::{player_slot, BoundGamepad, CharacterController, PlayerIndex};
 use crate::runtime::sim_input::SimInputRead;
 use crate::capabilities::inventory::{has_item, LoadedInventoryUi, PlayerInventory};
 use crate::runtime::messages::*;
@@ -44,7 +44,7 @@ pub struct Interactable {
 /// fold, so gamepad-interact works in local co-op too, not just single-player.
 pub fn interactable_system(
     input: SimInputRead,
-    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>)>,
+    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>, Option<&PlayerIndex>)>,
     gamepad_query: Query<&Gamepad>,
     interactables: Query<(&Transform, &SpawnId, &Interactable), Without<GameplayHidden>>,
     mut game_events: MessageWriter<GameEvent>,
@@ -62,10 +62,11 @@ pub fn interactable_system(
     }
     *blocked_logged = false;
 
-    // D4: players that pressed this tick are visited in `SpawnId` order, never query order; nothing is collected or sorted unless a press happened.
+    // D4/R2: players that pressed this tick are visited in player-number order (`player_index`, P1 first, then `SpawnId`), never query order; nothing is
+    // collected or sorted unless a press happened.
     // R1: each pressing player acts on the NEAREST interactable in range only (a tie goes to the id that sorts first); one hidden by `SetEntityVisible` is skipped.
-    let mut pressed_players: Vec<(&Transform, Option<&SpawnId>)> = Vec::new();
-    for (player_transform, controller, bound, player_id) in &player_query {
+    let mut pressed_players: Vec<(&Transform, Option<&SpawnId>, u32)> = Vec::new();
+    for (player_transform, controller, bound, player_id, player_index) in &player_query {
         let keyboard_pressed = controller.inputs.key("interact")
             .map(|k| input.key_just_pressed(k))
             .unwrap_or(false);
@@ -75,14 +76,14 @@ pub fn interactable_system(
             .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
         if keyboard_pressed || gamepad_pressed {
-            pressed_players.push((player_transform, player_id));
+            pressed_players.push((player_transform, player_id, player_slot(player_index)));
         }
     }
     if pressed_players.is_empty() {
         return;
     }
-    pressed_players.sort_by(|a, b| crate::runtime::ordering::cmp_id(a.1.map(|s| s.0.as_str()), b.1.map(|s| s.0.as_str())));
-    for (player_transform, _) in pressed_players {
+    pressed_players.sort_by(|a, b| crate::runtime::ordering::cmp_player(a.2, a.1.map(|s| s.0.as_str()), b.2, b.1.map(|s| s.0.as_str())));
+    for (player_transform, _, _) in pressed_players {
         let mut nearest: Option<(f32, &SpawnId, &Interactable)> = None;
         for (transform, spawn_id, interactable) in &interactables {
             let dist = player_transform.translation.distance(transform.translation);

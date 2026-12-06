@@ -159,14 +159,21 @@ fn test_npc_gameplay_hidden_stops_the_npc_but_presentation_hidden_does_not() {
 /// returns what ended up in `NpcHitQueue` for that id. Players carry only `Transform` (`GlobalTransform` is left at its
 /// default), exactly like the other tests here, so a relay that reads `GlobalTransform` sees every player at the origin.
 fn relay_hit(players: &[(Option<&str>, Vec3)], npc_pos: Vec3, hit_id: &str) -> Option<Vec3> {
+    let indexed: Vec<(Option<&str>, Option<u32>, Vec3)> = players.iter().map(|(id, pos)| (*id, None, *pos)).collect();
+    relay_hit_indexed(&indexed, npc_pos, hit_id)
+}
+
+/// Like [`relay_hit`], with an optional `PlayerIndex` per player (`None` = the component is absent, which counts as index 0).
+fn relay_hit_indexed(players: &[(Option<&str>, Option<u32>, Vec3)], npc_pos: Vec3, hit_id: &str) -> Option<Vec3> {
     use ironhold_core::capabilities::npc::{npc_hit_relay_system, NpcHitQueue};
     use ironhold_core::capabilities::NpcAgent;
+    use ironhold_core::capabilities::player::PlayerIndex;
     use ironhold_core::runtime::GameEvent;
     use ironhold_core::schema::catalog::NpcOnPlayerNear;
 
     let mut app = setup_test_app();
     app.update();
-    for (spawn_id, pos) in players {
+    for (spawn_id, index, pos) in players {
         let mut player = app.world_mut().spawn((
             Transform::from_translation(*pos),
             GlobalTransform::default(),
@@ -174,6 +181,9 @@ fn relay_hit(players: &[(Option<&str>, Vec3)], npc_pos: Vec3, hit_id: &str) -> O
         ));
         if let Some(spawn_id) = spawn_id {
             player.insert(SpawnId(spawn_id.to_string()));
+        }
+        if let Some(index) = index {
+            player.insert(PlayerIndex(*index));
         }
     }
     app.world_mut().spawn((
@@ -231,6 +241,41 @@ fn test_npc_hit_relay_breaks_distance_ties_by_spawn_id() {
     // A player without a `SpawnId` loses the tie to one that has it, whatever the spawn order.
     assert_eq!(relay_hit(&[(None, p2), (Some("player_09"), p1)], npc, "enemy_01"), Some(p1));
     assert_eq!(relay_hit(&[(Some("player_09"), p1), (None, p2)], npc, "enemy_01"), Some(p1));
+}
+
+/// R2: two players the same distance from the NPC: the lower `player_index` wins (P1 before P2) even when the other player's `SpawnId` sorts first
+/// (`player_10` sorts before `player_2`: a hot-joined player's id carries a counter), whatever order they were spawned in. A player without a
+/// `PlayerIndex` counts as index 0; two players sharing an index fall back to the id.
+#[test]
+fn test_npc_hit_relay_breaks_distance_ties_by_player_number_before_spawn_id() {
+    let a = Vec3::new(52.0, 0.0, 0.0);
+    let b = Vec3::new(48.0, 0.0, 0.0);
+    let npc = Vec3::new(50.0, 0.0, 0.0);
+    // `player_2` is P1 (index 0) at `a`; `player_10` sorts first by id but is P2 (index 1) at `b`.
+    let crossed = [(Some("player_10"), Some(1), b), (Some("player_2"), Some(0), a)];
+    assert_eq!(relay_hit_indexed(&crossed, npc, "enemy_01"), Some(a), "the lower player number wins, not the lower id");
+    let reversed = [crossed[1], crossed[0]];
+    assert_eq!(relay_hit_indexed(&reversed, npc, "enemy_01"), Some(a), "whatever the spawn order");
+    // No `PlayerIndex` counts as 0: it beats index 1 and ties with an explicit 0 (then the id decides).
+    let missing = [(Some("player_z"), None, a), (Some("player_a"), Some(1), b)];
+    assert_eq!(relay_hit_indexed(&missing, npc, "enemy_01"), Some(a), "a missing index counts as 0");
+    let missing_vs_zero = [(Some("player_z"), None, a), (Some("player_a"), Some(0), b)];
+    assert_eq!(relay_hit_indexed(&missing_vs_zero, npc, "enemy_01"), Some(b), "a missing index and index 0 tie, the lower id wins");
+    // The same number: the lower id.
+    let shared = [(Some("player_2"), Some(3), a), (Some("player_10"), Some(3), b)];
+    assert_eq!(relay_hit_indexed(&shared, npc, "enemy_01"), Some(b), "a shared index falls back to the id");
+    // Distance still comes first: a nearer P2 beats a farther P1.
+    let near_p2 = [(Some("player_1"), Some(0), Vec3::new(40.0, 0.0, 0.0)), (Some("player_2"), Some(1), Vec3::new(49.0, 0.0, 0.0))];
+    assert_eq!(relay_hit_indexed(&near_p2, npc, "enemy_01"), Some(Vec3::new(49.0, 0.0, 0.0)), "nearest still wins");
+}
+
+/// R2, the no-NPC-position case: with no distance to compare, the lowest player number wins, then the lowest id.
+#[test]
+fn test_npc_hit_relay_for_an_npc_not_in_the_world_picks_the_lowest_player_number() {
+    let p_low = Vec3::new(5.0, 0.0, 0.0);
+    let p_high = Vec3::new(-5.0, 0.0, 0.0);
+    let players = [(Some("player_01"), Some(1), p_high), (Some("player_02"), Some(0), p_low)];
+    assert_eq!(relay_hit_indexed(&players, Vec3::new(50.0, 0.0, 0.0), "ghost_99"), Some(p_low));
 }
 
 /// A hit for an NPC that is not in the world (not spawned yet: `Spawn` and `entity.attacked` in one frame; or already
