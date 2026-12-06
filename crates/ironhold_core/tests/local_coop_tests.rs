@@ -1811,6 +1811,11 @@ fn test_hot_join_is_refused_when_every_player_index_below_the_cap_is_taken() {
         player_config: Some(minimal_player_config(None, 3, None)),
         is_hot_join: false,
     });
+    // Give the scene a `join_prefab_keys` entry past the cap too (index 4), so the refusal below can only come from the index cap itself, not from a
+    // missing entry (the default list has exactly `MAX_SPLIT_PLAYERS` entries and would refuse anyway).
+    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
+    app.world_mut().resource_mut::<Assets<GameSceneV2>>().get_mut(&scene_handle).unwrap()
+        .join_prefab_keys.push(Some("test_player_4".to_string()));
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
     app.update();

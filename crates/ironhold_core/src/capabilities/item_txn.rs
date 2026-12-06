@@ -350,6 +350,10 @@ mod tests {
         assert_eq!(pick_primary_player(tie.iter().copied(), None), Some("a"));
         let none_vs_one = [("p1", Some(1)), ("no_index", None)];
         assert_eq!(pick_primary_player(none_vs_one.iter().copied(), None), Some("no_index"));
+        // R2: the number comes before the id: the lowest index wins although its id sorts last.
+        let id_against_number = [("player_a", Some(1)), ("player_z", Some(0))];
+        assert_eq!(pick_primary_player(id_against_number.iter().copied(), None), Some("player_z"));
+        assert_eq!(pick_primary_player(id_against_number.iter().rev().copied(), None), Some("player_z"));
     }
 
     #[test]
