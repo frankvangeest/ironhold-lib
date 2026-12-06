@@ -60,3 +60,4 @@
 - [Fixed tick 4b+4c](project_fixed_tick_4bc.md) — control tick = FixedMain/held frame (menus too); SPAWNS_PER_TICK=2 catch-up amplifier (32/frame); idle alloc-free; step-event collect runs 2x
 - [ExecutedActionLog (D5)](project_executed_action_log.md) — opt-in Option<ResMut> in executor; absent = 1 branch/action, ~0 size; real cost is pre-existing last_action format!
 - [D4 SpawnId tie-break sorts](project_d4_spawnid_tiebreak.md) — quiet ticks alloc-free; entity FSM collect Mut doesn't mark Changed; sort dwarfed by pre-existing replace() Strings
+- [Co-op ties by player_index (R2)](project_coop_ties_by_player_index.md) — cmp_player/pick_player perf-neutral; SpawnId has no mut writers (new reads never serialize); BTreeSet join-only

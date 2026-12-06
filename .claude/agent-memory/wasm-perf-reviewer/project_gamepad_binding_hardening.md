@@ -27,7 +27,10 @@ allocs per FixedUpdate tick — `Vec<Entity>` of pads, `HashSet<Entity>` `connec
 ~30 µs/sec at 64 Hz. Zero-gamepad / keyboard-only scenes allocate **nothing** (Bevy `QueryIter`
 `size_hint` lower bound == upper bound for unfiltered queries, so `collect()` on an empty query
 skips the alloc; `HashSet::with_capacity(0)` is non-allocating in hashbrown). Verified non-issue
-at 2-4 players. Path to literally zero allocs if ever wanted: `connected` is redundant (linear
+at 2-4 players. CORRECTION (R2 review 2026-12-06): `pending_order` is a *filtered* collect of
+unbound players, so a keyboard-only player (BoundGamepad None forever) costs 1 Vec alloc/tick;
+filtering on `controller.inputs.gamepad_index.is_some()` before collect would remove it (loop
+already `continue`s on None first). Path to literally zero allocs if ever wanted: `connected` is redundant (linear
 `sorted_gamepads.contains()` at N≤4 beats a HashSet), and `sorted_gamepads`/`claimed` can become
 `Local<Vec<Entity>>` reused with `.clear()`.
 

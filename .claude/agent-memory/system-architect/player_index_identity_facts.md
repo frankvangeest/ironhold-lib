@@ -31,4 +31,16 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
 - D5 note: a two-App scenario for a semantic tie-key change passes before AND after (D4 already deterministic); it needs an in-A-run
   outcome assertion that fails pre-change.
 
+**R2 code review (2026-12-06, branch on `c30953d`):**
+- Plan's exclusion "`action_bar`/`owns_slot` (a yes/no per player)" was WRONG (I missed it in plan review too): `owns_slot` is a
+  predicate, but `action_bar_input_system` (~l.306) and the cooldown-overlay system (~l.554) call it inside `players.iter().find(..)`,
+  a query-order picker deciding whose stats/target/gamepad a slot uses. Lesson: when a plan excludes a "predicate", grep its call
+  sites for `.find(`/`.next()` wrappers.
+- Two "primary player" definitions coexist: `item_txn::pick_primary_player` = lowest index overall (P2 if no P1); executor
+  `primary_player_entity` = exactly index 0 (None if no P1). And `is_primary_player` (CurrentTarget mirror flag) is true for EVERY
+  index-0 player, so duplicate index 0 still mirrors last-writer-wins.
+- `SceneStateParams` has ~47 fields (derive SystemParam has no 16 limit here) and already had `primary_players: Query<(&SpawnId,
+  Option<&PlayerIndex>), With<CharacterController>>`; R2 added a near-duplicate `player_spawn_ids`.
+- Camera slot now = `ActiveSplitSlotCount` at drain (executor -> drain in the same FixedUpdate chain, FIFO, so contiguous).
+
 Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-marker-gap]], [[determinism-networking]]

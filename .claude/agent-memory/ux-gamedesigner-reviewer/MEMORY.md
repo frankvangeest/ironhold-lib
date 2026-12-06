@@ -43,7 +43,7 @@
 - [Fixed-tick pipeline review](project_fixed_tick_pipeline_review.md) — 4b/4c impl: docs/30 order list still per-frame model; backend 2.3 vs 2.1; ~12 stale "frame" lines
 - [LoadScene clear timing (4c)](project_loadscene_clear_timing.md) — scene.ready LoadScene leaks entry_actions timers/spawns; recommended clear-at-teardown
 - [D4 SpawnId tie-break plan+impl review](project_d4_spawnid_tiebreak_plan_review.md) — last id wins panel only within one rule layer; "timers"=despawn only; spacing advice needs > r1+r2
-- [R2 co-op ties by player_index plan review](project_co_op_ties_player_index_plan_review.md) — join index = live count so gaps dup silently; 5 stale doc lines; latent in room8
+- [R2 co-op ties by player_index plan+impl review](project_co_op_ties_player_index_plan_review.md) — lowest-free join; gap w/o entry blocks all joins; docs/20 NPC tie line missed; dev docs stale
 - [R1b sim-hidden-marker plan+impl review](project_sim_hidden_marker_plan_review.md) — hiding NPC in dead entry drops its death; Visible(true) skips load guard; 404 policy = forever invisible
 - [R1 interact-nearest-only plan review](project_interact_nearest_only_plan_review.md) — stats_demo overlaps most; hidden dummy swallow; shared KeyF co-op multi-fire; doc list
 - [Same-frame event order](project_same_frame_event_order.md) — real order: UI > carry-over > FixedUpdate > Emit chain > Scene; D3 doc listed UI input after carry-over (wrong)
