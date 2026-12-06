@@ -1,6 +1,6 @@
 # Feature: one sim-owned "hidden" rule for targeting, aim and NPC (D4 redesign R1b)
 
-_Status: Ready (plan-review round 1 done, Frank accepted every recommendation 2026-12-04)_
+_Status: Done (shipped 2026-12-06 after playtest; plan-review round 1 done, Frank accepted every recommendation 2026-12-04)_
 _Planned at: `bf8b647` (2026-12-04)_
 
 ## What
@@ -69,12 +69,20 @@ an animated entity visible but unusable.
 
 ## Tasks
 
-- [ ] Marker to `scene_manager/mod.rs`; update every path
-- [ ] `targeting.rs` (capture + tick split), `npc.rs` on the marker
-- [ ] Reveal guard at the three sites
-- [ ] Tests (list above) + mutation checks per site + the access-based guard
-- [ ] Docs, backlog (R1b done, bug fixed, R-a/R-b/R-c logged)
-- [ ] `cargo check -p ironhold_cli`, the one-file-at-a-time loop
+- [x] Marker to `scene_manager/mod.rs`; update every path
+- [x] `targeting.rs` (capture + tick split), `npc.rs` on the marker
+- [x] Reveal guard at the three sites
+- [x] Tests (list above) + mutation checks per site + the access-based guard
+- [x] Docs, backlog (R1b done, bug fixed, R-a/R-b/R-c logged)
+- [x] `cargo check -p ironhold_cli`, the one-file-at-a-time loop
+
+## Results (2026-12-06)
+
+- `GameplayHidden` lives in `scene_manager/mod.rs`; the tick side of targeting and `npc_behavior_system` read it, the capture systems also skip `Visibility::Hidden`; the three
+  reveal sites skip a `GameplayHidden` entity; `schedule_order_tests::fixed_update_systems_do_not_read_visibility` guards the rest (allowlist: `action_executor_system`).
+- Mutation check: five of six reversions turn a test red. The survivor (aim capture without its marker check) is redundant by design: `valid_target` on the tick side rejects
+  the same entity.
+- Not built: a dedicated test for the lost-edge-event hazard (needs a real behaviour setup; logged as R-c), a click-capture test for a presentation-hidden entity.
 
 ## Playtest (step 8 mapping)
 
