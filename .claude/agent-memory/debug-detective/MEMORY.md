@@ -116,4 +116,5 @@
 - [D5 perturbation blind spots](project_d5_harness_perturbation_blind_spots.md) — later inserts re-sort rows
 - [Headless behavior-by-path fails](project_headless_behavior_path_loads_fail.md) — behaviors never activate headless
 - [GameplayHidden vs Visibility](project_gameplayhidden_vs_visibility_split.md) — R1b: tick reads marker, capture both; SetCameraMode unhide gap
+- [fmt::Arguments twice + take-once iter](project_fmt_arguments_single_use_iter.md) — sim_digest sink rows lose ids/delayed/pending
 - [Hot-join seat != camera slot](project_hot_join_seat_vs_camera_slot.md) — R2: index lowest free, slot contiguous; freed index can block joins

@@ -5,91 +5,91 @@
 
 - [Update-side GlobalTransform staleness](update_side_globaltransform_staleness.md) — reading GlobalTransform in Update is now a bug class; `fresh_global_transform` helper
 - [Core architectural decisions](arch_decisions.md) — three-crate split, Message→Action pipeline, ActionQueue FIFO, asset catalog pattern, schema as designer API
-- [Fragile modules](fragile_modules.md) — composite prefab spawning, `children:`-on-a-player traps (material flattening, child physics joins player collider), EffectDef/LayerDef sync, WebGPU alignment, particle
-- [Deferred despawn double-queue](deferred_despawn_double_queue.md) — snapshot-iterated-twice + deferred despawn = double despawn class; Bevy 0.18 despawn() warns not panics; try_despawn silences
-- [Capability patterns](capability_patterns.md) — how to add capabilities/actions/events, state_machine.ron is now the only logic format (rules.ron removed 2026-09-28), schema stability rules, physics/inspector
+- [Fragile modules](fragile_modules.md) — composite prefab spawning, `children:`-on-a-player traps (material flattening, child physics joins player collider)
+- [Deferred despawn double-queue](deferred_despawn_double_queue.md) — snapshot-iterated-twice + deferred despawn = double despawn class; Bevy 0.18 despawn() warns not panics
+- [Capability patterns](capability_patterns.md) — how to add capabilities/actions/events, state_machine.ron is now the only logic format (rules.ron removed 2026-09-28)
 - [WASM pitfalls](wasm_pitfalls.md) — pipeline compilation latency, no threading, 16-byte alignment, binary size limit, asset preloading
 - [Scene/prefab boundary](scene_prefab_boundary.md) — how scene vs prefab responsibilities diverge from engine canon; `stat_overrides` now a partial per-instance override channel
 - [GPU physics / wgrapier](gpu_physics_wgrapier.md) — wgrapier is WIP/throwaway prototype, no Bevy bridge; CPU height-array is correct for terrain ground queries; defer GPU physics
-- [Player spawn paths](player_spawn_paths.md) — player-construction sites (now 5, incl. hot-join); shared-helper rule; executor-side tag detection; dual-camera/tonemapping/terrain-timing caveats
-- [Render-only reactive capabilities](render_only_reactive_capabilities.md) — cosmetic capabilities (target_indicator) react to state without ActionQueue; target_indicator now tracks per-player PlayerTarget, not the shared CurrentTarget
-- [Player marker gap](player_marker_gap.md) — no dedicated Player marker; CharacterController = de-facto "is local player" across 6 capabilities; add Player{ownership} as MP forward-compat hook
+- [Player spawn paths](player_spawn_paths.md) — player-construction sites (now 5, incl. hot-join); shared-helper rule; executor-side tag detection
+- [Render-only reactive capabilities](render_only_reactive_capabilities.md) — cosmetic capabilities (target_indicator) react to state without ActionQueue
+- [Player marker gap](player_marker_gap.md) — no dedicated Player marker; CharacterController = de-facto "is local player" across 6 capabilities
 - [Nameplate gating](nameplate_gating.md) — should_insert_nameplate is the shipped single source of truth for all 6 spawn sites
-- [Shader resolution pattern](shader_resolution_pattern.md) — engine-owned shaders embed via include_str!+UUID handle (CUSTOM_MATERIAL_FALLBACK_HANDLE); designer shaders resolve through catalog; don't hardcode ShaderRef literals
-- [Time & animation advance](time_and_animation_advance.md) — Bevy (not our system) advances AnimationPlayer off Time<Virtual>; freeze/pause/slow features act on the clock, not by skipping our systems
-- [Real pause review facts](real_pause_review_facts.md) — what a Virtual pause misses (FirstPerson/flycam mouse look), resume at Replace teardown, hold-set owner; no message flips while paused; [LoadScene,PauseGame] ends unpaused
+- [Shader resolution pattern](shader_resolution_pattern.md) — engine-owned shaders embed via include_str!+UUID handle (CUSTOM_MATERIAL_FALLBACK_HANDLE)
+- [Time & animation advance](time_and_animation_advance.md) — Bevy (not our system) advances AnimationPlayer off Time<Virtual>
+- [Real pause review facts](real_pause_review_facts.md) — what a Virtual pause misses (FirstPerson/flycam mouse look), resume at Replace teardown, hold-set owner
 - [Determinism & networking](determinism_networking.md) — enhanced-determinism already ON; real blockers are variable timestep + no snapshot layer
-- [Fixed-tick pipeline facts](fixed_tick_pipeline_facts.md) — Bevy 0.18 flip/0-tick facts; rounds 2-3: control-tick deadlock, Rapier ignores dt, cursor-lock order, auto_clear ungated, BackendReply clash; P2: run_system_once translator tests need capture first; r4: BeforeFixedMainLoop commands land before the tick; r5: dead-edge scan API facts, AfterFixedMainLoop empty; P3 code: assert_chain is position-only, capture escapes Update-only scans, Phase-4 latch-clear trap; P4 r1: keep scene stream in Update, JoinPlayer has no event link, Interaction slot-click latch; P4 r7: Emit moves whole + control tick, ready-first watermark; r8: watermark must cover UiEvents, 4b flips behaviour-start vs scene.ready; r9: never clear stamp in an interpreter, push_front_all exists; 4a code: Rapier writes CollisionEvent in StepSimulation, readers-before-clear unpinned, schedule.rs:45 rule stale; 4bc code: whitelist by convention only, control tick Time=Virtual, held predicate x6, bar-id aliasing
-- [Update vs FixedUpdate schedule](schedule_update_vs_fixedupdate.md) — interpreter chain + action_executor in Update; NPC/physics AI in FixedUpdate; cross-schedule GameEvent timing hazard + combat damage flow
-- [Schedule ordering mechanism](schedule_ordering_mechanism.md) — pre-D3 bare `.before(fn)`; D3 sets via in-place `.in_set`; set run_if once/skips all; UiEvents read before carry-over GameEvents
-- [Flaky-test trust gate](flaky_test_trust_gate.md) — stakeholder item #4: TargetingPlugin race fixed 2026-09-14 but its canary was removed; schedule-graph assertion + ambiguity detection still unbuilt and unlogged
-- [NPC state machine design](npc_state_machine_design.md) — NpcState is runtime-only (not schema); Investigating state (split from Chase) is SHIPPED, dist_opt.or hack is gone; centralize hit-handling
+- [Fixed-tick pipeline facts](fixed_tick_pipeline_facts.md) — Bevy 0.18 fixed-tick/control-tick facts and Phase 1-4c review findings (schedule traps, watermark, whitelist
+- [Update vs FixedUpdate schedule](schedule_update_vs_fixedupdate.md) — interpreter chain + action_executor in Update; NPC/physics AI in FixedUpdate
+- [Schedule ordering mechanism](schedule_ordering_mechanism.md) — pre-D3 bare `.before(fn)`; D3 sets via in-place `.in_set`; set run_if once/skips all
+- [Flaky-test trust gate](flaky_test_trust_gate.md) — stakeholder item #4: TargetingPlugin race fixed 2026-09-14 but its canary was removed
+- [NPC state machine design](npc_state_machine_design.md) — NpcState is runtime-only (not schema); Investigating state (split from Chase) is SHIPPED, dist_opt.or hack is gone
 - [Camera architecture](camera_architecture.md) — camera_modes v1+v2, Update chain, 8 spawn sites, fov 45→60 trap, flycam tag predicates + Action::Spawn flycam blind spot
 - [Camera pose-writer taxonomy](camera_pose_writer_taxonomy.md) — absolute-pose (Orbit/Party/FirstPerson) vs accumulator (Follow/Flycam/Fixed) mode systems
-- [Dialogue system](dialogue_system.md) — catalog-vs-structural-file rule; auto-wire seam; dual condition system; auto-advance-only-when-no-choices invariant; portrait must use catalog
-- [Inventory/Shop/Container panel triplication](inventory_panel_triplication.md) — 3 hand-synced chrome copies in scene_loader; singleton-by-assumption panels w/ no duplicate guard; dead container_panel field; divergent slot trees
-- [UI hover & tooltip](ui_hover_and_tooltip.md) — Interaction needs Button; inventory slots lack it; cursor/viewport via PrimaryWindow (WASM-safe); UI Camera2d order 1000 + GlobalZIndex
-- [World-space widgets](world_space_widgets.md) — per-prefab (stat_label/world_stat_bar) vs scene-managed (nameplate); share WorldPixelBarFillMarker primitive, keep systems separate; partial not full consolidation
-- [Bevy 0.19 upgrade](bevy_019_upgrade.md) — wait/don't-upgrade-now; gated on rapier+framepace+bevy_common_assets 0.19; corrected audit (clear_entities/AnimationTargetId/Ref/Skybox N/A); ~5-7d; silent WebGPU+size risks
-- [Deterministic container facts](deterministic_container_facts.md) — D1 BTreeMap/IndexMap choices; D2 det-marker lint + its marker-drift blind spot; WASM std hasher seeds from addresses; Bevy HashMap is FixedHasher
-- [D5 two-App harness facts](d5_two_app_harness_facts.md) — query order is table/archetype order; executor drain hides UseItem; code review: one-shot perturbation erased by runtime inserts, Commands apply in topo order
-- [D4 SpawnId tie-break facts](d4_spawnid_tiebreak_facts.md) — Bevy QueryIter::sort pitfalls; entity FSM entity-major co-cause; collision sites green by construction; code review: negative-NaN wins total_cmp, sort_unstable mutation undetectable
-- [RNG & determinism](rng_and_determinism.md) — seed RNG in core (ChaCha8Rng) from day one, never thread_rng; getrandom js only needed by the self-seeding path; Beta 0.5 needs seeded RNG anyway
-- [Event pipeline & intent layer](event_pipeline_intent_layer.md) — pipeline IS intent/exec/result; intent layer SHIPPED (action_bar routes through it); per-slot loop (no longer one-slot-per-frame) and per-player cost gate both fixed
-- [Animation seek/freeze constraints](animation_seek_freeze_constraints.md) — bevy_animation 0.18 facts: paused clip is never faded out (permanent blend bug), seek applies only on clip change, must be durable for WASM GLTF respawn
-- [Spawn-frame visibility accounting](spawn_frame_visibility_accounting.md) — SpawnScene runs after Update so "hide after spawn" is always ≥1 rendered frame too late; animate_targets writes nothing the frame a graph is created
-- [Visibility is not sim state](visibility_not_sim_state.md) — 3 writers; reveal clobbers designer hide; R1b review: 3 reveal sites (incl entity_spawner ~540), capture vs tick readers, NPC pre-behaviour edge loss; R1b code: access-guard blind spots
+- [Dialogue system](dialogue_system.md) — catalog-vs-structural-file rule; auto-wire seam; dual condition system; auto-advance-only-when-no-choices invariant
+- [Inventory/Shop/Container panel triplication](inventory_panel_triplication.md) — 3 hand-synced chrome copies in scene_loader; singleton-by-assumption panels w/ no duplicate gua
+- [UI hover & tooltip](ui_hover_and_tooltip.md) — Interaction needs Button; inventory slots lack it; cursor/viewport via PrimaryWindow (WASM-safe)
+- [World-space widgets](world_space_widgets.md) — per-prefab (stat_label/world_stat_bar) vs scene-managed (nameplate)
+- [Bevy 0.19 upgrade](bevy_019_upgrade.md) — wait/don't-upgrade-now; gated on rapier+framepace+bevy_common_assets 0.19
+- [Deterministic container facts](deterministic_container_facts.md) — D1 BTreeMap/IndexMap choices; D2 det-marker lint + its marker-drift blind spot
+- [D5 two-App harness facts](d5_two_app_harness_facts.md) — query order is table/archetype order; executor drain hides UseItem
+- [D4 SpawnId tie-break facts](d4_spawnid_tiebreak_facts.md) — Bevy QueryIter::sort pitfalls; entity FSM entity-major co-cause; collision sites green by construction
+- [RNG & determinism](rng_and_determinism.md) — seed RNG in core (ChaCha8Rng) from day one, never thread_rng; getrandom js only needed by the self-seeding path
+- [Event pipeline & intent layer](event_pipeline_intent_layer.md) — pipeline IS intent/exec/result; intent layer SHIPPED (action_bar routes through it)
+- [Animation seek/freeze constraints](animation_seek_freeze_constraints.md) — bevy_animation 0.18 facts: paused clip is never faded out (permanent blend bug)
+- [Spawn-frame visibility accounting](spawn_frame_visibility_accounting.md) — SpawnScene runs after Update so "hide after spawn" is always ≥1 rendered frame too late
+- [Visibility is not sim state](visibility_not_sim_state.md) — 3 writers; reveal clobbers designer hide; R1b review: 3 reveal sites (incl entity_spawner ~540)
 - [Animation two-stage pipeline](animation_two_stage_pipeline.md) — resolver (single writer of .current, owns stop_action sentinel) vs animation.rs (graph build/play)
-- [Audio mute/volume state machine](audio_mute_state_machine.md) — AudioState.muted is single source of truth; bind:audio_state label is pure read projection driven only by executor-emitted audio.muted/unmuted
+- [Audio mute/volume state machine](audio_mute_state_machine.md) — AudioState.muted is single source of truth; bind:audio_state label is pure read projection driven only by execu
 - [Guard vs behavior distinction](guard_vs_behavior_distinction.md) — emission guards (panel_open) belong in Rust not RON; LogicState is a scalar mode-slot not an orthogonal flag
-- [Camera-selection primitive shapes](camera_selection_primitive_shapes.md) — split-screen camera selection is 3 distinct shapes (v1 must match world_label bit-for-bit, v3 sort-only, v4 cursor-containment)
-- [Panel input blocking](panel_input_blocking.md) — "no click-through" needs TWO mechanisms: UI focus path (ui_focus_system→Interaction→button_system, NOT picking backend) vs direct-input world path
+- [Camera-selection primitive shapes](camera_selection_primitive_shapes.md) — split-screen camera selection is 3 distinct shapes (v1 must match world_label bit-for-bit
+- [Panel input blocking](panel_input_blocking.md) — "no click-through" needs TWO mechanisms: UI focus path (ui_focus_system→Interaction→button_system
 - [Targeting CurrentTarget mirror](targeting_currenttarget_mirror.md) — CurrentTarget = primary player's PlayerTarget (one-directional mirror)
-- [parse_key case-sensitivity trap](parse_key_case_sensitivity_trap.md) — parse_key was uppercase-only for letters; single-lowercase-letter normalization CONFIRMED present on main (8+ shared callers, widening-only change)
-- [Action-bar per-player keying](action_bar_per_player_keying.md) — owner_player + filter-loop rewrite; intent/cooldown resources still keyed by slot_key alone → disjoint-keys invariant guarded by scene-load warn + CLI error, both
-- [Stat ownership: global vs instance](stat_ownership_global_vs_instance.md) — LoadedStats resource vs per-entity StatMap; per-player costs via stat_templates on player w/ zero new schema
-- [interactable vs targeting player-scope](interactable_vs_targeting_player_scope.md) — interactable_system NOW per-player (fixed 847695b); residual global-scope quirks: panels_open kills all players' interact, attack_missed emitted
+- [parse_key case-sensitivity trap](parse_key_case_sensitivity_trap.md) — parse_key was uppercase-only for letters; single-lowercase-letter normalization CONFIRMED present on mai
+- [Action-bar per-player keying](action_bar_per_player_keying.md) — owner_player + filter-loop rewrite; intent/cooldown resources still keyed by slot_key alone → disjoint-keys in
+- [Stat ownership: global vs instance](stat_ownership_global_vs_instance.md) — LoadedStats resource vs per-entity StatMap; per-player costs via stat_templates on player w/ zero n
+- [interactable vs targeting player-scope](interactable_vs_targeting_player_scope.md) — interactable_system NOW per-player (fixed 847695b)
 - [RenderLayers reserved scheme](render_layers_reserved_scheme.md) — layer-restricted meshes drop out of layer-0 lights' shadow passes (unlit-only scheme); heap-free below layer 64
-- [Scene-load resource threading](scene_load_resource_threading.md) — why deferred insert_resource at scene load is never stale (sync point + same-command-queue atomicity), and the unordered terrain spawn path
+- [Scene-load resource threading](scene_load_resource_threading.md) — why deferred insert_resource at scene load is never stale (sync point + same-command-queue atomicity)
 - [Gamepad input pattern](gamepad_input_pattern.md) — BoundGamepad bind-once replaced resolve_gamepad (deleted); TWO writers not one (spawn path bypasses `claimed`)
 - [Mouse-wheel normalization](mouse_wheel_input_normalization.md) — winit facts: Windows Line is ALWAYS ±1.0/notch, web Pixel = deltaY×devicePixelRatio (~100-150/notch in Chrome)
-- [Ground detection & jump invariants](ground_detection_jump_invariants.md) — detach needs apex > 0.7m; raw_grounded vs coyote-buffered is_grounded split; no Default on CharacterController is correct; two physics clocks
-- [Airborne ground re-acquisition](airborne_ground_reacquisition.md) — 0.7m proximity sensor grabs a NEW platform mid-ascent; tick-18 = grace expiry not cube; jump_exit `>=` priority swap is the visible glitch
-- [Wall-friction velocity crush](wall_friction_velocity_crush.md) — solver-side 3rd controller bug: Δv_y = μ·v_cmd per step; NPCs immune at μ=0; landed fix's two load-bearing rapier facts
-- [Spawn id lifecycle invariants](spawn_id_lifecycle_invariants.md) — Spawn captures Transform at action time (despawn-safe); registry id reuse orphans entities; Despawn warns on missing id; container.looted skipped when empty
-- [Delayed-event staleness class](delayed_event_staleness_class.md) — no cancellation, never cleared on LoadScene, and dropped if the FSM left the state handling it (use global_on); initial_items is spawn-only
-- [Ground cast penetrating normal](ground_cast_penetrating_normal.md) — normal1 is an EPA MTV not a surface normal; single-nearest-hit floor-veto class (sensor veto fixed via exclude_sensors, solid-geometry veto now also FIXED via
+- [Ground detection & jump invariants](ground_detection_jump_invariants.md) — detach needs apex > 0.7m; raw_grounded vs coyote-buffered is_grounded split
+- [Airborne ground re-acquisition](airborne_ground_reacquisition.md) — 0.7m proximity sensor grabs a NEW platform mid-ascent; tick-18 = grace expiry not cube
+- [Wall-friction velocity crush](wall_friction_velocity_crush.md) — solver-side 3rd controller bug: Δv_y = μ·v_cmd per step; NPCs immune at μ=0
+- [Spawn id lifecycle invariants](spawn_id_lifecycle_invariants.md) — Spawn captures Transform at action time (despawn-safe); registry id reuse orphans entities
+- [Delayed-event staleness class](delayed_event_staleness_class.md) — no cancellation, never cleared on LoadScene, and dropped if the FSM left the state handling it (use global_o
+- [Ground cast penetrating normal](ground_cast_penetrating_normal.md) — normal1 is an EPA MTV not a surface normal; single-nearest-hit floor-veto class (sensor veto fixed via exc
 - [WorldLabel cleanup & at_entity](world_label_cleanup_and_at_entity.md) — two overlapping owners for WorldLabel widget teardown; at_entity copies full GlobalTransform incl. scale
-- [UI Label/Button box overflow reliance](ui_label_box_overflow_reliance.md) — ~34 shipped defs render text outside their fixed `size:` box on purpose; unconditional `Overflow::clip()` deletes it. Bevy clip cost/hit-test facts
-- [UI flat-scan blindness & taffy facts](ui_flat_scan_and_taffy_facts.md) — walk_ui_nodes now mandatory for scene.ui (ui_flex_group, 2026-10-06); radar pre-pass is a functional dep; verified Bevy 0.18/taffy flex semantics
-- [UI trigger source enumeration](ui_trigger_source_enumeration.md) — the 6 authored + 6 engine-generated `ui.button_pressed:` sources; forward vs reverse checks have opposite failure-mode polarity
-- [CLI validate coverage model](cli_validate_coverage_model.md) — query.rs/stats.rs now share utils::resolve_catalog_paths and both resolve state_machine_path (rules.ron/rules_path removed outright 2026-09-28 — the old "query/stats
-- [Schema field defaults SSOT](schema_field_defaults_ssot.md) — per-field default fns + hand-written `impl Default` calling them (FlyCamDef/MovementConfig); derive(Default) footgun on key-binding structs
-- [Schema-tightening blast radius](schema_tightening_blast_radius.md) — deny_unknown_fields turns a silent field drop into a whole-FILE failure; 3 of 4 Action-bearing loaders (down from 5, post rules.ron removal) have no Failed arm
+- [UI Label/Button box overflow reliance](ui_label_box_overflow_reliance.md) — ~34 shipped defs render text outside their fixed `size:` box on purpose
+- [UI flat-scan blindness & taffy facts](ui_flat_scan_and_taffy_facts.md) — walk_ui_nodes now mandatory for scene.ui (ui_flex_group, 2026-10-06)
+- [UI trigger source enumeration](ui_trigger_source_enumeration.md) — the 6 authored + 6 engine-generated `ui.button_pressed:` sources
+- [CLI validate coverage model](cli_validate_coverage_model.md) — query.rs/stats.rs now share utils::resolve_catalog_paths and both resolve state_machine_path (rules.ron/rules_pa
+- [Schema field defaults SSOT](schema_field_defaults_ssot.md) — per-field default fns + hand-written `impl Default` calling them (FlyCamDef/MovementConfig)
+- [Schema-tightening blast radius](schema_tightening_blast_radius.md) — deny_unknown_fields turns a silent field drop into a whole-FILE failure
 - [CLI/runtime mirror check pairs](cli_runtime_mirror_check_pairs.md) — incl. the (now-fixed 2026-09-22) false "rules.ron is NOT loaded" warn + stale docs back-reference lesson
-- [Demo project baseline determinism](demo_project_baseline_determinism.md) — test_web.py globs EVERY scene for a 4%-threshold baseline; NON_DETERMINISTIC_SCENES exclusion mechanism now exists (use as last resort — prefer settling content
+- [Demo project baseline determinism](demo_project_baseline_determinism.md) — test_web.py globs EVERY scene for a 4%-threshold baseline
 - [Stakeholder wishlist tracking](stakeholder_wishlist_tracking.md) — 1st/2nd/3rd-edition top-5s; at 929b7d1 (2026-10-13) all 5 of the 2nd-edition items still open
-- [OpenCode toolchain facts](opencode_toolchain_facts.md) — AGENTS.md shadows root CLAUDE.md; `{file:}` single-sourcing; `-deep` paid opt-in; model-free `debug agent`/`debug paths` introspection; probe's silent-degradation spots
+- [OpenCode toolchain facts](opencode_toolchain_facts.md) — AGENTS.md shadows root CLAUDE.md; `{file:}` single-sourcing; `-deep` paid opt-in
 - [Claude hooks contract](claude_hooks_contract_bug.md) — hooks were no-ops (exit 1 / plain stdout); fixed via `_hook_common.py` block()/emit_context(); new hooks must use it
-- [Asset fetch failure handling](asset_fetch_failure_handling.md) — no retry anywhere; failed .scene.ron = permanent LoadingScene hang; cheap Bevy retry primitives; serve.py HTTP/1.0+backlog-5 vs GH Pages HTTP/2
-- [Material sharing & Blend facts](material_sharing_and_blend_facts.md) — GLB/catalog materials shared (clone per instance); deferred override overwrites clones; Blend = 2 pipelines + late shadow pop; rapier rescales colliders
+- [Asset fetch failure handling](asset_fetch_failure_handling.md) — no retry anywhere; failed .scene.ron = permanent LoadingScene hang; cheap Bevy retry primitives
+- [Material sharing & Blend facts](material_sharing_and_blend_facts.md) — GLB/catalog materials shared (clone per instance); deferred override overwrites clones
 - [Rapier query & sync facts](rapier_query_and_sync_facts.md) — stop_at_penetration default true; Writeback writes Transform only; sensors sum into body mass (Density(0) safe)
-- [Render & collider facts (ocean review)](render_and_collider_facts_ocean_review.md) — AmbientLight require(Camera) latent bug; warmup strips ALL NoFrustumCulling; WGSL sin range; colliders GLB-only; GlobalAmbientLight defaults; winit offsetX
-- [Core CLAUDE.md split review](core_claude_md_split_review.md) — final 2026-10-08: nothing lost, risk is load scope (topic-only musts, rules placed by subject not implementing file, exact-file stub globs)
-- [rules.ron vs FSM consolidation](rules_vs_fsm_consolidation.md) — SHIPPED 2026-09-28; batch review: doc commits made directly on integration can bring removed concepts back with no merge conflict, so grep docs
-- [UiScale & overlay-slot facts](ui_scale_and_overlay_slot_facts.md) — UiScale folds into per-root scale; camera.rs hand Val::Px sites break; overlays are one global slot; UiEvent is single-variant (button prefix)
-- [UI Display::None & UiNodeId facts](ui_display_none_and_ui_id_facts.md) — SetUiVisible review: Display::None hit-test via zero rect; overlay id collision; no Ready for overlays; validate skips ActionBar slot actions
+- [Render & collider facts (ocean review)](render_and_collider_facts_ocean_review.md) — AmbientLight require(Camera) latent bug; warmup strips ALL NoFrustumCulling
+- [Core CLAUDE.md split review](core_claude_md_split_review.md) — final 2026-10-08: nothing lost, risk is load scope (topic-only musts
+- [rules.ron vs FSM consolidation](rules_vs_fsm_consolidation.md) — SHIPPED 2026-09-28; batch review: doc commits made directly on integration can bring removed concepts back wit
+- [UiScale & overlay-slot facts](ui_scale_and_overlay_slot_facts.md) — UiScale folds into per-root scale; camera.rs hand Val::Px sites break; overlays are one global slot
+- [UI Display::None & UiNodeId facts](ui_display_none_and_ui_id_facts.md) — SetUiVisible review: Display::None hit-test via zero rect; overlay id collision
 - [Runtime validate() is advisory](runtime_validate_is_advisory.md) — load-time validate only error!s, config still used; per-frame consumers must not panic (f32::clamp min>max)
-- [InputMap layering & FPS facts](inputmap_layering_and_fps_facts.md) — authored>scheme>default needs raw def + serde(from); strafe is char-relative; aim/camera-chain cycle trap; aim_target is last PlayerTarget writer
-- [Static scene mode facts](static_scene_mode_facts.md) — Ready same-frame as spawn; globals.time=Virtual → hold from boot; announce edge (Menu) split from clock edge; shipped review
+- [InputMap layering & FPS facts](inputmap_layering_and_fps_facts.md) — authored>scheme>default needs raw def + serde(from); strafe is char-relative
+- [Static scene mode facts](static_scene_mode_facts.md) — Ready same-frame as spawn; globals.time=Virtual → hold from boot; announce edge (Menu) split from clock edge
 - [Web canvas host contract](web_canvas_host_contract.md) — start_app hardcodes canvas "#ironhold-canvas"; bevy_winit 0.18 panics if a host page lacks it; native unaffected
 - [serde_json transitive dep](serde_json_transitive_dep.md) — already in core's wasm32 tree via bevy_gltf; web-sys Element implies Node
-- [Nakama spike facts](nakama_spike_facts.md) — outgoing_queue_size 16, token 60s, leaderboards need server code, relayed matches unlabeled, ewebsock native 10ms send-poll + no NODELAY
-- [Backend abstraction review facts](backend_abstraction_review_facts.md) — FSM exact-match kills `{json}` events; wasm !Send; v1 no adapter hook; v2: stuck-Online on refresh fail, no cancel, Lua rt/Link gaps; public demo: eager factory, key precedence, github.io shared origin; v3a: RpcFunc hook never runs, game_rpc wrapper; v3a re-review: no clock in Backend trait, hidden-tab heartbeats, lobbies collection not denied; v3a-1: adapter ordering not guaranteed, fake never expires, started+trouble close; v3a-2 r2: per-user hb row deletes, ?username= at signup; v3a-2 code: uncancellable legacy renewal, leave has no lobby id
+- [Nakama spike facts](nakama_spike_facts.md) — outgoing_queue_size 16, token 60s, leaderboards need server code, relayed matches unlabeled
+- [Backend abstraction review facts](backend_abstraction_review_facts.md) — FSM exact-match, wasm !Send, adapter hooks, Online/heartbeat/lobby gaps across v1-v3a-2 reviews
 - [Shadow-map size facts](shadow_map_size_facts.md) — Bevy fixes/clamps directional size but not point (0/oversize = wgpu error); WebGL2 guarantees 2048 not 8192; 8192 = 1-1.5 GiB
 - [Compose layering facts](compose_layering_facts.md) — multi -f paths resolve vs first file, ports append, shared project name = down -v wipes dev DB; no .gitattributes, CRLF
 - [Device id binding facts](device_id_binding_facts.md) — fake-only ?backend= (same predicate as choose_backend); golden vector verified; blake3 zero delta; homelab probe 20-hex
-- [Item system facts](item_system_facts.md) — one-sided item move class; S1 panel set gaps; S3 push_front_all exception, BoundPanelEvents; S2b bag-size loader facts; S4 menu re-parent + menu_action handoff; S5 item held twice (fixed in S6); S6 unpinned Ui->Game edge, key-only handoff; container paging: TransferItem is the partial pattern, wheel also zooms
-- [Logging pipeline facts](logging_pipeline_facts.md) — DEFAULT_FILTER has symphonia/calloop too; RUST_LOG wins wholesale; tracing-wasm perf.mark per line; interpreters also log per action
-- [Web AudioContext facts](web_audio_context_facts.md) — glue captures AudioContext at module eval; cpal onended chain parks while suspended; 46 ms main-thread audio budget + no-resync bug; Buffered music retention; bevy 2d/3d/ui all pull audio; seam review: 4c set trap, factory-at-build, decode detaches; r2: two AudioState sites, Preload cannot tell music, Safari "interrupted", iOS session
-- [Replay seam facts](replay_seam_facts.md) — Beta 0.5 replay r1+r2: yaw in Update, tick reads pads, boot offset; r2: own RON loader (no truncation), lazy dialogue, CRLF hashes, old-world window; r3: join slot is a sim output, one Loading reason set, fixed-point yaw; r4: orbit_speed in CameraConfig+PartyCameraDef, no deny_unknown_fields, Replace hold term
+- [Item system facts](item_system_facts.md) — one-sided item move class; S1-S6 + container paging review findings
+- [Logging pipeline facts](logging_pipeline_facts.md) — DEFAULT_FILTER has symphonia/calloop too; RUST_LOG wins wholesale; tracing-wasm perf.mark per line
+- [Web AudioContext facts](web_audio_context_facts.md) — AudioContext capture, cpal suspend chain, main-thread budget, seam review traps, iOS/Safari states
+- [Replay seam facts](replay_seam_facts.md) — Beta 0.5 replay plan rounds 1-4 + P2 digest code review (single-use DebugIter, LatestDigest overwrite, P5 gaps)
