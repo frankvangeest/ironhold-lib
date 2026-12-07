@@ -417,6 +417,7 @@ Every code change follows this order. Steps 1–10 happen **on a `feature/{slug}
 16. **Post cleanup**
       - Do a cargo clean
       - Compact session. Prompt the user to do a /compact.
+      - Run the reflection in `planning/introspection.md` (see its "How to use"): record answers in `planning/introspections/YYYY-MM.md`, turn findings into backlog items, and update its "Last run" line.
 17. **Propose the next feature(s) to add to Active in the backlog** — one per available worktree.
 
 Do not start coding before the feature plan is finalized and reviewed.

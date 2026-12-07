@@ -44,7 +44,7 @@ Last run: _never_ (record as `<commit hash>, <YYYY-MM-DD>`)
 - Were there schema-breaking changes this release? Are all projects in `assets/projects/` migrated, and is the migration documented for designers?
 - Library updates: are there new versions, and are any blockers lifted (e.g. a new rapier release for the current bevy)? Which dependencies are blocking us?
 - Performance:
-  - What is the release `.wasm` size against the 50 MB target, the 95 MB warning and the 100 MB limit? Which dependencies or assets grew it most?
+  - What is the release `.wasm` size against the 95 MB warning and the 100 MB GitHub Pages limit? Which dependencies or assets grew it most?
   - Did frame time, first-frame time or memory growth regress in the heaviest demo projects (WebGL2 and WebGPU)? Do any systems allocate per frame?
   - Does any code assume threads, blocking I/O or compute shaders that break on WebGL2 or single-threaded WASM?
 - Ease of use:

@@ -15,6 +15,8 @@ planning/
       {name}.md
   investigations/          ← debug journals for bugs that need investigation before fixing
     {name}.md
+  introspection.md         ← post-release reflection questions (stable list; humans and agents may add)
+  introspections/          ← dated answers per run: YYYY-MM.md (date, commit hash, findings, backlog links)
 ```
 
 ---
