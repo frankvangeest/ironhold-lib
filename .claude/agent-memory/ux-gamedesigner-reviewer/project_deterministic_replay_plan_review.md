@@ -30,6 +30,12 @@ Open at r3 (check at P3a-2 / P3b-2 / P4b plan and impl reviews):
 - `ironhold replay info` (P4a-2) has no docs/15 section planned; ron_lint/asset scans must use the replay parser.
 - Which golden replays the release harness runs (all `replays/` folders or replay_demo only) is unstated.
 
+r4 (rev 4, 2026-12-07): Ready. Frank chose `orbit_sensitivity` (rad/px ~0.007, old/60) and drop-presses-during-hold.
+Carry to impl reviews: old-name error must name the new field + /60 rule (plain unknown-field text does not);
+orbit_speed lives in 4 prefabs.ron files + 14 docs/20 spots; docs/30 hold text must say what happens to HELD
+keys/sticks and UI clicks; docs/35 outline lacks a playback-controls section; Decision R2-5 text still says
+"IndexedDB/sessionStorage" (body says IndexedDB only).
+
 **Why:** replay is the first designer/QA-facing tool in Beta 0.5.
 **How to apply:** at each phase's plan/impl review, check the open bullets landed; see
 [[static-scene-mode-plan-review]] for the non-announcing hold precedent, [[real-pause-plan-review]] for pause.

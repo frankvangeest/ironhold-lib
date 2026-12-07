@@ -35,3 +35,9 @@ Round 3 (revision 3, S1 pulled forward; verdict Needs more design work, text-lev
 - f32 sums are not associative: "same total mouse motion over different frame splits gives bit-equal yaw" needs fixed-point (integer) accumulation in capture.
 
 **How to apply:** when this plan comes back (round 3) or its phases reach code review, check these are addressed; related: [[fixed-tick-pipeline-facts]], [[determinism-networking]], [[player-index-identity-facts]], [[static-scene-mode-facts]], [[asset-fetch-failure-handling]].
+
+Round 4 (revision 4, verdict Ready with text fixes):
+- `orbit_speed` lives in TWO schema structs: `CameraConfig` (`schema/player.rs` ~108) and `PartyCameraDef` (`schema/camera.rs` ~263, `#[serde(default)]` = 0.0). Neither has `deny_unknown_fields`, so a rename silently zeroes look unless both get it (or a validate rule).
+- First-person player yaw (`camera.rs` ~684) mixes mouse px * sensitivity with key/stick rate * `look_speed * dt` read from hardware in Update; moving yaw into the tick moves both terms.
+- Orbit camera yaw (`camera.rs:228`) and character yaw (`:282`, only while `character_rotate_*` held) are separate accumulations of the same mouse delta; movement is character-relative, so camera yaw is not sim input.
+- A per-frame derived hold predicate can release a tick-taken Replace hold early when the new scene asset is already resident; the Replace term must persist until teardown.

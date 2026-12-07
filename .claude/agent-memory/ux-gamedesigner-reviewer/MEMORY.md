@@ -19,7 +19,7 @@
 
 - [entity.attacked co-op attribution](project_npc_attacked_coop_attribution.md) — nearest-player rule documented only in docs/30 ~109; docs/20 NPC section silent
 
-- [Beta 0.5 replay plan review r1-r3](project_deterministic_replay_plan_review.md) — r3 open: orbit_speed scope+units (only it is x dt), no exit/speed UI, input during Loading hold
+- [Beta 0.5 replay plan review r1-r3](project_deterministic_replay_plan_review.md) — r4 Ready; impl checks: rename error text, held keys in hold, docs/35 controls section
 
 - [static_scene_mode plan+impl review](project_static_scene_mode_plan_review.md) — Static never announces; keep ?static=1 out of designer docs; PauseGame contract lives in 5 doc spots
 
