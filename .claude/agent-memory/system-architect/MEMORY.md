@@ -1,6 +1,6 @@
 # Memory Index — system-architect
 
-- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; R2 pickers; S1 review: raw .0 reads remain, digest lacks slot, 4 slot sites
+- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; R2 pickers; S1 r1/r2: 4 slot sites, pad seed = sorted order, party cam reads 1st prefab
 - [Scene-load window leak](scene_load_window_leak.md) — LoadScene clears at the action, teardown is frames later; old world ticks in between; clear at teardown too
 
 - [Update-side GlobalTransform staleness](update_side_globaltransform_staleness.md) — reading GlobalTransform in Update is now a bug class; `fresh_global_transform` helper

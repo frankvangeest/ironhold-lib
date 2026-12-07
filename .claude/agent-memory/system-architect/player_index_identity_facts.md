@@ -54,4 +54,16 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
 - 3rd_person_game_demo spawns its player by FSM `Spawn(prefab, id: "player_01")` on `scene.ready` (character select): a seats table that owns
   prefabs cannot express it. My recommendation: seat (device: inputs, pad) separate from character (prefab), players reference `seat:`.
 
+**S1 plan-review round 2 (2026-12-07, rev 2 at `80d250a`):**
+- Gamepad seed = position in the connected-pad list sorted by `Entity` (`input.rs` `sorted_gamepads`), NOT "first pad pressed";
+  the umbrella P3a-1 design also assumes pad order. A plan wording "gamepad: 1 = first pad pressed" is a semantic change.
+- Look keys are read only by a per-player `OrbitState` (`entity_spawner.rs` ~1399); `spawn_party_orbit_camera` ignores them, so a
+  seat's look keys in a party scene are inert (no per-scene override needed for correctness).
+- `spawn_party_orbit_camera(&first_cam, party, ..)` takes offset/radii/zoom/orbit_button from the FIRST player's prefab camera:
+  moving `party:` to the scene alone does not remove the first-player dependency. Dynamic split prefabs differ by `max_radius` 15 vs 9,
+  party vs split prefabs by orbit_button/zoom/radii, so the local_coop_demo prefab collapse is ~4-6, not ~10, without camera tuning.
+- `PendingPlayerConfig` (terrain-deferred) is a component on a placeholder entity with no `SpawnId`: invisible to `lowest_free_index`'s
+  scan and to the digest. Digest `pending_spawns` line hashes only spawn ids, not a queued player's slot.
+- Umbrella `beta_0_5_deterministic_replay.md` l.68 still says "S1 does not touch the digest code" (stale vs S1 Decision 5).
+
 Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-marker-gap]], [[determinism-networking]]
