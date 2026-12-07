@@ -17,7 +17,7 @@ Focus on the diff / recently changed code. Identify performance and compatibilit
 
 - **Single-threaded by default**: Browser WASM has no usable threads unless cross-origin isolation (COOP/COEP) and SharedArrayBuffer are configured. Flag any reliance on `std::thread`, `rayon`, Bevy's multi-threaded task pools, or parallel ECS schedules that assume worker threads. Assume the web build runs effectively single-threaded.
 - **No blocking I/O / no synchronous filesystem**: `std::fs`, blocking network, and synchronous sleeps do not work. All asset loading must go through Bevy's async asset pipeline. Flag any blocking call in `ironhold_core` that would be reached on the web path.
-- **Binary size**: The WASM blob is hard-blocked by GitHub Pages at 100 MB and the project warns at 95 MB (currently ~90.7 MB — very little headroom). 
+- **Binary size**: The WASM blob is hard-blocked by GitHub Pages at 100 MB and the project warns at 95 MB (currently ~32.8 MB after `wasm-opt -Oz`; see `docs/dev/wasm_best_practices.md`). 
 A binary size of 50 MB or blow is optimal. Flag new dependencies, monomorphization-heavy generics, large embedded assets, runtime decoders (e.g. AVIF/extra image formats), `format!`/panic-message bloat, and anything that inflates the release `.wasm`. Recommend `--release` size-optimized alternatives.
 - **Renderer backend**: The web build typically targets WebGL2 (and increasingly WebGPU where available). WebGL2 lacks compute shaders, has limited texture formats, no storage buffers, restricted instancing limits, and stricter uniform/attribute caps. Flag GPU code paths or wgpu features unsupported under WebGL2.
 - **GPU/WGSL alignment**: std140/std430 alignment mismatches that crash silently in the browser are a recurring class of bug — scrutinize any new uniform/storage struct.
@@ -42,7 +42,7 @@ Produce a concise report:
 - **Verdict**: one of `OK for web build`, `OK with minor concerns`, or `Web performance/compat issues — address before commit`.
 - **Critical** (incompatible or per-frame regressions): bulleted, each with location + consequence + fix.
 - **Concerns** (measurable but non-blocking): bulleted similarly.
-- **Binary-size note**: explicit call-out if the change adds deps or assets, with estimated impact given the ~90.7 MB current size and 95 MB warning threshold.
+- **Binary-size note**: explicit call-out if the change adds deps or assets, with estimated impact given the ~32.8 MB current size and 95 MB warning threshold.
 - **Nits**: optional micro-optimizations.
 
 If you cannot determine reachability or impact from the diff alone, ask one focused clarifying question rather than guessing.

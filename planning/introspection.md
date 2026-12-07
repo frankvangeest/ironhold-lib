@@ -44,7 +44,8 @@ Last run: _never_ (record as `<commit hash>, <YYYY-MM-DD>`)
 - Were there schema-breaking changes this release? Are all projects in `assets/projects/` migrated, and is the migration documented for designers?
 - Library updates: are there new versions, and are any blockers lifted (e.g. a new rapier release for the current bevy)? Which dependencies are blocking us?
 - Performance:
-  - What is the release `.wasm` size against the 95 MB warning and the 100 MB GitHub Pages limit? Which dependencies or assets grew it most?
+  - What is the release `.wasm` size against the 50 MB optimum for performance, the 95 MB warning and the 100 MB GitHub Pages limit? Which dependencies or assets grew it most?
+  - What is the runtime memory footprint (compiled module, wasm linear memory peak, decoded assets, GPU resources) on a real phone and on desktop, and does it grow over a long session? Compare with `docs/dev/wasm_best_practices.md` section 5. (Brotli only reduces transfer, not RAM.)
   - Did frame time, first-frame time or memory growth regress in the heaviest demo projects (WebGL2 and WebGPU)? Do any systems allocate per frame?
   - Does any code assume threads, blocking I/O or compute shaders that break on WebGL2 or single-threaded WASM?
 - Ease of use:

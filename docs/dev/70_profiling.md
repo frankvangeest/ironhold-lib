@@ -174,3 +174,5 @@ Completed" is the terrain build cost. If this is long (>1s), reduce the heightma
 1. Use browser DevTools Performance tab to identify frame spikes.
 2. Check that `WinitSettings` unfocused throttle is working (tab-hidden = 0 fps).
 3. Verify shadow `num_cascades` and `shadow_map_size` are set conservatively in the scene RON.
+
+See also: [wasm_best_practices.md](wasm_best_practices.md) for WASM size and memory budgets and the mobile-browser checklist.
