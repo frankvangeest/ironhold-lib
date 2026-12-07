@@ -43,4 +43,15 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
   Option<&PlayerIndex>), With<CharacterController>>`; R2 added a near-duplicate `player_spawn_ids`.
 - Camera slot now = `ActiveSplitSlotCount` at drain (executor -> drain in the same FixedUpdate chain, FIFO, so contiguous).
 
+**S1 seat-redesign plan-review (2026-12-07, at `3fcd930`):**
+- R2's accessor is NOT the only read path: ~10 raw `.0` reads remain (`owns_slot` `i.0 == n`, `is_primary_player`, HUD label `camera.rs` ~905,
+  ring colour+layer `target_indicator.rs` ~173/208, `input.rs` warn labels, `inventory.rs` ~338 and `item_actions.rs` ~64 `idx.map(|i| i.0)`), plus every
+  `PlayerConfig.player_index` use (ring layers, dup warnings, Spawn/Join). The gamepad SEED is `InputMap.gamepad_index`, not PlayerIndex.
+- `sim_digest.rs` does not hash PlayerIndex at all (only `PlayerTarget`): slot is tie-deciding sim state with no digest row.
+- Player slot is decided at 4 sites: scene-load collector (`spawn_scene_v2`, Update), terrain-deferred `spawn_player_when_terrain_ready`
+  (async terrain, wall-clock timing), executor `Action::Spawn`, executor `JoinPlayer`. Hot join only works in Grid split.
+- Split/party layout is read from the FIRST player's prefab `camera` block, so local_coop_demo prefabs differ by layout, not only by index/inputs.
+- 3rd_person_game_demo spawns its player by FSM `Spawn(prefab, id: "player_01")` on `scene.ready` (character select): a seats table that owns
+  prefabs cannot express it. My recommendation: seat (device: inputs, pad) separate from character (prefab), players reference `seat:`.
+
 Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-marker-gap]], [[determinism-networking]]

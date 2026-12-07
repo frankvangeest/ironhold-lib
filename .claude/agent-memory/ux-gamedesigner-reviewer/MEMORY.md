@@ -1,5 +1,6 @@
 # Memory Index
 
+- [Player seat S1 plan review r1](project_player_seat_redesign_s1_plan_review.md) — collapse needs split/party on scene; ids, char select, layouts, joinable undefined
 - [Item txn S2a plan+impl review](project_item_txn_s2_plan_review.md) — built-in msgs use raw stat key; no generic shop.no_room; transfer is partial; Fill Bag one-way
 - [Item use S3 plan+impl review](project_item_use_s3_plan_review.md) — do_actions:[] in one state kills built-in in ALL states; default not state/pause gated; co-op {self}=P1
 - [Item sell/destroy S4 plan+impl review](project_item_sell_destroy_s4_plan_review.md) — plan honoured; stale docs/20 lines, red No button, gold-max msg, prompt width

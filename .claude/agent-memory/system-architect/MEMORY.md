@@ -1,6 +1,6 @@
 # Memory Index — system-architect
 
-- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join index rules; query-order pickers; R2 code: action_bar .find(owns_slot) missed, 2 primary defs
+- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; R2 pickers; S1 review: raw .0 reads remain, digest lacks slot, 4 slot sites
 - [Scene-load window leak](scene_load_window_leak.md) — LoadScene clears at the action, teardown is frames later; old world ticks in between; clear at teardown too
 
 - [Update-side GlobalTransform staleness](update_side_globaltransform_staleness.md) — reading GlobalTransform in Update is now a bug class; `fresh_global_transform` helper
