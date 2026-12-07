@@ -47,15 +47,8 @@ impl Record {
     }
 }
 
-/// FNV-1a, 64 bit. A fixed algorithm so the same record hashes the same on every platform and in every process.
-pub struct Fnv(u64);
-impl Fnv {
-    pub fn new() -> Self { Fnv(0xcbf29ce484222325) }
-    fn byte(&mut self, b: u8) { self.0 ^= b as u64; self.0 = self.0.wrapping_mul(0x100000001b3); }
-    pub fn u64(&mut self, v: u64) { for b in v.to_le_bytes() { self.byte(b); } }
-    pub fn str(&mut self, s: &str) { self.u64(s.len() as u64); for b in s.bytes() { self.byte(b); } }
-    pub fn finish(&self) -> u64 { self.0 }
-}
+/// FNV-1a, 64 bit: the engine's implementation (`runtime::sim_digest`), so there is one.
+pub use ironhold_core::runtime::sim_digest::Fnv;
 
 /// The recorder's state, one per `App`.
 #[derive(Resource, Default)]
@@ -91,94 +84,19 @@ fn record_queue(queue: Res<ActionQueue>, mut rec: ResMut<Recorder>) {
     rec.pending_queued.extend(action_names(&queue));
 }
 
-fn stat_text(s: &ironhold_core::schema::stats::LiveStat) -> String {
-    let mods: Vec<String> = s.active_modifiers.iter().map(|m| format!("{}:{:?}", m.key, m.remaining_secs.map(f32::to_bits))).collect();
-    format!("{:08x}/{:08x}/cd{:08x}/{:?}/{mods:?}", s.current.to_bits(), s.effective.to_bits(), s.regen_cooldown.to_bits(), s.prev_threshold_states)
+/// Collects the engine digest's verbose rows (sorted entities, floats as bits, no `Entity` ids).
+struct RowSink(Vec<String>);
+impl ironhold_core::runtime::sim_digest::DigestSink for RowSink {
+    fn row(&mut self, _scope: &'static str, text: &str) {
+        self.0.push(text.to_string());
+    }
 }
 
-/// Builds the sim-state digest (sorted rows, floats as bits, no `Entity` ids).
+/// The sim-state digest as rows: the engine's `sim_digest::compute` with a row sink (D5 compares rows so a difference names the field).
 pub fn digest(world: &mut World) -> Vec<String> {
-    let mut rows: Vec<String> = Vec::new();
-    rows.push(format!("tick={}", world.resource::<SimTick>().0));
-    if let Some(s) = world.get_resource::<LogicState>() {
-        rows.push(format!("logic={}", s.0));
-    }
-    let mut ents: Vec<(String, Entity)> = world.query::<(Entity, &SpawnId)>().iter(world).map(|(e, id)| (id.0.clone(), e)).collect();
-    ents.sort();
-    for (id, e) in ents {
-        let er = world.entity(e);
-        let mut row = format!("ent[{id}]");
-        if let Some(t) = er.get::<Transform>() {
-            let _ = write!(row, " pos={:08x},{:08x},{:08x}", t.translation.x.to_bits(), t.translation.y.to_bits(), t.translation.z.to_bits());
-            let _ = write!(row, " rot={:08x},{:08x},{:08x},{:08x}", t.rotation.x.to_bits(), t.rotation.y.to_bits(), t.rotation.z.to_bits(), t.rotation.w.to_bits());
-        }
-        if let Some(f) = er.get::<EntityFsmState>() {
-            let _ = write!(row, " fsm={}", f.current);
-        }
-        if let Some(t) = er.get::<ironhold_core::capabilities::player::PlayerTarget>() {
-            let _ = write!(row, " target={:?}", t.0);
-        }
-        if let Some(n) = er.get::<ironhold_core::capabilities::npc::NpcAgent>() {
-            let _ = write!(row, " npc={:?}/wp{}", n.state, n.current_waypoint);
-        }
-        if let Some(sm) = er.get::<StatMap>() {
-            for (k, s) in sm.0.iter() {
-                let _ = write!(row, " stat.{k}={}", stat_text(s));
-            }
-        }
-        if er.contains::<ironhold_core::runtime::scene_manager::GameplayHidden>() {
-            row.push_str(" gameplay_hidden");
-        }
-        if let Some(inv) = er.get::<Inventory>() {
-            let _ = write!(row, " inv={:?}", inv.slots);
-        }
-        rows.push(row);
-    }
-    if let Some(g) = world.get_resource::<ironhold_core::schema::stats::LoadedStats>() {
-        for (k, v) in g.0.iter() {
-            rows.push(format!("global_stat[{k}]={}", stat_text(v)));
-        }
-    }
-    if let Some(t) = world.get_resource::<ironhold_core::capabilities::action_bar::CurrentTarget>() {
-        rows.push(format!("current_target={:?}", t.0));
-    }
-    if let Some(w) = world.get_resource::<SceneReadyWatermark>() {
-        rows.push(format!("watermark={w:?}"));
-    }
-    if let Some(u) = world.get_resource::<ironhold_core::capabilities::inventory::LoadedInventoryUi>() {
-        rows.push(format!("open_panels={:?}", u.open_panels));
-    }
-    if let Some(c) = world.get_resource::<ironhold_core::capabilities::inventory::LoadedContainerUi>() {
-        // The container's `SpawnId`, never its `Entity`.
-        let id = c.active_container.and_then(|e| world.get::<SpawnId>(e)).map(|s| s.0.clone());
-        rows.push(format!("active_container={id:?}"));
-    }
-    if let Some(inv) = world.get_resource::<PlayerInventory>() {
-        rows.push(format!("player_inv={:?}", inv.slots));
-    }
-    if let Some(vars) = world.get_resource::<GameVariables>() {
-        // std HashMap: sort the keys (never iterate it as is).
-        let mut kv: Vec<(&String, &String)> = vars.0.iter().collect();
-        kv.sort();
-        for (k, v) in kv {
-            rows.push(format!("var[{k}]={v}"));
-        }
-    }
-    if let Some(reg) = world.get_resource::<SpawnRegistry>() {
-        rows.push(format!("registry counter={} ids={:?}", reg.counter, reg.entities.keys().collect::<Vec<_>>()));
-    }
-    if let Some(q) = world.get_resource::<DelayedEventQueue>() {
-        let v: Vec<String> = q.0.iter().map(|(t, n)| format!("{:08x}:{n}", t.to_bits())).collect();
-        rows.push(format!("delayed={v:?}"));
-    }
-    if let Some(q) = world.get_resource::<ironhold_core::runtime::PendingEntitySpawns>() {
-        let v: Vec<&str> = q.0.iter().map(|s| s.spawn_id.as_str()).collect();
-        rows.push(format!("pending_spawns={v:?}"));
-    }
-    if let Some(c) = world.get_resource::<ironhold_core::runtime::sim_clock::SimClock>() {
-        rows.push(format!("clock={c:?}"));
-    }
-    rows
+    let mut sink = RowSink(Vec::new());
+    ironhold_core::runtime::sim_digest::compute(world, Some(&mut sink));
+    sink.0
 }
 
 /// Closes the tick: digest, the executed log, and one `Record` when anything happened. A held control tick that did nothing is not

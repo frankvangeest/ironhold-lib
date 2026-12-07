@@ -84,6 +84,17 @@ drained ungated (`CollisionEventQueue`, `NpcHitQueue`) or an in-body gate; the o
 Rapier's `CollisionEvent`s go through `CollisionEventQueue` (`capabilities/physics.rs`): drained ungated at the head of every tick, read by
 `collectible`/`trigger_zone`, cleared only after an active tick, dropped by a Replace-mode load.
 
+## The sim digest (`sim_digest.rs`)
+
+`sim_digest::compute(world, sink)` hashes the simulation state (Beta 0.5 P2, `planning/features/sim_digest_engine.md`): FNV-1a streamed through `fmt::Write`, a **logic lane** and a **physics lane** (transform and velocity bits), one sub-hash per `Section`. It is **opt-in**: `SimDigestConfig.enabled` is off by default and `sim_digest_system` (`FixedLast`) only runs when it is on, so the disabled path allocates nothing. Rules:
+
+- No `Entity` id, query order, `DefaultHasher` or rounded float may reach a hash. Entities are visited sorted by `SpawnId`, maps are sorted, floats are `to_bits`.
+- A new sim field goes in `compute` through `row.field(Section, name, format_args!(..))` or `w.line(..)`, in the section (and so the lane) it belongs to, with a test that changes only that field. The pinned golden hash in `sim_digest_tests.rs` is bumped on purpose when the encoding changes (a replay's stored checkpoints change with it).
+- A `DigestSink` only receives text; passing one must never change a hash (a test pins it). A value formatted by `format_args!` is formatted twice in verbose mode (hash, then text), so it must format the same way both times: use `DebugIter` (re-entrant), never a single-use iterator.
+- Framing bytes (`0x1f`, `0x1e`, escape `0x1b`) inside a value are escaped; every entity's presence is hashed into `registry`; entities with equal `SpawnId` are ordered by a hash of their own values.
+- **Cost when enabled:** about 5 us per entity per tick on wasm32 (a reviewer's estimate, not measured): for tests and the harness, not always-on web use. `LatestDigest` keeps only the last tick of a frame and a held tick overwrites it with `active: false`; P4a's checkpoint consumer runs in `FixedLast` after `sim_digest_system` (or drains a buffer).
+- Bump `DIGEST_FORMAT_VERSION` and the golden hash together when the encoding, field set or section list changes.
+
 ## Online backend (`backend.rs`)
 
 - The contract lives here (`Backend` poll trait, `BackendRequest`/`BackendEvent`, `FakeBackend`); adapters live in their own crate and

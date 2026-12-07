@@ -113,6 +113,9 @@ Mitigations:
 - Never use a dynamically-generated spawn id (auto-generated or `{new_id}`-derived) as a save-file or network-sync key: key on something author-stable
   instead (prefab key + a designer-authored slot id).
 
+### The engine-owned sim digest (Beta 0.5 P2) 🧪
+`runtime/sim_digest.rs` hashes the simulation state in a **logic lane** and a **physics lane** (transform and velocity bits) with a sub-hash per section, streaming FNV-1a (no row strings unless a `DigestSink` is passed). It is opt-in (`SimDigestConfig.enabled`, off by default; the system runs in `FixedLast` and writes `LatestDigest`) and is what replay checkpoints (P4a), the cross-platform harness (P6) and the snapshot stub (P5) will compare. The D5 recorder below calls it with a row sink. The full rewrite of this page, including the claims that overreach, is Beta 0.5 P7.
+
 ### The two-`App` determinism smoke test (D5) 🧪
 `crates/ironhold_core/tests/two_app_determinism_tests.rs` (recorder and perturbations in `tests/support/determinism.rs`) runs one scripted scenario in
 several fresh `App`s that differ only in things that must not matter, and compares a per-tick record:
@@ -121,8 +124,8 @@ several fresh `App`s that differ only in things that must not matter, and compar
   idle held frames never shows): the events the interpreters read (through `collect_step_events` with the `SceneReadyWatermark`, so a `scene.ready`
   step is in interpretation order), a snapshot of the `ActionQueue` just before the executor (`queued`), the actions the executor dispatched
   (`executed`, from the opt-in `ExecutedActionLog` resource: it includes what `UseItem` front-inserts inside the drain, and also actions it then refused or deferred), and a digest of sim state
-  (transforms, FSM states, NPC state, stats with modifiers and thresholds, global stats, inventories, targets, open panels and the active container,
-  `GameVariables` with sorted keys, the spawn registry and counter, delayed events, pending spawns, the clock; **not** velocities, `ActiveDialogue`,
+  (from the engine's `runtime/sim_digest.rs` since Beta 0.5 P2, as rows: transforms with scale, velocities, FSM states, NPC state, stats with modifiers and thresholds, global stats, inventories, targets, open panels and the active container,
+  `GameVariables` with sorted keys, the spawn registry and counter, delayed events, pending spawns, the clock, and whether the scene-ready point is stamped (not the message counts); **not** `ActiveDialogue`,
   the merchant stock, cooldowns or entities without a `SpawnId`). Floats are compared as bits; no `Entity` id may appear. `Record::hash` is FNV-1a over a canonical encoding, never `DefaultHasher`.
 - **Perturbations**, applied **every tick** (a one-shot perturbation is undone by the first component or spawn the script adds: the despawn-timer and spawn-burst
   scenarios were green by construction until this was fixed): P1 re-appends every `SpawnId` entity's table row (insert then remove an inert marker; seed 0 is a

@@ -135,7 +135,7 @@ pub struct DebugState {
 /// Keys are arbitrary strings; any action executor can write here.
 /// UI labels with `bind: Some("key")` read from this map every frame.
 #[derive(Resource, Default)]
-pub struct GameVariables(pub std::collections::HashMap<String, String>); // det: lookup-only
+pub struct GameVariables(pub std::collections::HashMap<String, String>); // det: order-independent (lookups, and `sim_digest` sorts the keys before hashing)
 
 /// Placed on a UI `Text` entity by `scene_loader` when the label definition has a
 /// `bind` field. Every frame `update_dynamic_labels_system` writes the current value
@@ -289,6 +289,8 @@ impl Plugin for GamePlugin {
             .add_plugins(crate::runtime::sim_tick::SimTickPlugin)
             // `SimInput`: polled edges latched across frames for the fixed-tick readers (fixed-tick plan, Phase 2).
             .add_plugins(crate::runtime::sim_input::SimInputPlugin)
+            // The opt-in engine-owned state digest (`SimDigestConfig`, off by default; Beta 0.5 P2).
+            .add_plugins(crate::runtime::sim_digest::SimDigestPlugin)
             .add_plugins(crate::runtime::backend::BackendPlugin)
             .add_plugins(capabilities::action_bar::ActionBarPlugin)
             .add_plugins(capabilities::targeting::TargetingPlugin)

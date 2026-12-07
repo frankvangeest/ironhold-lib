@@ -1,6 +1,6 @@
 # Feature: Engine-owned sim digest (Beta 0.5, phase P2)
 
-_Status: Ready (design reviewed in the umbrella plan, rounds 1-4, Decision 4; this file is the phase detail)_
+_Status: Done (2026-12-07, `2094fa0`; design reviewed in the umbrella plan, rounds 1-4, Decision 4; this file is the phase detail)_
 _Planned at: `a19bf79` (2026-12-07)_
 
 Phase P2 of `planning/features/beta_0_5_deterministic_replay.md`. Promotes the D5 recorder's digest (`tests/support/determinism.rs`, test-only) into the engine so a replay checkpoint, the cross-platform harness (P6) and the snapshot stub (P5) all hash the same thing. No schema, RON, or designer-visible change. No dependency on S1.
@@ -17,15 +17,17 @@ Phase P2 of `planning/features/beta_0_5_deterministic_replay.md`. Promotes the D
 
 ```rust
 pub struct SimDigestConfig { pub enabled: bool }       // resource, default off
-pub struct DigestReport { pub tick: u64, pub logic: u64, pub physics: u64, pub sections: Vec<(&'static str, u64)> }
-pub trait DigestSink { fn row(&mut self, lane: Lane, text: &str); }   // verbose/bisect only
+pub struct DigestReport { pub tick: u64, pub active: bool, pub logic: u64, pub physics: u64, pub sections: Vec<(&'static str, u64)> }
+pub const DIGEST_FORMAT_VERSION: u32 = 1;              // stored in a replay header (P4a)
+pub trait DigestSink { fn row(&mut self, scope: &'static str, text: &str); }   // verbose/bisect only; scope = "entity" or a section name (an entity row mixes lanes)
 pub fn compute(world: &mut World, sink: Option<&mut dyn DigestSink>) -> DigestReport;
+pub fn compute_with(world, &mut EntityIds, sink) -> DigestReport;   // the system keeps its QueryState
 pub struct LatestDigest(pub Option<DigestReport>);     // resource, written by the system
 ```
 
-- `sim_digest_system` (exclusive, `FixedLast`) runs `compute(world, None)` and stores `LatestDigest` **only when `SimDigestConfig.enabled`**; the system is always registered but returns immediately when disabled (one resource read per tick; no allocation).
-- A `DigestWriter` does the hashing: typed methods (`u64`, `bits_f32`, `str`, `opt`) feed FNV-1a (little-endian, length-prefixed strings, the same algorithm as D5's `Fnv`) straight into the lane and section hashes. **No `String` is built unless a sink is present**; with a sink, the same calls also format the row text, so the hash path and the verbose path cannot drift apart.
-- Entities are visited sorted by `SpawnId` (never query order). Two entities with the same `SpawnId` (a bug elsewhere) tie-break by a count fold, and the digest does not read `Entity` ids. Maps are sorted (`GameVariables` is a std `HashMap`: sort keys).
+- `sim_digest_system` (exclusive, `FixedLast`) runs `compute_with` and stores `LatestDigest` **only when `SimDigestConfig.enabled`** (`run_if`: one resource read per tick when disabled, no allocation). It also runs in a held (control) tick, where `DigestReport::active` is `false` and `tick` is unchanged; `LatestDigest` keeps only the last tick of a frame, so P4a's consumer runs in `FixedLast` after it or drains a buffer.
+- A `DigestWriter` does the hashing: values are written through `fmt::Write` (`format_args!`, floats as `to_bits` hex, composite values through `Debug`) straight into FNV-1a (the same algorithm as D5's `Fnv`) for the lane and section hashes; framing bytes inside a value are escaped. **No `String` is built unless a sink is present**; with a sink, the same calls also format the row text, so the hash path and the verbose path cannot drift apart.
+- Entities are visited sorted by `SpawnId` (never query order). Two entities with the same `SpawnId` (a bug elsewhere) are ordered by a hash of their own values and counted in `registry`; every entity's presence is hashed into `registry`; the digest never reads `Entity` ids. Maps are sorted (`GameVariables` is a std `HashMap`: sort keys).
 - Floats are `to_bits` integers (never `{:?}`, never rounded).
 - Rows keep the D5 text shape (`ent[<id>] pos=... target=... stat.x=...`, `var[k]=v`, `tick=`, `logic=`, ...), so the D5 tests that grep rows (`ent[snake_01]`, `target=Some`) keep working.
 - New versus D5: velocities, scale, and the derived ready-stamped row replacing the watermark message counts (counts are an artefact of how many events a machine emitted before the stamp and must not be in a cross-machine checkpoint).
@@ -57,8 +59,14 @@ pub struct LatestDigest(pub Option<DigestReport>);     // resource, written by t
 
 ## Playtest (step 8)
 
-Nothing designer-visible changes and the digest is off in `play.html`, so the playtest is a regression smoke on the paths the digest reads: `3rd_person_game_demo` (main scene: walk, target a monster with Tab, open the chest, load a second scene) and `local_coop_demo` room8 (join P2). Expect identical behaviour to `integration` and no console errors. The digest itself is verified by the D5 tests, not by hand.
+Nothing designer-visible changes and the digest is off in `play.html`, so the playtest is a regression smoke on the paths the digest reads (transform, velocity, FSM, NPC, stats, inventory, targets, variables, registry, delayed events, clock). Mapping, checked by grep on 2026-12-07: `3rd_person_game_demo` `main.scene.ron` has `zombie_01` and `chest_01` and its `logic/state_machine.ron` has `LoadScene` (start menu, character select, options, pause); `local_coop_demo` `room8` has `join_prefab_keys` and the `join` button. Expect behaviour identical to `integration` and no console errors. The digest itself is verified by `sim_digest_tests` and the D5 two-app tests (20 digest tests, 9 of 9 mutations killed), not by hand.
 
 ## Out of scope (other phases)
 
 The replay format and checkpoint stream (P4a), `#debug-state` digest output (P6), the snapshot field list reuse (P5), `DigestContributor` per capability (redesign candidate).
+
+## Results (code review, 2026-12-07)
+
+- Review found one real bug before merge: the verbose text of three list-valued rows (registry ids, delayed queue, pending spawns) came out empty because a single-use iterator was formatted twice (hash, then text), which would have made the D5 tests blind to those fields. Fixed with a re-entrant `DebugIter` and a test that reads the rows.
+- Also fixed from review: framing bytes escaped, entity presence hashed into `registry`, duplicate-id ordering by value, `LogicState` moved to the `fsm` section, `active` flag and `DIGEST_FORMAT_VERSION`, the golden world widened to one value per `Debug`-hashed kind, no `String` built per stat or delayed event, the query state cached.
+- Logged to the backlog (P2 follow-ups): per-tick digest stream, explicit typed encoding instead of `Debug`, `DigestContributor`, `every_n_ticks`, hashing the id once per row, P5 coverage gaps.

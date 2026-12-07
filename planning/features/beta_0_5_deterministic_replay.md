@@ -1,6 +1,6 @@
 # Feature: Beta 0.5 completion, replay capture and playback, determinism harness (umbrella plan)
 
-_Status: Ready (plan-review rounds 1-4 done; Frank answered every decision 2026-12-06/07; both round-4 reviewers said Ready, their text fixes are folded in)_
+_Status: In Progress (P2 Done 2026-12-07, `2094fa0`; the other phases Queued). Plan-review rounds 1-4 done; Frank answered every decision 2026-12-06/07; both round-4 reviewers said Ready, their text fixes are folded in_
 _Planned at: `1207e83` (2026-12-06)_
 
 Umbrella for the open items of the roadmap's "Beta 0.5, Deterministic Tick + Replay" (`docs/dev/50_roadmap_and_milestones.md`). Frank, 2026-12-06: finish Beta 0.5 **including the cross-platform harness**, bump the beta, then the web-audio refactor (`web_audio_decoupling.md`), then `/release`, then networking. Each phase below is its own branch, plan section and `/ship-feature` run; this file holds the shared design and the order.
@@ -42,7 +42,7 @@ Closed risks (round 2): model-load timing is not a sim risk (`GameplayHidden` is
 
 | # | Phase | Size | Depends on |
 |---|---|---|---|
-| P2 | Engine-owned state digest: promote D5's recorder digest into `runtime/sim_digest.rs`, opt-in, streaming FNV (no `String` rows per tick; rows only in verbose/bisect mode via a `DigestSink`), **logic lane** (events, actions, FSM, variables, inventories, spawn registry) and **physics lane** (transform and velocity bits), per-section sub-hashes; derived "ready stamped" row instead of watermark message counts; velocities added | M | none |
+| P2 **(Done, `2094fa0`, 2026-12-07)** | Engine-owned state digest: promote D5's recorder digest into `runtime/sim_digest.rs`, opt-in, streaming FNV (no `String` rows per tick; rows only in verbose/bisect mode via a `DigestSink`), **logic lane** (events, actions, FSM, variables, inventories, spawn registry) and **physics lane** (transform and velocity bits), per-section sub-hashes; derived "ready stamped" row instead of watermark message counts; velocities added | M | none |
 | S1a | **Player seat redesign, internal half** (pulled forward, Decision R2-1 = C): `PlayerIndex` splits into a unique session `PlayerSlot` and a machine-local `LocalSeat` behind R2's accessor (renamed so it does not collide with the `PlayerSlot` type); absorbs R2 follow-ups (1) lowest free seat that has an entry, (2) one "can another player join?" predicate, (5) deferred despawns counted in the lowest-free rule. **Its own plan file** (`planning/features/player_seat_redesign_s1.md`, S1a and S1b) and its own plan-review before any code | L | none (may run parallel to P2) |
 | S1b | **Seat redesign, designer half:** scene `seats:` table, numbering from 1, `p1`..`p4` aliases, `seat:` replacing `owner_player`; the `validate` checks; `local_coop_demo` migration; `docs/20` "Players and seats", `docs/15` rows | L | S1a |
 | P3a-1 | Device routing into capture: the `SimCommand` enum (**types only, no serde**), device frames keyed by `PadToken`, pad connect/disconnect as explicit commands, `InputMap` stays in the tick and routes to slots; the graph-access guard test | L | P2, S1a, S1b |

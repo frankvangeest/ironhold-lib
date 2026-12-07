@@ -6,6 +6,7 @@ pub mod scene_manager;
 pub mod input;
 pub mod schedule;
 pub mod sim_clock;
+pub mod sim_digest;
 pub mod sim_input;
 pub mod sim_tick;
 pub mod model_spawner;
