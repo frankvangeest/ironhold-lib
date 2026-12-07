@@ -1,22 +1,20 @@
 ---
 name: player-seat-redesign-s1-plan-review
-description: Plan-review r1+r2 (2026-12-07) of player_seat_redesign_s1 - hybrid adopted (project seat keys, scene seats/split, entity seat:); r2 open: whole InputMap leaves prefab vs migration text, .project.ron parse hang, seats_share_key vs shared F/Tab defaults
+description: Plan-review r1-r3 (2026-12-07) of player_seat_redesign_s1 - hybrid adopted (project seat_inputs:, scene seats: open-only, entity seat:); r3 Ready with text fixes: controls: placement, seats_share_key exemptions, migration lines inaccurate vs real RON, keyboard join now auto-binds pad N
 metadata:
   type: project
 ---
 
-Plan-review of `planning/features/player_seat_redesign_s1.md`. r1 verdict Needs more design work; Frank accepted all r1 recs, plan rev 2 adopts the architect HYBRID (project `seats:` = keys+pad per seat; scene `seats:` = starts-empty join seats + scene `split:`/`party:`; players stay in `entities:` with `seat:` or `Spawn(.., seat:)`). r2 verdict: Needs more design work (text gaps, not the concept).
+Plan-review of `planning/features/player_seat_redesign_s1.md`. r1/r2 Needs more design work; Frank accepted all recs (Decisions 1-19). r3 (rev 3, commit db94814): **Ready**, with text fixes to land before S1b-1 coding (no further round needed).
 
-r1 findings now resolved in text: collapse claim (layout moves to scene, honest ~10 count), player ids kept, char select via Spawn seat:, layouts location (project), starts_empty naming, explicit seat: entries, implicit_some, 1-based pads. Partial: docs/15 re-point list (misses camera_mode_nested_split_party, unsupported_join_prefab, unreachable_join_slot, join spawn-point missing_reference, movement_key_slot_collision, mouse_button_shared_binding, same_player_gamepad_duplicate_key, action_slot_item_other_player, assignable_slot_other_player).
+r3 open items to check at S1b-1 impl review:
+- Prefab `controls:` spelling after the move still undefined. Today it is INSIDE `inputs:` (first_person_starter `inputs: (controls: FirstPerson, ..)`), and "all InputMapDef fields move to seat_inputs" literally includes it.
+- `seats_share_key` text says "two seats bind one key" but Decision 15 keeps `interact` (default KeyF) shared; needs explicit exemptions (interact, gamepad buttons, mouse buttons) or it fires on every local_coop room.
+- Plan line ~91 still says implicit p1 gets "default keys" (contradicts ~79 "project p1 entry").
+- Migration lines vs real RON: single-player projects carry NO player_index/inputs (no-op); camera_modes 4 prefabs have only default WASD/Space inputs (delete); entity_logic_demo only defaults + gamepad_index 0 (delete or keep as teaching sample); 3rd_person has THREE player Spawns (fallback scene.ready:main in start_menu state + 2 spawning_*), and 3 prefabs incl player_warrior.
+- local_coop per-seat keys are consistent across all ~20 prefabs (good); party prefabs lack look keys and target_next; P3/P4 need new target_next keys (P3 uses IJKL U O H Y; P4 numpad).
+- `gamepad:` defaults to seat number => keyboard join (room8 KeyG) of p3 now auto-binds connected pad 3; room8 comment says "G joins keyboard-only, no pad". Behaviour change must be documented or starts_empty seats should default to captured-pad-only.
+- Only 2 of ~18 validate message texts written; S1a duplicate-slot warning text promised "in tasks" but absent. docs/15 needs old->new check-name mapping (duplicate_gamepad_index, duplicate_player_index, unsupported_join_prefab [also primitive refusal], unreachable_join_slot, gamepad_key_without_gamepad_index meaning changes when gamepad defaults on).
+- seat_inputs sample writes left/right KeyA/KeyD: copied into a FirstPerson project it overrides strafe scheme; blank_project example should list only non-default keys.
 
-r2 findings to re-check at implementation:
-- Decision 2 ("prefab keeps only controls:") means ALL InputMap fields leave the prefab (run_mode, target_range, deadzone, gamepad_* buttons, strafe_mouse_button); migration line "single-player: delete gamepad_index/player_index, nothing else" contradicts it (3rd_person x3, camera_modes x4, entity_logic_demo, first_person_starter carry inputs:). Spelling of prefab `controls:` after the move undefined.
-- Implicit p1 must read the project's p1 seat config (3rd_person needs target_next KeyT); plan says "default keys".
-- Keys in .project.ron: a .project.ron parse failure still hangs loading forever (backlog Bugs ~l.50); SeatRef typo there = black screen. Recommend fix as S1b prerequisite.
-- seats_share_key on RESOLVED keys flags local_coop_demo's shared KeyF interact / Tab target defaults for all 4 seats; migration must assign per-seat keys. Collision checks must only count seats filled in that scene (room3 KeyL slot vs p3 right KeyL).
-- Seat keys override per-prefab scheme: FPS prefab + seat p2 arrows -> p2 strafes on scheme-default KeyA.
-- party_binds_look_keys would fire unfixably on any project with party+split rooms; look keys appear inert under Party camera (OrbitState only) - needs verification; drop the check, no per-scene override in S1b.
-- Two different `seats:` fields (project vs scene) -> rename project one (e.g. `seat_inputs:`); scene entries can only be starts_empty:true (redundant flag).
-- S1a duplicate-index warning text referenced but absent; no validate message texts written.
-
-**How to apply:** in r3/impl review check each bullet has a decision; migrated RON samples for room3/room8/3rd_person in my r2 report. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]].
+**How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].

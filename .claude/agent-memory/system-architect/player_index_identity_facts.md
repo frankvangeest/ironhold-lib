@@ -66,4 +66,12 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
   scan and to the digest. Digest `pending_spawns` line hashes only spawn ids, not a queued player's slot.
 - Umbrella `beta_0_5_deterministic_replay.md` l.68 still says "S1 does not touch the digest code" (stale vs S1 Decision 5).
 
+**S1 plan-review round 3 (2026-12-07, rev 3 at `db94814`):** BF1-BF5 resolved in text and code-consistent. New:
+- `reset_scene_bound_queues` runs at BOTH the executor `LoadScene` arm and the Replace teardown; clearing `PlayerSlots` (live+reserved) at the
+  arm leaves old live players with no entry during the old-world window ([[scene-load-window-leak]]). Arm: drop reservations only; teardown: clear all.
+- Decision 14's "same id" exception: `SpawnRegistry` id reuse orphans the old entity, so a same-id Spawn into a LIVE (not despawning) occupant = 2 live same slot.
+- `CameraConfig` (schema/player.rs) has no `deny_unknown_fields` (PrefabDef does): a stale `split:` on a prefab camera is silently ignored at runtime.
+- `InputMap.gamepad_index` defaults to `None` today; "gamepad defaults to seat number" makes every single-player project bind pad 1.
+- `sorted_gamepads` sorts by `Entity::index()` (recyclable), so "connect order" is approximate after a disconnect.
+
 Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-marker-gap]], [[determinism-networking]]
