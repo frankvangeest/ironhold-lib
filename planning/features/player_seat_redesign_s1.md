@@ -141,7 +141,7 @@ Non-blocking items for docs/20: `starts_empty: true` is required on every scene 
 
 ## Tasks (refined after round 3)
 
-- [ ] S1a (message text written with the code): `PlayerSlots` resource and reservation at all four sites, `PlayerSlot`/`LocalSeat` (replace `PlayerIndex`), `can_join()`, accessor completion and rename, `Section::Player` digest row, tests per spawn path (mutation-checked), docs; own `/ship-feature` run
+- [x] S1a (Done 2026-12-08, `feature/player_seat_s1a`; message text written with the code): `PlayerSlots` resource and reservation at all four sites, `PlayerSlot`/`LocalSeat` (replace `PlayerIndex`), `can_join()`, accessor completion and rename, `Section::Player` digest row, tests per spawn path (mutation-checked), docs; own `/ship-feature` run
 - [ ] S1b-0: fix the `.project.ron` parse hang (backlog Bugs) with a failed-load screen
 - [ ] S1b-2: camera layout (`split:`/`party:`) to the scene; migrate the layout; own run
 - [ ] S1b-1: `seat_inputs:`, scene `seats:`, `seat:` on entities/`Spawn`/the three owner sites, removals, `validate` and fixtures, per-project migration lines (see Migration), docs, `blank_project` example; own run
@@ -158,7 +158,7 @@ Engine paths touched: `PlayerSlots` reservation at scene load, `JoinPlayer` (low
 
 Checklist (run `python serve.py` from the feature worktree; dev build with inspector is already built):
 
-1. `local_coop_demo`, start, walk P1 and P2 through rooms 2-7: both players spawn, both split viewports show, bars and the "P1"/"P2" labels are right.
+1. `local_coop_demo`, start, walk P1 and P2 through rooms 2-7: both players spawn (room 2 uses the shared party camera, not a split), bars and the "P1"/"P2" labels are right.
 2. Room 8: press G (keyboard join): a third viewport appears, the new player moves with IJKL and is labelled P3. Press G again: P4 (numpad keys). The "Press G ... to join" prompt disappears after the 4th join (`coop.lobby_full`).
 3. Room 8 edge: with 4 players, press G again: nothing happens (no 5th player, no crash). Check the browser console for warnings.
 4. Room 8 gamepad (if you have a pad): A / Cross on an unclaimed pad joins and binds that pad to the new player.
@@ -166,5 +166,7 @@ Checklist (run `python serve.py` from the feature worktree; dev build with inspe
 6. Room 8 to room 7 and back (Replace loads): the player count resets to the scene's 2 players, the prompt is visible again, and join works again.
 7. Room 9 / 10: own-viewport rings still follow the right player (P1 and P2 each see their own).
 8. `3rd_person_game_demo`: start, pick a character, move, no console errors; the death animation and other `player_01` rules still work.
+
+Result (Frank, 2026-12-08): everything passed, keyboard join with G works. **Not tested: the gamepad join (checklist item 4) and the gamepad bind on a joined player.** No pad was available. It is to be tested later: at the S1b-1 playtest (`gamepad:` defaults, a `starts_empty` seat binds the pad that pressed join) and in the P3a-1 input playtest, both with a real pad; a backlog item tracks it.
 
 Pass criteria: no console errors or warnings about player_index or slots in rooms 2-11; labels and viewports match the players.
