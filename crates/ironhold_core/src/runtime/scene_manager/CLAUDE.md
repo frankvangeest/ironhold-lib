@@ -168,7 +168,7 @@ as bare params.
 <!-- b:247 -->
 ## Every player entity must carry `PlayerTarget`
 
-`action_bar_input_system` queries `(&SpawnId, &PlayerTarget, Option<&PlayerIndex>)` over `CharacterController` entities,
+`action_bar_input_system` queries `(&SpawnId, &PlayerTarget, Option<&PlayerSlot>)` over `CharacterController` entities,
 so a player built without `PlayerTarget` silently drops out of the match and **that player's whole action bar never
 fires**. Every player-construction site inserts it today; re-check all of them whenever you touch player construction
 (`docs/dev/player-spawn-sites.md`).
@@ -272,6 +272,7 @@ and drain happen in the same tick. A Replace load has an **old-world window** (`
 world keeps ticking until `spawn_scene_v2` tears it down, and that teardown waits (`ReplaceLoad`) until a tick has read the request's `scene.unloading`/`scene.requested`.
 `reset_scene_bound_queues` (delayed events, `PendingEntitySpawns`, queued particles, the pool) runs at the `LoadScene` arm **and** at the teardown, so a `Spawn` queued after `LoadScene` in the
 same list never reaches the new scene; an overlay load is refused while a Replace load is pending. Anything new that holds scene-bound state in a queue joins that helper.
+**`PlayerSlots` (S1a)** is released through the same two call sites, but not in the same way: the `LoadScene` arm (through `reset_scene_bound_queues`) drops only the **reserved** slots (the queued spawns just dropped; a terrain-deferred player not yet spawned), because the old world keeps ticking and its live players keep their slots until the teardown, where `spawn_scene_v2` clears the live entries too (`ReplaceTeardownParams`). Every player-spawn site decides its slot through `PlayerSlots` (`docs/dev/player-spawn-sites.md`); `Action::Despawn` of a player frees its slot at once so a same-step respawn keeps slot 0.
 
 <!-- b:1657.rule -->
 ## Component parity: dynamic spawns match scene-placed entities
@@ -328,7 +329,7 @@ one at a time (a `get_mut`, or a scan by `SpawnId` for a container), so no two `
 emits its failure events and never its success event; `BuyItem` orders its ops stock, gold, item so "sold out" wins.
 Currency is resolved in one place (`item_txn::resolve_stat_source`: the primary player's own `StatMap`, else the pool) for the
 shop, `AddItem`, Take All, the action bar and the gold footer, and "the player" is `item_txn::pick_primary_player` (lowest
-`PlayerIndex`, a player without one counting as 0 like `targeting::is_primary_player`; `PlayerInventory.player_spawn_id` is only a fallback; the action bar resolves a slot's cost against its own owner, not the primary player). Merchant stock is `MerchantStockState`, runtime state keyed
+`PlayerSlot`, a player without one counting as 0 like `targeting::is_primary_player`; `PlayerInventory.player_spawn_id` is only a fallback; the action bar resolves a slot's cost against its own owner, not the primary player). Merchant stock is `MerchantStockState`, runtime state keyed
 by the merchant entity, seeded from `MerchantDef` on first use and cleared on `LoadScene`; never read `stock_count` from the
 prefab catalog at action time. A successful buy refreshes the shop rows in place (`rebuild_shop_rows`) only while that shop is still the open one; never push `Action::OpenShop` to refresh (the queue is FIFO, so it would run after a `CloseShop` or `LoadScene` queued behind the buy and re-open the shop). `TakeAllFromContainer` is a deliberate exception to "build ops and call `plan`": it is partial by design, one stack at a time, and shares only the currency rule.
 

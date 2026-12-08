@@ -594,10 +594,10 @@ all today (blank legacy vars, no replacement) — a known Phase 1 gap, not yet b
 scenes are unaffected** — the vars keep populating exactly as before.
 
 **Only the primary player's selection drives `state_machine.ron`/behavior `do_actions`
-through the shared pipeline.** The first player-tagged scene entity (matching `PlayerIndex(0)`, or
-no `PlayerIndex` at all — a case only reachable via the terrain-deferred or character-select spawn
+through the shared pipeline.** The first player-tagged scene entity (matching `PlayerSlot(0)`, or
+no `PlayerSlot` at all — a case only reachable via the terrain-deferred or character-select spawn
 paths, since neither currently spawns primitive-shaped players; every player spawned via the
-ordinary scene-load path, GLB or primitive, gets a `PlayerIndex`) is "primary". `{target}`
+ordinary scene-load path, GLB or primitive, gets a `PlayerSlot`) is "primary". `{target}`
 substitution in `state_machine.ron`/behaviors still resolves against the
 primary player's target only — a second (or third, or fourth) player's selection drives their own
 visual feedback (ring, HUD readout) but has no effect on those global `do_actions`.
@@ -2091,7 +2091,7 @@ Named entity templates. Scenes reference prefabs by key; the runtime resolves th
 | `dialogue` | `Option<String>` | Project-relative path to a `.dialogue.ron` conversation file. When combined with `interactable`, pressing the interact key auto-fires `StartDialogue`. See [`dialogues/*.dialogue.ron`](#dialoguesnamedialogueron--dialoguedef-). |
 | `display_name` | `Option<String>` | `None` | Human-readable name shown in the nameplate widget above this entity. Falls back to the prefab catalog key (e.g. `"enemy_orc_melee"`) when absent. Only meaningful when the nameplate system is active. |
 | `nameplate` | `Option<bool>` | `None` | Per-prefab nameplate visibility override. `true` = always show (bypasses scene faction filter; still respects `max_distance`). `false` = never show, even when the scene has `show_nameplates`/`show_player_nameplate: true`. Absent = inherit from the scene default — `show_nameplates` + `faction_filter` for NPCs/props, or `show_player_nameplate` for the player prefab (whichever the entity is). |
-| `player_index` | `u32` | `0` | **Local co-op only.** Which seat (player number) this prefab controls (P1 = `0`, P2 = `1`, ...) when a scene has 2+ entities tagged `"player"`. Meaningless for single-player scenes. Ties between players go by this number, P1 before P2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates when two are equally near, and the order simultaneous interact presses are handled in (both players act). A hot-joined player takes the lowest free number. Forwarded onto the spawned entity as a queryable `PlayerIndex` component, read by: the split-screen "P{n}" corner HUD label; per-player targeting (which player is "primary" — see the Targeting section); `ActionBar((owner_player: n))`, which matches a bar's slots to whichever player entity carries this value (see `ActionBar`'s "Per-player action bars" subsection); and `SplitScreenDef.own_viewport_only`'s ring/camera layer assignment (keys on `player_index % 4` — see [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)). Always assign a unique index in `0..4` per player — a duplicate `player_index: 0` (or omitting it on 2+ players) makes them fight over "primary" status, and a runtime `warn!` fires if this happens (any other shared number is warned at scene load too, and an `Action::Spawn` of a player prefab whose number a live or queued player already holds warns and keeps it); a duplicate or out-of-range value under `own_viewport_only` is separately warned about too. Any duplicate `player_index` (not just `0`) among 2+ player-tagged entities in one scene is additionally caught at design time by `ironhold_cli validate --strict` (`duplicate_player_index`). |
+| `player_index` | `u32` | `0` | **Local co-op only.** Which seat (player number) this prefab controls (P1 = `0`, P2 = `1`, ...) when a scene has 2+ entities tagged `"player"`. Meaningless for single-player scenes. Ties between players go by this number, P1 before P2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates when two are equally near, and the order simultaneous interact presses are handled in (both players act). A hot-joined player takes the lowest free number. The number is only your **request**: the engine decides each player's actual slot when the spawn is collected or queued (unique among the live players), forwards it onto the spawned entity as a queryable `PlayerSlot` component, and reads it for: the split-screen "P{n}" corner HUD label; per-player targeting (which player is "primary" — see the Targeting section); `ActionBar((owner_player: n))`, which matches a bar's slots to whichever player entity carries this value (see `ActionBar`'s "Per-player action bars" subsection); and `SplitScreenDef.own_viewport_only`'s ring/camera layer assignment (keys on `player_index % 4` — see [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)). Always assign a unique index in `0..4` per player — a duplicate `player_index: 0` (or omitting it on 2+ players) makes them fight over "primary" status, and a duplicate request (including any other shared number) is **not kept**: the later player is given the lowest free slot and the runtime `warn!` reads `player_index N is already taken in this scene; using slot M (P{M+1})` (at scene load and for an `Action::Spawn` of a player prefab whose number a live or queued player already holds), so two players never share a slot, label, colour or ring layer; a duplicate or out-of-range value under `own_viewport_only` is separately warned about too. Any duplicate `player_index` (not just `0`) among 2+ player-tagged entities in one scene is additionally caught at design time by `ironhold_cli validate --strict` (`duplicate_player_index`). |
 
 ### Special tag: `"flycam"` ✅
 
@@ -3264,7 +3264,7 @@ explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing join
    `(1.5 * player_index, 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
    this at design time for every reachable `join_prefab_keys` slot — a missing `player_{N}_start`
    is a hard error, not just a runtime fallback discovered during a playtest.
-5. **Overrides `PlayerIndex` to the lowest free number**, regardless of whatever `player_index` the joined
+5. **Takes the lowest free player slot that has a `join_prefab_keys` entry**, regardless of whatever `player_index` the joined
    prefab itself declares. A prefab reused as a join target for a different seat in a different
    scene (e.g. `player_p3_grid`'s baked `player_index: 2`) always gets its seat's number at join
    time, not its own baked value — don't rely on the prefab's own `player_index` for a hot-joined
@@ -3382,7 +3382,7 @@ instead (see the `InputMap` fields table above).
 **`Action::JoinPlayer` additionally binds the pressing pad directly to the new player** when
 triggered by a gamepad (a keyboard-triggered join never inherits a pad identity from an earlier
 step — the identity is reset every step it isn't freshly captured) — mirrors the
-`PlayerIndex`-override behavior above (step 5), but for the controller instead. This is the exact
+slot-assignment behavior above (step 5), but for the controller instead. This is the exact
 same controller that pressed the join button, assigned immediately with no extra step of delay —
 not merely a `gamepad_index` seed that gets re-resolved later. **This does not disable that
 player's keyboard scheme** — gamepad and keyboard input are checked additively (`||`), never
@@ -3404,7 +3404,7 @@ merge/split transitions. Party-mode and single-player scenes never get a label �
 `SplitViewportSlot` camera to attach one to.
 
 > **Label text is driven by `player_index`, not by scene entity/spawn order.** The label reads
-> each split camera's target's `PlayerIndex` component (forwarded from `PrefabDef.player_index`)
+> each split camera's target's `PlayerSlot` component (decided from `PrefabDef.player_index`, the request)
 > — it is NOT derived from the order entities appear in the scene's `entities:` list. Give each
 > player prefab a distinct `player_index` that matches its intended quadrant (as every
 > `local_coop_demo` example already does — `player_p1_grid` through `player_p4_grid` set

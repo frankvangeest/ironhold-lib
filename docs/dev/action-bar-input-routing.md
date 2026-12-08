@@ -15,7 +15,7 @@ post-model-source-dispatch code — as of `player_model_source_unification.md` v
 GLB and primitive players spawned via the immediate scene-load path (see "Player-construction
 sites" in `docs/dev/player-spawn-sites.md`). `CurrentTarget` (`capabilities/action_bar.rs`) was deliberately kept as a resource
 rather than deleted — it is now "the primary player's `PlayerTarget`, mirrored". The **primary
-player** is whichever player entity has `PlayerIndex(0)` or no `PlayerIndex` at all (see
+player** is whichever player entity has `PlayerSlot(0)` or no `PlayerSlot` at all (see
 "Player-construction sites" for when the latter is still reachable). `{target}` substitution (earlier on this page), and any `state_machine.ron`-
 overridden slot intent's `do_actions` (see Phase 2 later on this page), keep reading `CurrentTarget` exactly as
 before this feature — those two paths only ever resolve against the primary player. A non-primary
@@ -30,7 +30,7 @@ documented scope boundary, not a bug.
 
 **Per-player action bars (Phase 2, `planning/features/done/per_player_split_screen_targeting.md`)** —
 `ActionBarDef.owner_player: Option<u32>` (`#[serde(default)]`), copied onto `ActionSlotUi` at scene
-load, scopes a bar's slots to whichever player entity carries `PlayerIndex(owner_player)`; `None`
+load, scopes a bar's slots to whichever player entity carries `PlayerSlot(owner_player)`; `None`
 (or `Some(0)`) means the primary player, same definition as earlier on this page. **This did *not* need player
 identity threaded through the Message → Interpreter → Action → Executor pipeline** — the original
 Phase 1 speculation about that (see `planning/claude_suggestions.md` ▸ Camera) turned out to be

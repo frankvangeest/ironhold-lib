@@ -15,7 +15,7 @@ reference for each area is in `docs/dev/`; read the matching page before changin
 <!-- b:247 -->
 ## Every player needs `PlayerTarget`
 
-`action_bar_input_system` queries `(&SpawnId, &PlayerTarget, Option<&PlayerIndex>)` over `CharacterController`, so a
+`action_bar_input_system` queries `(&SpawnId, &PlayerTarget, Option<&PlayerSlot>)` over `CharacterController`, so a
 player built without `PlayerTarget` silently drops out and its whole action bar never fires. Every
 player-construction site inserts it; re-check all of them when touching player construction.
 
@@ -118,7 +118,7 @@ A system that writes events or actions inside a loop over a query, or picks a ne
 `(id, payload)`, `sort_by` (stable) with `runtime::ordering::cmp_id` when there are two or more, then write; compare `(distance, id)` with
 `cmp_dist_then_id` for nearest-wins. Sorting the loops that issue `Commands` also normalises downstream row order: a side effect, never load-bearing. A new
 system like this adds a scenario to `tests/two_app_determinism_tests.rs` (or a direct test in `tests/entity_order_tests.rs` when the order comes from Rapier).
-**Players tie by number first (R2):** between two players (monster detection, `entity.attacked` attribution, the interact visiting order, and every "which player" pick) the key is `(player_slot, id)` through `cmp_player`/`pick_player` and the `player_slot` accessor (`player.rs`), never the id alone, because a hot-joined id is `{prefab}_{counter}`. A new "first player that..." loop must use `pick_player`/`pick_player_with_slot`, never `.find` in query order. A joiner's `player_index` is the lowest free one (`ordering::lowest_free_index`), not the split slot count; its camera slot is the contiguous viewport count.
+**Players tie by number first (R2):** between two players (monster detection, `entity.attacked` attribution, the interact visiting order, and every "which player" pick) the key is `(slot, id)` through `cmp_player`/`pick_player` and the `slot_of` accessor (`player.rs`), never the id alone and never a raw `PlayerSlot.0` read, because a hot-joined id is `{prefab}_{counter}`. A new "first player that..." loop must use `pick_player`/`pick_player_with_slot`, never `.find` in query order. **`PlayerSlot` replaced `PlayerIndex` (S1a):** the slot is unique among live players, decided when a spawn is collected or queued through the one `PlayerSlots` resource (all four assignment sites; `docs/dev/player-spawn-sites.md`), never read as a raw number: `slot_of`, and `PlayerSlot::label()` for the "P{n+1}" text. What is per machine (ring `RenderLayers`, label colour, viewport) is `LocalSeat`, never the slot. A joiner takes the lowest free slot that has a `join_prefab_keys` entry, through the one guard `can_join()`; its camera slot is the contiguous viewport count.
 Designer rule: `docs/30_runtime_events_and_logic.md`, "When two things tie".
 
 ## `Interactable`
