@@ -57,11 +57,11 @@ fn store_inv(scene_state: &mut SceneStateParams, key: &InvKey, ledger: &InvLedge
     }
 }
 
-/// The player every "the player" lookup means: the one with the lowest `PlayerIndex` (a player without an index
+/// The player every "the player" lookup means: the one with the lowest `PlayerSlot` (a player without an index
 /// sorts last). `PlayerInventory.player_spawn_id` is only set by the dynamic spawn arm, so it is only a fallback.
 pub(super) fn primary_player_id(scene_state: &SceneStateParams) -> Option<String> {
     crate::capabilities::item_txn::pick_primary_player(
-        scene_state.primary_players.iter().map(|(sid, idx)| (sid.0.as_str(), idx.map(|i| i.0))),
+        scene_state.primary_players.iter().map(|(sid, idx)| (sid.0.as_str(), idx.map(|i| crate::capabilities::player::slot_of(Some(i))))),
         scene_state.player_inventory.player_spawn_id.as_deref(),
     )
     .map(str::to_string)

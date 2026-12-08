@@ -849,6 +849,7 @@ const ALWAYS_RUN: &[(&str, &str, &str)] = &[
     ("FixedUpdate", "stat_effective_value_system", "the second instance (`Execute`) recomputes after ModifyStat/SetStat even in the control tick; the `Stats` instance sits in the gated group"),
     ("FixedUpdate", "stat_threshold_system", "detects threshold crossings of the actions the executor just ran; a ModifyStat in the control tick must not lose its crossing"),
     ("FixedUpdate", "drain_spawn_queue_system", "a persistent queue the executor fills; draining it is not a time step (the cap is per tick)"),
+    ("FixedUpdate", "reconcile_player_slots_system", "keeps `PlayerSlots` equal to the live players right after the spawn drain (a persistent table, not a time step); a despawn in a held tick must free its slot too"),
     ("FixedUpdate", "clear_tick_payloads_system", "no payload outlives the first tick that reads its events: it must run in every tick"),
     ("FixedUpdate", "npc_hit_relay_system", "a message reader: gating it would skip and later replay the events it relays"),
     ("FixedUpdate", "apply_bar_assignments_system", "applies the assign-mode handoffs of the interpreters' actions; a message reader of the executor's output"),

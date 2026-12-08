@@ -163,11 +163,11 @@ fn relay_hit(players: &[(Option<&str>, Vec3)], npc_pos: Vec3, hit_id: &str) -> O
     relay_hit_indexed(&indexed, npc_pos, hit_id)
 }
 
-/// Like [`relay_hit`], with an optional `PlayerIndex` per player (`None` = the component is absent, which counts as index 0).
+/// Like [`relay_hit`], with an optional `PlayerSlot` per player (`None` = the component is absent, which counts as index 0).
 fn relay_hit_indexed(players: &[(Option<&str>, Option<u32>, Vec3)], npc_pos: Vec3, hit_id: &str) -> Option<Vec3> {
     use ironhold_core::capabilities::npc::{npc_hit_relay_system, NpcHitQueue};
     use ironhold_core::capabilities::NpcAgent;
-    use ironhold_core::capabilities::player::PlayerIndex;
+    use ironhold_core::capabilities::player::PlayerSlot;
     use ironhold_core::runtime::GameEvent;
     use ironhold_core::schema::catalog::NpcOnPlayerNear;
 
@@ -183,7 +183,7 @@ fn relay_hit_indexed(players: &[(Option<&str>, Option<u32>, Vec3)], npc_pos: Vec
             player.insert(SpawnId(spawn_id.to_string()));
         }
         if let Some(index) = index {
-            player.insert(PlayerIndex(*index));
+            player.insert(PlayerSlot(*index));
         }
     }
     app.world_mut().spawn((
@@ -245,7 +245,7 @@ fn test_npc_hit_relay_breaks_distance_ties_by_spawn_id() {
 
 /// R2: two players the same distance from the NPC: the lower `player_index` wins (P1 before P2) even when the other player's `SpawnId` sorts first
 /// (`player_10` sorts before `player_2`: a hot-joined player's id carries a counter), whatever order they were spawned in. A player without a
-/// `PlayerIndex` counts as index 0; two players sharing an index fall back to the id.
+/// `PlayerSlot` counts as index 0; two players sharing an index fall back to the id.
 #[test]
 fn test_npc_hit_relay_breaks_distance_ties_by_player_number_before_spawn_id() {
     let a = Vec3::new(52.0, 0.0, 0.0);
@@ -256,7 +256,7 @@ fn test_npc_hit_relay_breaks_distance_ties_by_player_number_before_spawn_id() {
     assert_eq!(relay_hit_indexed(&crossed, npc, "enemy_01"), Some(a), "the lower player number wins, not the lower id");
     let reversed = [crossed[1], crossed[0]];
     assert_eq!(relay_hit_indexed(&reversed, npc, "enemy_01"), Some(a), "whatever the spawn order");
-    // No `PlayerIndex` counts as 0: it beats index 1 and ties with an explicit 0 (then the id decides).
+    // No `PlayerSlot` counts as 0: it beats index 1 and ties with an explicit 0 (then the id decides).
     let missing = [(Some("player_z"), None, a), (Some("player_a"), Some(1), b)];
     assert_eq!(relay_hit_indexed(&missing, npc, "enemy_01"), Some(a), "a missing index counts as 0");
     let missing_vs_zero = [(Some("player_z"), None, a), (Some("player_a"), Some(0), b)];

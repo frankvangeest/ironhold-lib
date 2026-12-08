@@ -225,6 +225,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::PreloadedScenes>()
             .init_resource::<crate::runtime::scene_manager::PreloadedGlbHandles>()
             .init_resource::<crate::runtime::scene_manager::PendingEntitySpawns>()
+            .init_resource::<crate::capabilities::player::PlayerSlots>()
             .init_resource::<crate::runtime::scene_manager::DynamicStatUiQueue>()
             .init_resource::<crate::runtime::scene_manager::LoadedAudioHandles>()
             .init_resource::<crate::runtime::scene_manager::LoadedDecalHandles>()
@@ -391,6 +392,8 @@ impl Plugin for GamePlugin {
                 stat_effective_value_system, // recompute after ModifyStat/SetStat/ApplyModifier/RemoveModifier
                 stat_threshold_system,
                 drain_spawn_queue_system,
+                // After the drain: a player that just spawned turns its reserved slot live, a despawned one frees its slot (`PlayerSlots`).
+                crate::capabilities::player::reconcile_player_slots_system,
                 crate::runtime::sim_tick::clear_tick_payloads_system,
             ).chain().in_set(crate::runtime::schedule::GameplaySet::Execute))
             // The render-rate tail (`Update`): drains the persistent queues the executor and the spawn drain filled (dynamic stat widgets, particle

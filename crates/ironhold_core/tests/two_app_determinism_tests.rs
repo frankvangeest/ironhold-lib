@@ -503,7 +503,7 @@ fn s2_interact_ignores_a_presentation_only_visibility_hidden() {
 }
 
 /// D4 (2026-12-04): two players press interact on one tick, each in range of a different chest only. Which player's press is handled first decides the
-/// order of the two `entity.interacted` events; with no `PlayerIndex` on either player (both count as index 0) it follows `SpawnId` order
+/// order of the two `entity.interacted` events; with no `PlayerSlot` on either player (both count as index 0) it follows `SpawnId` order
 /// (`interactable.rs`), not the order the player query walks; R2 adds the player number first (`s2_interact_presses_are_handled_in_player_number_order`).
 /// Added by the D4 mutation check: the two-chests scenario above has one player, so removing the player sort survived.
 #[test]
@@ -534,7 +534,7 @@ fn s2_two_players_interact_on_one_tick_each_with_their_own_chest() {
     assert_eq!(
         interacted,
         ["entity.interacted:chest_swords_01", "entity.interacted:chest_01"],
-        "each player must interact with its own chest, in player-id order (player_01 first; neither has a PlayerIndex, so both count as index 0), or this test is vacuous"
+        "each player must interact with its own chest, in player-id order (player_01 first; neither has a PlayerSlot, so both count as index 0), or this test is vacuous"
     );
     check_ties(setup, script);
 }
@@ -751,9 +751,9 @@ fn s2_an_attacked_npc_picks_the_lowest_spawn_id_of_two_equidistant_players() {
 
 // ── R2: players tie by `player_index` (P1 before P2), then by id ───────────────────────────────────────────────────────
 
-use ironhold_core::capabilities::player::PlayerIndex;
+use ironhold_core::capabilities::player::PlayerSlot;
 
-/// The demo scene plus two players (`player_01`, `player_02`) at the origin. `player_01` gets `PlayerIndex(index_01)` and `player_02` gets `PlayerIndex(index_02)`.
+/// The demo scene plus two players (`player_01`, `player_02`) at the origin. `player_01` gets `PlayerSlot(index_01)` and `player_02` gets `PlayerSlot(index_02)`.
 /// Index 0 is P1: with the indices crossed (`player_01` = 1, `player_02` = 0) the id order and the player-number order disagree, so a test can only pass
 /// if the tie follows the number. (The harness cannot run a real `Action::JoinPlayer`; a hot-joined player's id is `{prefab}_{counter}`, which these ids imitate.)
 fn with_two_indexed_players(app: &mut App, index_01: u32, index_02: u32) {
@@ -765,8 +765,8 @@ fn with_two_indexed_players(app: &mut App, index_01: u32, index_02: u32) {
         PlayerTarget::default(),
     )).id();
     let first = *app.world().resource::<ironhold_core::runtime::SpawnRegistry>().entities.get("player_01").unwrap();
-    app.world_mut().entity_mut(first).insert(PlayerIndex(index_01));
-    app.world_mut().entity_mut(second).insert(PlayerIndex(index_02));
+    app.world_mut().entity_mut(first).insert(PlayerSlot(index_01));
+    app.world_mut().entity_mut(second).insert(PlayerSlot(index_02));
     app.world_mut().resource_mut::<ironhold_core::runtime::SpawnRegistry>().entities.insert("player_02".to_string(), second);
 }
 

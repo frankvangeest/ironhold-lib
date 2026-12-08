@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::input::gamepad::Gamepad;
-use crate::capabilities::player::{player_slot, BoundGamepad, CharacterController, PlayerIndex};
+use crate::capabilities::player::{slot_of, BoundGamepad, CharacterController, PlayerSlot};
 use crate::runtime::sim_input::SimInputRead;
 use crate::capabilities::inventory::{has_item, LoadedInventoryUi, PlayerInventory};
 use crate::runtime::messages::*;
@@ -44,7 +44,7 @@ pub struct Interactable {
 /// fold, so gamepad-interact works in local co-op too, not just single-player.
 pub fn interactable_system(
     input: SimInputRead,
-    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>, Option<&PlayerIndex>)>,
+    player_query: Query<(&Transform, &CharacterController, Option<&BoundGamepad>, Option<&SpawnId>, Option<&PlayerSlot>)>,
     gamepad_query: Query<&Gamepad>,
     interactables: Query<(&Transform, &SpawnId, &Interactable), Without<GameplayHidden>>,
     mut game_events: MessageWriter<GameEvent>,
@@ -76,7 +76,7 @@ pub fn interactable_system(
             .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
         if keyboard_pressed || gamepad_pressed {
-            pressed_players.push((player_transform, player_id, player_slot(player_index)));
+            pressed_players.push((player_transform, player_id, slot_of(player_index)));
         }
     }
     if pressed_players.is_empty() {

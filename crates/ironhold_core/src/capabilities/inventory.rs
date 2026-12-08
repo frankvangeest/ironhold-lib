@@ -328,14 +328,14 @@ pub fn inventory_ui_system(
     mut slot_bg_q: Query<(&InventorySlotMarker, &mut BackgroundColor), (Without<InventorySlotLabelMarker>, Without<InventorySlotIconMarker>)>,
     mut slot_count_q: Query<(&mut Text, &mut TextColor), (With<SlotCountLabelMarker>, Without<InventorySlotLabelMarker>, Without<GoldLabelMarker>)>,
     mut gold_q: Query<(&GoldLabelMarker, &mut Text), Without<InventorySlotLabelMarker>>,
-    players: Query<(&crate::runtime::SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+    players: Query<(&crate::runtime::SpawnId, Option<&crate::capabilities::player::PlayerSlot>), With<crate::capabilities::player::CharacterController>>,
     stat_maps: Query<(&crate::runtime::SpawnId, &crate::schema::stats::StatMap)>,
 ) {
     // Gold footer: always refresh (guarded write avoids change-detection spam; one entity). Same currency rule as
     // the shop and the action bar (`item_txn::resolve_stat_source`): the primary player's own stat, else the pool.
     if !gold_q.is_empty() {
         let primary = crate::capabilities::item_txn::pick_primary_player(
-            players.iter().map(|(sid, idx)| (sid.0.as_str(), idx.map(|i| i.0))),
+            players.iter().map(|(sid, idx)| (sid.0.as_str(), idx.map(|i| crate::capabilities::player::slot_of(Some(i))))),
             player_inv.player_spawn_id.as_deref(),
         );
         let own_stats = primary.and_then(|pid| stat_maps.iter().find(|(sid, _)| sid.0 == pid).map(|(_, sm)| sm));

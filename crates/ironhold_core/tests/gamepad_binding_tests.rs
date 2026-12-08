@@ -27,7 +27,7 @@ use ironhold_core::runtime::scene_manager::{
 use ironhold_core::schema::{AppState, ProjectConfig, ProjectConfigHandle, GameSceneV2};
 use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog, PrefabDef, PrefabKind, ModelCatalogEntry, PrefabComponents, MovementConfig};
 use ironhold_core::schema::player::{InputMap, CameraConfig, PlayerModelSource, PlayerConfig};
-use ironhold_core::capabilities::player::{CharacterController, PlayerIndex, BoundGamepad};
+use ironhold_core::capabilities::player::{CharacterController, PlayerSlot, BoundGamepad};
 
 mod support;
 use support::{setup_test_app, connect_test_gamepad, press_gamepad_button};
@@ -88,6 +88,7 @@ fn minimal_player_config(gamepad_index: Option<usize>, player_index: u32, bound_
         nameplate_override: None,
         hide_own_body: false,
         player_index,
+        slot: player_index,
         bound_gamepad,
         material: None,
         stat_templates: vec![],
@@ -324,7 +325,7 @@ fn test_player_binds_once_stable_and_stays_bound_through_unrelated_pad_churn() {
     inputs.gamepad_index = Some(0);
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -381,7 +382,7 @@ fn test_player_spawned_before_gamepad_connects_binds_once_it_does() {
     inputs.gamepad_index = Some(0);
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -423,7 +424,7 @@ fn test_bound_player_resumes_gamepad_input_after_disconnect_reconnect_same_entit
     inputs.gamepad_index = Some(0);
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -524,7 +525,7 @@ fn test_cross_time_race_never_double_binds_a_pad_already_held() {
     p1_inputs.gamepad_index = Some(0);
     let p1 = app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -532,7 +533,7 @@ fn test_cross_time_race_never_double_binds_a_pad_already_held() {
     p2_inputs.gamepad_index = Some(1);
     let p2 = app.world_mut().spawn((
         CharacterController { inputs: p2_inputs, ..test_character_controller() },
-        PlayerIndex(1),
+        PlayerSlot(1),
         BoundGamepad::default(),
     )).id();
 
@@ -589,7 +590,7 @@ fn test_duplicate_gamepad_index_seed_never_double_binds_within_one_pass() {
     p1_inputs.gamepad_index = Some(0);
     let p1 = app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -597,7 +598,7 @@ fn test_duplicate_gamepad_index_seed_never_double_binds_within_one_pass() {
     p2_inputs.gamepad_index = Some(0); // deliberately duplicated
     let p2 = app.world_mut().spawn((
         CharacterController { inputs: p2_inputs, ..test_character_controller() },
-        PlayerIndex(1),
+        PlayerSlot(1),
         BoundGamepad::default(),
     )).id();
 
@@ -647,7 +648,7 @@ fn test_a_shared_player_index_gives_the_pad_to_the_lower_spawn_id_not_to_query_o
             players.push((id, app.world_mut().spawn((
                 SpawnId(id.to_string()),
                 CharacterController { inputs, ..test_character_controller() },
-                PlayerIndex(0),
+                PlayerSlot(0),
                 BoundGamepad::default(),
             )).id()));
         }
@@ -678,7 +679,7 @@ fn test_the_lower_player_index_takes_the_pad_before_the_lower_spawn_id() {
             players.push((id, app.world_mut().spawn((
                 SpawnId(id.to_string()),
                 CharacterController { inputs, ..test_character_controller() },
-                PlayerIndex(index),
+                PlayerSlot(index),
                 BoundGamepad::default(),
             )).id()));
         }
@@ -715,7 +716,7 @@ fn test_gamepad_bind_system_never_steals_a_pad_claimed_by_an_in_flight_hot_join(
     inputs.gamepad_index = Some(0);
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 
@@ -772,7 +773,7 @@ fn test_unclaimed_gamepad_trigger_reserves_pad_for_a_still_pending_authored_play
     inputs.gamepad_index = Some(0);
     app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     ));
 
@@ -812,7 +813,7 @@ fn test_transient_ghost_pad_never_strands_player_away_from_the_real_pad() {
     inputs.gamepad_index = Some(0);
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad::default(),
     )).id();
 

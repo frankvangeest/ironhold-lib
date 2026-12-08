@@ -27,7 +27,7 @@ pub fn cmp_dist_then_id(dist_a: f32, id_a: Option<&str>, dist_b: f32, id_b: Opti
     dist_a.total_cmp(&dist_b).then_with(|| cmp_id(id_a, id_b))
 }
 
-/// Players tie by their number, then by id (R2): `slot` is the player's session slot, today `player_index` read through `capabilities::player::player_slot`
+/// Players tie by their number, then by id (R2): `slot` is the player's `PlayerSlot` read through `capabilities::player::slot_of`
 /// (a missing index is already 0 there). A lower slot sorts first (P1 before P2); two players sharing a slot (an authoring mistake the engine warns about) fall
 /// back to [`cmp_id`], so the order stays total and never depends on the spawn counter inside a hot-joined player's id.
 pub fn cmp_player(slot_a: u32, id_a: Option<&str>, slot_b: u32, id_b: Option<&str>) -> Ordering {
@@ -51,27 +51,10 @@ pub fn pick_player_with_slot<'a, T>(slot: u32, players: impl IntoIterator<Item =
     pick_player(players.into_iter().filter(|(s, _, _)| *s == slot))
 }
 
-/// The lowest `player_index` nobody in `taken` holds (R2: a hot-joined player's seat). Gaps are filled before the count grows: `{0, 2}` gives 1, `{0, 1, 3}`
-/// gives 2 (a join after a leave takes the vacated seat), `{}` gives 0. Pure and deterministic: a function of the set of taken numbers only.
-pub fn lowest_free_index(taken: impl IntoIterator<Item = u32>) -> u32 {
-    let taken: std::collections::BTreeSet<u32> = taken.into_iter().collect();
-    (0..).find(|n| !taken.contains(n)).expect("u32 indices are not exhausted")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_lowest_free_index_fills_gaps_before_growing() {
-        assert_eq!(lowest_free_index([]), 0);
-        assert_eq!(lowest_free_index([0, 1, 2]), 3);
-        assert_eq!(lowest_free_index([0, 2]), 1);
-        assert_eq!(lowest_free_index([0, 1, 3]), 2);
-        assert_eq!(lowest_free_index([1, 2]), 0);
-        // duplicates and input order change nothing
-        assert_eq!(lowest_free_index([2, 0, 0, 2]), 1);
-    }
 
     #[test]
     fn players_tie_by_number_before_id() {

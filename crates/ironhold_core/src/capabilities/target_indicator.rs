@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use crate::runtime::scene_manager::{LevelEntity, LoadedPrefabCatalog, LoadedTargetIndicator, PrefabKey, ResolvedTargetIndicator, SpawnRegistry, TargetRingVisibilityMode};
-use crate::capabilities::player::{CharacterController, PlayerIndex, PlayerTarget};
+use crate::capabilities::player::{CharacterController, LocalSeat, PlayerTarget};
 use crate::capabilities::camera::PLAYER_LABEL_COLORS;
 use bevy::camera::visibility::RenderLayers;
 
@@ -97,7 +97,7 @@ pub fn target_indicator_system(
     ring_visibility: Res<TargetRingVisibilityMode>,
     existing: Query<(Entity, &TrackingTarget)>,
     mut transforms: Query<&mut Transform, With<TrackingTarget>>,
-    changed_players: Query<(Entity, &PlayerTarget, Option<&PlayerIndex>), (With<CharacterController>, Changed<PlayerTarget>)>,
+    changed_players: Query<(Entity, &PlayerTarget, Option<&LocalSeat>), (With<CharacterController>, Changed<PlayerTarget>)>,
     all_players: Query<Entity, With<CharacterController>>,
     // Cached mesh handle (radius-driven, colour-independent). None when no indicator is configured.
     mut cached_mesh: Local<Option<Handle<Mesh>>>,
@@ -148,7 +148,7 @@ pub fn target_indicator_system(
     let Some(mesh_handle) = cached_mesh.as_ref() else { return };
     let is_multiplayer = all_players.iter().count() >= 2;
 
-    for (player_entity, player_target, player_index) in &changed_players {
+    for (player_entity, player_target, local_seat) in &changed_players {
         // Despawn this player's existing ring (there's at most one) — every other player's
         // ring is untouched. Guarded by `despawn_queued` in case the dead-target cleanup pass
         // above already queued this same ring for despawn this frame.
@@ -170,7 +170,7 @@ pub fn target_indicator_system(
 
         // Resolve colour: per-player tint in multiplayer, per-target precedence otherwise.
         let rgba = if is_multiplayer {
-            let idx = player_index.map_or(0, |i| i.0) as usize % PLAYER_LABEL_COLORS.len();
+            let idx = local_seat.map_or(0, |s| s.local_index) as usize % PLAYER_LABEL_COLORS.len();
             let tint = PLAYER_LABEL_COLORS[idx].to_srgba();
             (tint.red, tint.green, tint.blue, cfg.color.3)
         } else {
@@ -203,9 +203,9 @@ pub fn target_indicator_system(
         // Restrict this ring to only its owning player's viewport when opted in — invisible to
         // every camera except the one carrying this same reserved layer (see
         // `spawn_players_and_camera`'s split-camera spawn sites and `spawn_party_orbit_camera`'s
-        // layer union). Layer index matches `PLAYER_LABEL_COLORS`' own player_index scheme.
+        // layer union). Layer index matches `PLAYER_LABEL_COLORS`' own `LocalSeat.local_index` scheme.
         if *ring_visibility == TargetRingVisibilityMode::OwnViewportOnly {
-            let idx = player_index.map_or(0, |i| i.0);
+            let idx = local_seat.map_or(0, |s| s.local_index);
             ring.insert(RenderLayers::layer(crate::capabilities::camera::ring_layer_for_player(idx)));
         }
     }

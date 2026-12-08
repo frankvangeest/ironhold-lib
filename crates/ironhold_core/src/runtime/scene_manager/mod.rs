@@ -648,6 +648,8 @@ pub struct SpawnParams<'w, 's> {
     pub merged_fixes: Res<'w, MergedModelFixes>,
     pub spawned: Query<'w, 's, (Entity, &'static SpawnId)>,
     pub pending_spawns: ResMut<'w, PendingEntitySpawns>,
+    /// Every slot reserved or live; the four assignment sites decide through it (`capabilities::player::PlayerSlots`).
+    pub player_slots: ResMut<'w, crate::capabilities::player::PlayerSlots>,
     pub pending_particles: ResMut<'w, crate::capabilities::particle::PendingParticleEffects>,
     pub pending_decals: ResMut<'w, crate::capabilities::decal::PendingDecalSpawns>,
     pub particle_quality: ResMut<'w, crate::capabilities::particle_budget::ParticleQuality>,
@@ -758,7 +760,7 @@ pub struct SceneStateParams<'w, 's> {
     /// `target_auto_clear_system`, both now driven by `PlayerTarget` rather than `CurrentTarget`,
     /// would silently stop reacting to these two rule-driven actions. See
     /// `planning/features/per_player_split_screen_targeting.md`.
-    pub player_targets: Query<'w, 's, (Entity, &'static mut crate::capabilities::player::PlayerTarget, Option<&'static crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+    pub player_targets: Query<'w, 's, (Entity, &'static mut crate::capabilities::player::PlayerTarget, Option<&'static crate::capabilities::player::PlayerSlot>), With<crate::capabilities::player::CharacterController>>,
     pub audio_state: ResMut<'w, AudioState>,
     /// Runtime player preference for their own nameplate, flipped by `Action::ToggleOwnNameplate`.
     pub nameplate_pref: ResMut<'w, crate::capabilities::nameplate::PlayerNameplatePreference>,
@@ -831,8 +833,8 @@ pub struct SceneStateParams<'w, 's> {
     pub ui_nodes_q: Query<'w, 's, (&'static UiNodeId, &'static mut Node)>,
     /// Remaining shop stock per merchant entity (`capabilities/inventory.rs`); cleared on `LoadScene`.
     pub merchant_stock: ResMut<'w, crate::capabilities::inventory::MerchantStockState>,
-    /// Every player, read-only, so `item_actions::primary_player_id` can pick the lowest `PlayerIndex`.
-    pub primary_players: Query<'w, 's, (&'static SpawnId, Option<&'static crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+    /// Every player, read-only, so `item_actions::primary_player_id` can pick the lowest `PlayerSlot`.
+    pub primary_players: Query<'w, 's, (&'static SpawnId, Option<&'static crate::capabilities::player::PlayerSlot>), With<crate::capabilities::player::CharacterController>>,
 }
 
 /// Bundles material-related assets to keep `spawn_scene_v2` under Bevy's 16-param limit.

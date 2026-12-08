@@ -22,7 +22,7 @@ use ironhold_core::schema::{AppState, ProjectConfig, ProjectConfigHandle, GameSc
 use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog, PrefabDef, PrefabKind, ModelCatalogEntry, PrefabComponents, StatLabelDef, WorldStatBarDef, WorldStatBarStyle, MovementConfig};
 use ironhold_core::schema::player::{CameraConfig, PartyZoomDef, SplitScreenDef, SplitOrientation, DynamicSplitDef, InputMap, PlayerModelSource, PlayerConfig};
 use ironhold_core::schema::camera::CameraModeDef;
-use ironhold_core::capabilities::player::{CharacterController, PlayerIndex, PlayerTarget, BoundGamepad, player_view_box_clamp_system, PLAYER_IDLE_FRICTION};
+use ironhold_core::capabilities::player::{CharacterController, LocalSeat, PlayerSlot, PlayerSlots, SlotState, PlayerTarget, BoundGamepad, player_view_box_clamp_system, PLAYER_IDLE_FRICTION};
 use ironhold_core::capabilities::camera::{
     ActiveCameraMode, CameraTargets, OrbitCameraMode, PartyCameraMode, party_camera_follow_system,
     SplitViewportSlot, split_screen_viewport_system, dynamic_split_screen_system, parse_orbit_button,
@@ -1494,7 +1494,7 @@ fn test_hot_join_grows_two_player_grid_scene_to_three_then_four() {
     assert_eq!(app.world_mut().query::<&CharacterController>().iter(app.world()).count(), 2);
     assert_eq!(app.world().resource::<ActiveSplitSlotCount>().0, Some(2));
     let existing_indices: std::collections::BTreeSet<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|p| p.0).collect()
     };
     assert_eq!(existing_indices, std::collections::BTreeSet::from([0, 1]));
@@ -1517,12 +1517,12 @@ fn test_hot_join_grows_two_player_grid_scene_to_three_then_four() {
     slots.sort();
     assert_eq!(slots, vec![0, 1, 2], "existing 2 cameras must be untouched, 1 new camera added");
     let indices_after_first: std::collections::BTreeSet<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|p| p.0).collect()
     };
     assert_eq!(
         indices_after_first, std::collections::BTreeSet::from([0, 1, 2]),
-        "existing players keep their PlayerIndex; joiner gets a unique new one (slot 2)"
+        "existing players keep their PlayerSlot; joiner gets a unique new one (slot 2)"
     );
 
     // Second join: 3 -> 4 (the cap).
@@ -1649,11 +1649,11 @@ fn test_hot_join_spawns_at_the_correct_1_based_spawn_point_not_on_top_of_an_exis
     app.update();
 
     let joiner_x = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &Transform)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &Transform)>();
         q.iter(app.world())
             .find(|(idx, _)| idx.0 == 2)
             .map(|(_, t)| t.translation.x)
-            .expect("joiner with PlayerIndex(2) must exist")
+            .expect("joiner with PlayerSlot(2) must exist")
     };
     // "player_3_start" (1-based key for slot 2) was authored at x = -4.0 + 2.0 * 3.0 = 2.0 in
     // load_grid_scene_with_join_slots — distinct from every existing player's x position.
@@ -1711,7 +1711,7 @@ fn player_indices_and_camera_slots(app: &mut App) -> Vec<(u32, u32)> {
         q.iter(app.world()).filter_map(|(slot, targets)| targets.0.first().map(|p| (slot.0, *p))).collect()
     };
     let mut out: Vec<(u32, u32)> = cameras.into_iter()
-        .map(|(slot, player)| (app.world().get::<PlayerIndex>(player).expect("a camera target carries a PlayerIndex").0, slot))
+        .map(|(slot, player)| (app.world().get::<PlayerSlot>(player).expect("a camera target carries a PlayerSlot").0, slot))
         .collect();
     out.sort();
     out
@@ -1772,6 +1772,8 @@ fn test_hot_join_skips_an_index_a_queued_player_spawn_already_holds() {
     app.update();
     grid_catalogs(&mut app);
     load_grid_scene_with_authored_indices(&mut app, &[0, 2]);
+    // The executor reserves a queued player's slot (`PlayerSlots`) when it queues the spawn; this test queues by hand, so it reserves too.
+    assert!(app.world_mut().resource_mut::<PlayerSlots>().reserve(1));
     app.world_mut().resource_mut::<PendingEntitySpawns>().0.push_back(QueuedSpawn {
         prefab_def: PrefabDef::default(),
         model_path: String::new(),
@@ -1786,7 +1788,7 @@ fn test_hot_join_skips_an_index_a_queued_player_spawn_already_holds() {
     app.update();
     app.update();
     let indices: std::collections::BTreeSet<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|p| p.0).collect()
     };
     assert_eq!(indices, std::collections::BTreeSet::from([0, 1, 2, 3]), "the joiner must take 3, not duplicate the queued spawn's 1");
@@ -1801,6 +1803,8 @@ fn test_hot_join_is_refused_when_every_player_index_below_the_cap_is_taken() {
     app.update();
     grid_catalogs(&mut app);
     load_grid_scene_with_authored_indices(&mut app, &[0, 1, 2]);
+    // The executor reserves a queued player's slot (`PlayerSlots`) when it queues the spawn; this test queues by hand, so it reserves too.
+    assert!(app.world_mut().resource_mut::<PlayerSlots>().reserve(3));
     app.world_mut().resource_mut::<PendingEntitySpawns>().0.push_back(QueuedSpawn {
         prefab_def: PrefabDef::default(),
         model_path: String::new(),
@@ -1820,7 +1824,7 @@ fn test_hot_join_is_refused_when_every_player_index_below_the_cap_is_taken() {
     app.update();
     app.update();
     let indices: Vec<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         let mut v: Vec<u32> = q.iter(app.world()).map(|p| p.0).collect();
         v.sort();
         v
@@ -2003,7 +2007,7 @@ fn test_hot_join_same_frame_double_join_assigns_distinct_slots() {
     slots.sort();
     assert_eq!(slots, vec![0, 1, 2, 3], "no slot collision — one joiner got 2, the other 3");
     let indices: std::collections::BTreeSet<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|p| p.0).collect()
     };
     assert_eq!(indices, std::collections::BTreeSet::from([0, 1, 2, 3]));
@@ -2075,6 +2079,7 @@ fn minimal_player_config(gamepad_index: Option<usize>, player_index: u32, bound_
         nameplate_override: None,
         hide_own_body: false,
         player_index,
+        slot: player_index,
         bound_gamepad,
         material: None,
         stat_templates: vec![],
@@ -2254,11 +2259,11 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
     app.update();
 
     let joiner_gamepad_index = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &CharacterController)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &CharacterController)>();
         q.iter(app.world())
             .find(|(idx, _)| idx.0 == 2)
             .map(|(_, c)| c.inputs.gamepad_index)
-            .expect("joiner with PlayerIndex(2) must exist")
+            .expect("joiner with PlayerSlot(2) must exist")
     };
     assert_eq!(
         joiner_gamepad_index, None,
@@ -2345,11 +2350,11 @@ fn test_two_gamepads_join_on_consecutive_frames_each_bind_via_bound_gamepad_dire
     app.update();
 
     let first_joiner_bound_gamepad = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &BoundGamepad)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
         q.iter(app.world())
             .find(|(idx, _)| idx.0 == 2)
             .map(|(_, b)| b.0)
-            .expect("first joiner with PlayerIndex(2) must exist")
+            .expect("first joiner with PlayerSlot(2) must exist")
     };
     assert_eq!(
         first_joiner_bound_gamepad, Some(gp_a),
@@ -2363,11 +2368,11 @@ fn test_two_gamepads_join_on_consecutive_frames_each_bind_via_bound_gamepad_dire
     app.update();
 
     let second_joiner_bound_gamepad = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &BoundGamepad)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
         q.iter(app.world())
             .find(|(idx, _)| idx.0 == 3)
             .map(|(_, b)| b.0)
-            .expect("second joiner with PlayerIndex(3) must exist")
+            .expect("second joiner with PlayerSlot(3) must exist")
     };
     assert_eq!(
         second_joiner_bound_gamepad, Some(gp_b),
@@ -2375,7 +2380,7 @@ fn test_two_gamepads_join_on_consecutive_frames_each_bind_via_bound_gamepad_dire
     );
     // The first joiner's own binding must be completely unaffected by the second join.
     let first_joiner_bound_gamepad_after = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &BoundGamepad)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
         q.iter(app.world())
             .find(|(idx, _)| idx.0 == 2)
             .map(|(_, b)| b.0)
@@ -2427,7 +2432,7 @@ fn test_gamepad_action_bar_slot_fires_only_from_owning_players_own_pad() {
         SpawnId("player_02".to_string()),
         controller,
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         BoundGamepad(Some(gp_b)),
     ));
 
@@ -2498,7 +2503,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         SpawnId("player_01".to_string()),
         controller0,
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         BoundGamepad(Some(gp_a)),
     ));
     let mut controller1 = test_character_controller();
@@ -2507,7 +2512,7 @@ fn test_two_players_two_pads_same_gamepad_key_each_fires_only_their_own_slot() {
         SpawnId("player_02".to_string()),
         controller1,
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         BoundGamepad(Some(gp_b)),
     ));
 
@@ -3127,12 +3132,12 @@ fn test_split_label_text_and_color_match_player_index_not_material() {
     };
     assert_eq!(cams.len(), 4);
     for (target, label_entity) in cams {
-        let idx = app.world().get::<PlayerIndex>(target)
-            .expect("split camera target must carry PlayerIndex").0;
+        let idx = app.world().get::<PlayerSlot>(target)
+            .expect("split camera target must carry PlayerSlot").0;
         let text = app.world().get::<Text>(label_entity).unwrap();
         assert_eq!(
             text.0, format!("P{}", idx + 1),
-            "label text must read the target's PlayerIndex, not spawn/slot order"
+            "label text must read the target's PlayerSlot, not spawn/slot order"
         );
         let color = app.world().get::<TextColor>(label_entity).unwrap();
         assert_eq!(
@@ -3149,7 +3154,7 @@ fn test_split_label_position_converts_physical_viewport_to_window_logical_coords
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let target = app.world_mut().spawn(PlayerIndex(0)).id();
+    let target = app.world_mut().spawn(PlayerSlot(0)).id();
     let camera = app.world_mut().spawn((
         Camera {
             is_active: true,
@@ -3189,7 +3194,7 @@ fn test_split_label_position_unaffected_by_hidpi_scale_factor_override() {
     // convert to the SAME logical (window-space, not viewport-space) position regardless of DPI.
     spawn_primary_window(&mut app, 2560, 1440, 2.0);
 
-    let target = app.world_mut().spawn(PlayerIndex(1)).id();
+    let target = app.world_mut().spawn(PlayerSlot(1)).id();
     let camera = app.world_mut().spawn((
         Camera {
             is_active: true,
@@ -3227,8 +3232,8 @@ fn test_split_label_visibility_mirrors_camera_is_active_across_merge_split_with_
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let p0 = app.world_mut().spawn((Transform::default(), PlayerIndex(0))).id();
-    let p1 = app.world_mut().spawn((Transform::default(), PlayerIndex(1))).id();
+    let p0 = app.world_mut().spawn((Transform::default(), PlayerSlot(0))).id();
+    let p1 = app.world_mut().spawn((Transform::default(), PlayerSlot(1))).id();
     let cam0 = app.world_mut().spawn((
         Camera {
             is_active: true, order: 0,
@@ -4063,7 +4068,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     app.update();
     spawn_primary_window(&mut app, 1280, 720, 1.0);
 
-    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default(), PlayerIndex(0))).id();
+    let left_player = app.world_mut().spawn((SpawnId("left_player".to_string()), PlayerTarget::default(), PlayerSlot(0))).id();
     let (t0, g0, cam0) = ortho_camera_bundle(
         Vec3::new(-3.0, 0.0, 10.0), Vec3::new(-3.0, 0.0, 0.0), 10.0, true, 0,
         Some(Viewport { physical_position: UVec2::ZERO, physical_size: UVec2::new(640, 720), ..default() }),
@@ -4071,7 +4076,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     );
     app.world_mut().spawn((Camera3d::default(), cam0, t0, g0, SplitViewportSlot(0), test_orbit_camera(left_player)));
 
-    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default(), PlayerIndex(1))).id();
+    let right_player = app.world_mut().spawn((SpawnId("right_player".to_string()), PlayerTarget::default(), PlayerSlot(1))).id();
     let (t1, g1, cam1) = ortho_camera_bundle(
         Vec3::new(3.0, 0.0, 10.0), Vec3::new(3.0, 0.0, 0.0), 10.0, true, 1,
         Some(Viewport { physical_position: UVec2::new(640, 0), physical_size: UVec2::new(640, 720), ..default() }),
@@ -4101,7 +4106,7 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     );
 }
 
-/// R2: with two players sharing `PlayerIndex(0)` (an authoring mistake), "the primary player" is the lower `SpawnId`, not whichever the query yields first:
+/// R2: with two players sharing `PlayerSlot(0)` (an authoring mistake), "the primary player" is the lower `SpawnId`, not whichever the query yields first:
 /// `Action::SetTarget` and `Action::ClearTarget` act on it. Both spawn orders, so a first-in-query-order pick fails one of them.
 #[test]
 fn test_set_and_clear_target_act_on_the_lower_spawn_id_when_two_players_share_index_zero() {
@@ -4111,7 +4116,7 @@ fn test_set_and_clear_target_act_on_the_lower_spawn_id_when_two_players_share_in
         let mut players = Vec::new();
         for id in ids {
             let entity = app.world_mut().spawn((
-                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerIndex(0),
+                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerSlot(0),
             )).id();
             players.push((id, entity));
         }
@@ -4132,7 +4137,7 @@ fn test_set_and_clear_target_act_on_the_lower_spawn_id_when_two_players_share_in
     }
 }
 
-/// R2: a click on a camera with no single owner (no `CameraTargets`) acts for the primary player; two players sharing `PlayerIndex(0)` go to the lower
+/// R2: a click on a camera with no single owner (no `CameraTargets`) acts for the primary player; two players sharing `PlayerSlot(0)` go to the lower
 /// `SpawnId`, not to query order. Both spawn orders.
 #[test]
 fn test_click_with_no_camera_owner_acts_for_the_lower_spawn_id_when_two_players_share_index_zero() {
@@ -4142,7 +4147,7 @@ fn test_click_with_no_camera_owner_acts_for_the_lower_spawn_id_when_two_players_
         spawn_primary_window(&mut app, 1280, 720, 1.0);
         let mut players = Vec::new();
         for id in ids {
-            let entity = app.world_mut().spawn((SpawnId(id.to_string()), PlayerTarget::default(), PlayerIndex(0))).id();
+            let entity = app.world_mut().spawn((SpawnId(id.to_string()), PlayerTarget::default(), PlayerSlot(0))).id();
             players.push((id, entity));
         }
         // One full-window camera that carries no `CameraTargets`: the click falls back to "the primary player".
@@ -4182,7 +4187,7 @@ fn test_tab_targeting_each_player_cycles_independently() {
     let player1 = app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         Transform::default(),
         GlobalTransform::default(),
     )).id();
@@ -4192,7 +4197,7 @@ fn test_tab_targeting_each_player_cycles_independently() {
     let player2 = app.world_mut().spawn((
         CharacterController { inputs: p2_inputs, ..test_character_controller() },
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         Transform::default(),
         GlobalTransform::default(),
     )).id();
@@ -4527,7 +4532,7 @@ fn test_gamepad_target_next_advances_targeting_independently_in_two_player_scene
     let player1 = app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         Transform::default(),
         GlobalTransform::default(),
         BoundGamepad(Some(gamepad)),
@@ -4538,7 +4543,7 @@ fn test_gamepad_target_next_advances_targeting_independently_in_two_player_scene
     let player2 = app.world_mut().spawn((
         CharacterController { inputs: p2_inputs, ..test_character_controller() },
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         Transform::default(),
         GlobalTransform::default(),
         BoundGamepad::default(),
@@ -4615,13 +4620,13 @@ fn test_only_primary_player_target_mirrors_into_current_target_and_global_events
     app.world_mut().spawn((
         CharacterController { inputs: p2_inputs, ..test_character_controller() },
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         Transform::default(),
         GlobalTransform::default(),
     ));
     // A primary (index 0) player must also exist for `is_multiplayer` to reflect 2 players —
     // absent here on purpose to isolate "does a non-primary change ever leak into CurrentTarget",
-    // matching the primitive-player path's "no PlayerIndex at all" shape too.
+    // matching the primitive-player path's "no PlayerSlot at all" shape too.
 
     spawn_targetable_at(&mut app, "enemy_a", Vec3::new(2.0, 0.0, 0.0));
 
@@ -4644,11 +4649,11 @@ fn test_only_primary_player_target_mirrors_into_current_target_and_global_events
 fn test_target_auto_clear_ignores_presentation_only_visibility() {
     let mut app = setup_test_app();
     app.update();
-    let player = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("loading_enemy".to_string())), PlayerIndex(0))).id();
+    let player = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("loading_enemy".to_string())), PlayerSlot(0))).id();
     let loading = app.world_mut().spawn((SpawnId("loading_enemy".to_string()), Visibility::Hidden)).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("loading_enemy".to_string(), loading);
     // Control in the same app: a target hidden by the designer (the marker) DOES clear, so the update really ran the auto-clear.
-    let player2 = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("dead_enemy".to_string())), PlayerIndex(1))).id();
+    let player2 = app.world_mut().spawn((test_character_controller(), PlayerTarget(Some("dead_enemy".to_string())), PlayerSlot(1))).id();
     let dead = app.world_mut().spawn((SpawnId("dead_enemy".to_string()), ironhold_core::runtime::scene_manager::GameplayHidden)).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("dead_enemy".to_string(), dead);
     app.update();
@@ -4666,7 +4671,7 @@ fn test_tab_skips_a_gameplay_hidden_entity_but_not_a_presentation_hidden_one() {
     inputs.target_next = Some("Tab".to_string());
     let player = app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
-        PlayerTarget::default(), PlayerIndex(0), Transform::default(), GlobalTransform::default(),
+        PlayerTarget::default(), PlayerSlot(0), Transform::default(), GlobalTransform::default(),
     )).id();
     let marked = spawn_targetable_at(&mut app, "marked", Vec3::new(1.0, 0.0, 0.0));
     let loading = spawn_targetable_at(&mut app, "loading", Vec3::new(2.0, 0.0, 0.0));
@@ -4687,10 +4692,10 @@ fn test_target_auto_clear_is_per_player() {
     app.update();
 
     let player1 = app.world_mut().spawn((
-        test_character_controller(), PlayerTarget(Some("hidden_enemy".to_string())), PlayerIndex(0),
+        test_character_controller(), PlayerTarget(Some("hidden_enemy".to_string())), PlayerSlot(0),
     )).id();
     let player2 = app.world_mut().spawn((
-        test_character_controller(), PlayerTarget(Some("visible_enemy".to_string())), PlayerIndex(1),
+        test_character_controller(), PlayerTarget(Some("visible_enemy".to_string())), PlayerSlot(1),
     )).id();
 
     let hidden = app.world_mut().spawn((SpawnId("hidden_enemy".to_string()), ironhold_core::runtime::scene_manager::GameplayHidden)).id();
@@ -4717,13 +4722,13 @@ fn test_legacy_target_vars_blank_when_multiplayer() {
     p1_inputs.target_next = Some("Tab".to_string());
     app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
-        PlayerTarget::default(), PlayerIndex(0),
+        PlayerTarget::default(), PlayerSlot(0),
         Transform::default(), GlobalTransform::default(),
     ));
     // Second player present so this scene counts as multiplayer, even though only player 1 acts.
     app.world_mut().spawn((
         CharacterController { ..test_character_controller() },
-        PlayerTarget::default(), PlayerIndex(1),
+        PlayerTarget::default(), PlayerSlot(1),
         Transform::default(), GlobalTransform::default(),
     ));
 
@@ -5538,14 +5543,14 @@ fn test_action_bar_cost_deducts_from_owning_players_own_stat_map_independently()
         SpawnId("player_01".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         p1_stats,
     )).id();
     let p2_entity = app.world_mut().spawn((
         SpawnId("player_02".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         p2_stats,
     )).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("player_01".to_string(), p1_entity);
@@ -5595,7 +5600,7 @@ fn test_action_bar_slot_with_two_owners_charges_the_lower_spawn_id() {
             let mut stats = StatMap::default();
             stats.0.insert("mana".to_string(), LiveStat::new(stat_def(50.0, 50.0)));
             let entity = app.world_mut().spawn((
-                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerIndex(0), stats,
+                SpawnId(id.to_string()), test_character_controller(), PlayerTarget::default(), PlayerSlot(0), stats,
             )).id();
             app.world_mut().resource_mut::<SpawnRegistry>().entities.insert(id.to_string(), entity);
             players.push((id, entity));
@@ -5684,7 +5689,7 @@ fn test_action_bar_cost_check_uses_own_pool_even_when_global_pool_would_cover_it
         SpawnId("player_01".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         p1_stats,
     )).id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("player_01".to_string(), p1_entity);
@@ -5716,14 +5721,14 @@ fn test_action_bar_visual_dim_reflects_owning_players_own_pool_independently() {
         SpawnId("player_01".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         p1_stats,
     ));
     app.world_mut().spawn((
         SpawnId("player_02".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         p2_stats,
     ));
 
@@ -5790,14 +5795,14 @@ fn test_action_bar_cost_regen_on_one_players_pool_does_not_affect_the_others_dim
         SpawnId("player_01".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
         p1_stats,
     )).id();
     app.world_mut().spawn((
         SpawnId("player_02".to_string()),
         test_character_controller(),
         PlayerTarget::default(),
-        PlayerIndex(1),
+        PlayerSlot(1),
         p2_stats,
     ));
 
@@ -6933,14 +6938,14 @@ fn test_primitive_player_gets_player_index_stat_map_and_material_like_glb_player
 
     load_single_entity_scene(&mut app, "prim_player", None);
 
-    let results: Vec<(PlayerIndex, )> = {
-        let mut q = app.world_mut().query::<(&CharacterController, &PlayerIndex)>();
+    let results: Vec<(PlayerSlot, )> = {
+        let mut q = app.world_mut().query::<(&CharacterController, &PlayerSlot)>();
         q.iter(app.world()).map(|(_, idx)| (*idx,)).collect()
     };
     assert_eq!(results.len(), 1, "one primitive player must spawn with a CharacterController");
     assert_eq!(
         results[0].0.0, 3,
-        "PlayerIndex must be forwarded from the prefab for a primitive player, matching GLB \
+        "PlayerSlot must be forwarded from the prefab for a primitive player, matching GLB \
          players — this is the exact gap player_model_source_unification.md v1 closes"
     );
 
@@ -7009,7 +7014,7 @@ fn test_two_primitive_players_get_distinct_player_index_and_independent_stat_map
     assert_eq!(controller_count, 2, "both primitive players must spawn — the structural cap is gone");
 
     let mut indices: Vec<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|i| i.0).collect()
     };
     indices.sort();
@@ -7083,7 +7088,7 @@ fn test_mixed_glb_and_primitive_players_get_distinct_index_independent_stat_maps
     assert_eq!(split_slot_count, 2, "a mixed GLB+primitive pair must still get one split camera per player");
 
     let mut indices: Vec<u32> = {
-        let mut q = app.world_mut().query::<&PlayerIndex>();
+        let mut q = app.world_mut().query::<&PlayerSlot>();
         q.iter(app.world()).map(|i| i.0).collect()
     };
     indices.sort();
@@ -7102,7 +7107,7 @@ fn test_mixed_glb_and_primitive_players_get_distinct_index_independent_stat_maps
     // player_model_source_unification.md v2's Friction reconciliation: both players must carry
     // the SAME Friction coefficient regardless of model source (previously primitive-only, so a
     // GLB player sat at Rapier's default 0.5/`Average` while a primitive player got its own
-    // 0.0/`Min`). Asserted per PlayerIndex, not just a world-wide count — a count alone would
+    // 0.0/`Min`). Asserted per PlayerSlot, not just a world-wide count — a count alone would
     // pass identically for two primitive players and wouldn't actually pin that the *GLB* player
     // (index 0) gained it.
     //
@@ -7118,13 +7123,13 @@ fn test_mixed_glb_and_primitive_players_get_distinct_index_independent_stat_maps
     // is one `player_movement_system` could legitimately have produced, rather than pinning
     // exactly which of the two it happens to be at this specific tick.
     let mut friction_by_index: Vec<(u32, f32)> = {
-        let mut q = app.world_mut().query::<(&PlayerIndex, &Friction)>();
+        let mut q = app.world_mut().query::<(&PlayerSlot, &Friction)>();
         q.iter(app.world()).map(|(idx, f)| (idx.0, f.coefficient)).collect()
     };
     friction_by_index.sort_by_key(|(idx, _)| *idx);
     // Explicit length check before indexing below: a player entity missing `Friction` entirely
     // (the exact regression this test was originally written to catch — a GLB player once shipped
-    // with none at all, see the comment above) would silently drop out of the `(&PlayerIndex,
+    // with none at all, see the comment above) would silently drop out of the `(&PlayerSlot,
     // &Friction)` query rather than produce a clean value mismatch, since `Option<&mut Friction>`
     // in `player_movement_system`'s own query (added by the wall-friction velocity-crush fix)
     // means a missing `Friction` no longer excludes the entity from *that* system either —
@@ -7625,7 +7630,7 @@ fn test_split_label_position_divides_by_ui_scale() {
     // edge lands at half the Px value. The label's own margin/width are UI units and do not halve.
     app.world_mut().insert_resource(bevy::ui::UiScale(2.0));
 
-    let target = app.world_mut().spawn(PlayerIndex(0)).id();
+    let target = app.world_mut().spawn(PlayerSlot(0)).id();
     let camera = app.world_mut().spawn((
         Camera {
             is_active: true,
@@ -7698,4 +7703,372 @@ fn test_target_hud_position_divides_by_ui_scale() {
         Val::Px(px) => assert!((px - 328.0).abs() < 0.01, "expected 328 UI px at UiScale 2.0, got {px}"),
         other => panic!("expected Val::Px, got {other:?}"),
     }
+}
+
+
+// ── Player seat redesign S1a: `PlayerSlot`, `LocalSeat`, `PlayerSlots`, `can_join` ──────────────────────────────────────────
+// Every spawn path (scene load, terrain-deferred, `Action::Spawn`, `Action::JoinPlayer`) decides its slot through `PlayerSlots`; the tests below drive each path
+// and check that no two live players share a `PlayerSlot` and that the table agrees with the live components. See
+// `planning/features/player_seat_redesign_s1.md`.
+
+/// Every live player's `(SpawnId, PlayerSlot)`, sorted by id.
+fn slots_by_id(app: &mut App) -> Vec<(String, u32)> {
+    let mut q = app.world_mut().query::<(&SpawnId, &PlayerSlot)>();
+    let mut v: Vec<(String, u32)> = q.iter(app.world()).map(|(id, s)| (id.0.clone(), s.0)).collect();
+    v.sort();
+    v
+}
+
+/// No two live players share a `PlayerSlot`, and `PlayerSlots` reconciles against the live components: every live player's slot is `Live(that entity)`
+/// and every `Live` entry names a live player. `reserved` is how many `Reserved` (no entity yet) entries are expected.
+fn assert_slots_unique_and_reconciled(app: &mut App, reserved: usize, what: &str) {
+    let live: Vec<(Entity, u32)> = {
+        let mut q = app.world_mut().query::<(Entity, &PlayerSlot)>();
+        q.iter(app.world()).map(|(e, s)| (e, s.0)).collect()
+    };
+    let distinct: std::collections::BTreeSet<u32> = live.iter().map(|(_, s)| *s).collect();
+    assert_eq!(distinct.len(), live.len(), "{what}: two live players share a PlayerSlot: {live:?}");
+    let table: Vec<(u32, SlotState)> = app.world().resource::<PlayerSlots>().iter().collect();
+    for (entity, slot) in &live {
+        assert_eq!(app.world().resource::<PlayerSlots>().get(*slot), Some(SlotState::Live(*entity)), "{what}: slot {slot} must be Live({entity:?}); table {table:?}");
+    }
+    let live_entries = table.iter().filter(|(_, st)| matches!(st, SlotState::Live(_))).count();
+    assert_eq!(live_entries, live.len(), "{what}: every Live entry names a live player; table {table:?}, live {live:?}");
+    let reserved_entries = table.iter().filter(|(_, st)| *st == SlotState::Reserved).count();
+    assert_eq!(reserved_entries, reserved, "{what}: reserved entries; table {table:?}");
+}
+
+/// A grid scene of `authored` players whose prefabs ask for the given `player_index` values (`requested[i]` for `p{i}`), so duplicates can be authored.
+fn load_grid_scene_requesting(app: &mut App, requested: &[u32]) {
+    grid_catalogs(app);
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        for (i, r) in requested.iter().enumerate() {
+            catalog.0.prefabs.get_mut(&format!("test_player_{}", i + 1)).unwrap().player_index = *r;
+        }
+    }
+    let authored: Vec<u32> = (0..requested.len() as u32).collect();
+    load_grid_scene_with_authored_indices(app, &authored);
+}
+
+#[test]
+fn test_s1a_scene_load_gives_a_duplicate_authored_index_the_next_free_slot() {
+    let mut app = setup_test_app();
+    app.update();
+    // p0 asks for 0, p1 asks for 0 (a duplicate), p2 asks for 1: the first holder of each request keeps it, the duplicate takes the lowest slot still free (2).
+    load_grid_scene_requesting(&mut app, &[0, 0, 1]);
+    assert_eq!(
+        slots_by_id(&mut app),
+        vec![("p0".to_string(), 0), ("p1".to_string(), 2), ("p2".to_string(), 1)],
+        "the duplicate request gets slot 2 (P3); a later unique request is not bumped by it"
+    );
+    assert_slots_unique_and_reconciled(&mut app, 0, "scene load");
+
+    // `LocalSeat`: the local index equals the slot, the viewport is the split slot of the same player's camera (`SplitViewportSlot` from the same value).
+    let seats: Vec<(u32, u32, Option<u32>)> = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &LocalSeat)>();
+        let mut v: Vec<_> = q.iter(app.world()).map(|(s, l)| (s.0, l.local_index, l.viewport)).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(seats.iter().map(|(s, l, _)| (*s, *l)).collect::<Vec<_>>(), vec![(0, 0), (1, 1), (2, 2)]);
+    let mut viewports: Vec<u32> = seats.iter().map(|(_, _, v)| v.expect("a grid player has a viewport")).collect();
+    viewports.sort();
+    assert_eq!(viewports, vec![0, 1, 2]);
+    let cams: Vec<(u32, Entity)> = {
+        let mut q = app.world_mut().query::<(&SplitViewportSlot, &CameraTargets)>();
+        q.iter(app.world()).filter_map(|(s, t)| t.0.first().map(|p| (s.0, *p))).collect()
+    };
+    for (slot, player) in cams {
+        assert_eq!(app.world().get::<LocalSeat>(player).unwrap().viewport, Some(slot), "SplitViewportSlot and LocalSeat.viewport come from one value");
+    }
+}
+
+#[test]
+fn test_s1a_the_duplicate_index_warning_text_names_the_slot() {
+    assert_eq!(
+        ironhold_core::capabilities::player::duplicate_player_index_message("player 'p1'", 0, 2),
+        "player 'p1': player_index 0 is already taken in this scene; using slot 2 (P3)"
+    );
+    assert_eq!(PlayerSlot(0).label(), "P1");
+    assert_eq!(PlayerSlot(3).label(), "P4");
+}
+
+#[test]
+fn test_s1a_player_slots_assignment_rules() {
+    let mut slots = PlayerSlots::default();
+    // Two passes: the duplicate does not bump the unique request that comes after it.
+    assert_eq!(slots.reserve_scene(&[0, 0, 1]), vec![(0, false), (2, true), (1, false)]);
+    assert_eq!(slots.lowest_free(), 3);
+    // A single request: the authored slot when free, else the lowest free one.
+    assert_eq!(slots.reserve_requested(5), (5, false));
+    assert_eq!(slots.reserve_requested(0), (3, true));
+    // Reserved entries drop at the arm, live ones stay.
+    let e = World::new().spawn_empty().id();
+    slots.mark_live(1, e);
+    slots.drop_reserved();
+    assert_eq!(slots.iter().collect::<Vec<_>>(), vec![(1, SlotState::Live(e))]);
+    assert_eq!(slots.release_entity(e), Some(1));
+    assert!(slots.is_empty());
+    // The lowest free slot that has an entry (a gap without one is skipped).
+    let mut slots = PlayerSlots::default();
+    slots.reserve(0);
+    assert_eq!(slots.lowest_free_where(MAX_SPLIT_PLAYERS, |s| s >= 2), Some(2));
+    slots.reserve(2);
+    slots.reserve(3);
+    assert_eq!(slots.lowest_free_where(MAX_SPLIT_PLAYERS, |s| s >= 2), None);
+}
+
+#[test]
+fn test_s1a_action_spawn_of_a_player_into_a_taken_slot_gets_the_next_free_slot() {
+    let mut app = setup_test_app();
+    app.update();
+    load_grid_scene_requesting(&mut app, &[0]);
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0)]);
+    // A character-select style `Spawn` of a prefab that asks for slot 0, which p0 holds.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::Spawn {
+        prefab: "test_player_1".to_string(), id: Some("extra".to_string()),
+        position: Some((6.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None,
+    });
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app), vec![("extra".to_string(), 1), ("p0".to_string(), 0)], "the spawned player takes slot 1, p0 keeps 0");
+    assert_slots_unique_and_reconciled(&mut app, 0, "Action::Spawn");
+    // An `Action::Spawn` player has its own full-window camera: no viewport.
+    let extra = *app.world().resource::<SpawnRegistry>().entities.get("extra").unwrap();
+    assert_eq!(app.world().get::<LocalSeat>(extra).unwrap(), &LocalSeat { local_index: 1, viewport: None });
+}
+
+#[test]
+fn test_s1a_hot_join_reserves_its_slot_and_gets_a_viewport() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
+    assert_slots_unique_and_reconciled(&mut app, 0, "before the join");
+    // Two joins in one pass: the second sees the first's reservation (the queued spawn has no entity yet).
+    {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        q.push(Action::JoinPlayer);
+        q.push(Action::JoinPlayer);
+    }
+    // One executor pass: both reserved, nothing spawned yet is not observable (the drain runs in the same tick), so check after the tick.
+    app.update();
+    app.update();
+    let all: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    assert_eq!(all, vec![0, 1, 2, 3]);
+    assert_slots_unique_and_reconciled(&mut app, 0, "hot join");
+    let joiner = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &LocalSeat)>();
+        q.iter(app.world()).find(|(s, _)| s.0 == 2).map(|(_, l)| *l).unwrap()
+    };
+    assert_eq!(joiner, LocalSeat { local_index: 2, viewport: Some(2) });
+}
+
+#[test]
+fn test_s1a_the_next_join_after_a_leave_takes_the_lowest_free_slot() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let joiner_id = slots_by_id(&mut app).into_iter().find(|(_, s)| *s == 2).expect("the first joiner holds slot 2").0;
+    // The joiner leaves (a Despawn): its slot is free at once, and the table forgets it.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::Despawn(joiner_id));
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<PlayerSlots>().get(2), None, "a leaver's slot is freed");
+    assert_slots_unique_and_reconciled(&mut app, 0, "after the leave");
+    // The next join takes the vacated slot 2, not slot 3.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    assert_eq!(slots, vec![0, 1, 2], "the next joiner reuses slot 2");
+    assert_slots_unique_and_reconciled(&mut app, 0, "after the rejoin");
+}
+
+#[test]
+fn test_s1a_a_join_skips_a_free_slot_that_has_no_join_entry() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
+    // p0 leaves: slot 0 is free, but the scene authored it (`None` in `join_prefab_keys`): the joiner takes the lowest free slot WITH an entry (2).
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::Despawn("p0".to_string()));
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<PlayerSlots>().get(0), None);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect();
+    assert!(slots.contains(&2) && !slots.contains(&0), "the joiner is slot 2, slot 0 has no join entry: {slots:?}");
+    assert_slots_unique_and_reconciled(&mut app, 0, "join past an entry-less slot");
+}
+
+#[test]
+fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
+    use ironhold_core::capabilities::player::PlayerSlots;
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        catalog.0.prefabs.get_mut("test_player_2").unwrap().player_index = 0; // p1 asks for p0's slot
+    }
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene: GameSceneV2 = ron::de::from_str(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+        terrain: Some((
+            heightmap: "projects/terrain_demo/terrain/heightmap.png",
+            splatmap: "shared/terrain/splatmap.png",
+            scale: (0.5, 30.0, 0.5),
+            material_paths: ["shared/terrain/grass.png"],
+        )),
+    )"#).unwrap();
+    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update();
+    app.update();
+    app.update();
+
+    // The terrain is not ready: no player entity yet (the placeholder carries no `SpawnId`), but both slots are decided and reserved.
+    assert_eq!(app.world_mut().query::<&PlayerSlot>().iter(app.world()).count(), 0, "no player spawns before the terrain is ready");
+    let reserved: Vec<(u32, SlotState)> = app.world().resource::<PlayerSlots>().iter().collect();
+    assert_eq!(reserved, vec![(0, SlotState::Reserved), (1, SlotState::Reserved)], "the deferred players reserve slots 0 and 1 at scene load");
+    // A join (or Spawn) arriving now must not take a reserved slot.
+    let mut probe = app.world().resource::<PlayerSlots>().clone();
+    assert_eq!(probe.reserve_requested(0), (2, true));
+
+    // The terrain becomes ready: the players spawn with the slots decided at load.
+    app.world_mut().spawn(ironhold_core::capabilities::terrain::TerrainReady);
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0), ("p1".to_string(), 1)]);
+    assert_slots_unique_and_reconciled(&mut app, 0, "terrain-deferred spawn");
+}
+
+#[test]
+fn test_s1a_a_respawn_whose_old_entity_is_still_despawning_keeps_slot_0() {
+    let mut app = setup_test_app();
+    app.update();
+    n_player_catalogs_with_split(&mut app, 1, None);
+    load_n_player_scene(&mut app, 1);
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0)]);
+    // Despawn then Spawn in ONE executor pass: the old entity is still alive when the Spawn is decided (the despawn is a deferred command).
+    {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        q.push(Action::Despawn("p0".to_string()));
+        q.push(Action::Spawn {
+            prefab: "test_player_1".to_string(), id: Some("p0_again".to_string()),
+            position: Some((0.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None,
+        });
+    }
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app), vec![("p0_again".to_string(), 0)], "the respawned player is slot 0 (primary), not slot 1");
+    assert_slots_unique_and_reconciled(&mut app, 0, "respawn");
+}
+
+#[test]
+fn test_s1a_a_replace_load_drops_reserved_slots_at_the_arm_and_live_ones_at_the_teardown() {
+    let mut app = setup_test_app();
+    app.update();
+    load_grid_scene_requesting(&mut app, &[0, 1]);
+    // One pass: a `Spawn` reserves slot 2 and queues, then the `LoadScene` arm clears the queue and drops what is only reserved.
+    {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        q.push(Action::Spawn {
+            prefab: "test_player_3".to_string(), id: Some("late".to_string()),
+            position: Some((9.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None,
+        });
+        q.push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
+    }
+    app.update();
+    let table: Vec<u32> = app.world().resource::<PlayerSlots>().iter().map(|(s, _)| s).collect();
+    assert_eq!(app.world().resource::<PlayerSlots>().get(2), None, "the reserved slot of the dropped queued spawn is released at the arm; table {table:?}");
+    assert!(
+        matches!(app.world().resource::<PlayerSlots>().get(0), Some(SlotState::Live(_))) && matches!(app.world().resource::<PlayerSlots>().get(1), Some(SlotState::Live(_))),
+        "the old world keeps ticking: its live players keep their slots until the teardown; table {table:?}"
+    );
+    assert_eq!(slots_by_id(&mut app).len(), 2, "the old players are still alive");
+
+    // The teardown: the new scene (here an empty one) replaces the handle and the old world goes, with its live entries.
+    let scene: GameSceneV2 = ron::de::from_str("(schema_version: 2, entities: [], ui: [])").unwrap();
+    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    for _ in 0..4 { app.update(); }
+    assert!(app.world().resource::<PlayerSlots>().is_empty(), "the Replace teardown clears the live entries too");
+    assert_eq!(app.world_mut().query::<&PlayerSlot>().iter(app.world()).count(), 0, "the old players are gone");
+}
+
+#[test]
+fn test_s1a_can_join_is_one_guard_for_grid_cap_and_a_free_slot_with_an_entry() {
+    use ironhold_core::runtime::scene_manager::can_join;
+    let mut slots = PlayerSlots::default();
+    slots.reserve(0);
+    slots.reserve(1);
+    let all = |_: u32| true;
+    assert!(!can_join(None, 0, &slots, &all), "not a Grid scene");
+    assert!(can_join(Some(2), 0, &slots, &all));
+    assert!(!can_join(Some(MAX_SPLIT_PLAYERS), 0, &slots, &all), "the viewport cap is reached");
+    assert!(!can_join(Some(MAX_SPLIT_PLAYERS - 1), 1, &slots, &all), "a queued join counts against the cap");
+    assert!(!can_join(Some(2), 0, &slots, &|s| s < 2), "no free slot has an entry");
+    assert!(can_join(Some(2), 0, &slots, &|s| s == 3), "slot 3 is free and has an entry: slot 2 (no entry) is skipped, not a refusal");
+    slots.reserve(2);
+    slots.reserve(3);
+    assert!(!can_join(Some(2), 0, &slots, &all), "every slot is taken");
+}
+
+#[test]
+fn test_s1a_lobby_full_fires_when_no_free_slot_has_an_entry_even_below_the_viewport_cap() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
+    // Only slot 2 can be joined: entries for 0, 1 (authored) and 3 are `None`.
+    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
+    {
+        let mut scenes = app.world_mut().resource_mut::<Assets<GameSceneV2>>();
+        let scene = scenes.get_mut(&scene_handle).unwrap();
+        scene.join_prefab_keys = vec![None, None, Some("test_player_3".to_string()), None];
+    }
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    let lobby_full = app.world()
+        .resource::<Messages<GameEvent>>()
+        .iter_current_update_messages()
+        .any(|e| matches!(e, GameEvent::Trigger(name) if name == "coop.lobby_full"));
+    assert!(lobby_full, "after this join nobody can join (no free slot has an entry), although only 3 of 4 viewports are used");
+}
+
+#[test]
+fn test_s1a_party_players_have_a_local_seat_without_a_viewport() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, Some(PartyZoomDef { zoom_margin: 4.0, allow_manual_zoom: false }));
+    load_two_player_scene(&mut app);
+    let seats: Vec<(u32, LocalSeat)> = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &LocalSeat)>();
+        let mut v: Vec<_> = q.iter(app.world()).map(|(s, l)| (s.0, *l)).collect();
+        v.sort_by_key(|(s, _)| *s);
+        v
+    };
+    assert_eq!(seats, vec![
+        (0, LocalSeat { local_index: 0, viewport: None }),
+        (1, LocalSeat { local_index: 1, viewport: None }),
+    ], "a party player has a local index and no viewport");
+    assert_slots_unique_and_reconciled(&mut app, 0, "party scene");
 }

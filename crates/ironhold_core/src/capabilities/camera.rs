@@ -766,7 +766,7 @@ pub fn camera_priority_key(entity: Entity, slot: Option<&SplitViewportSlot>) -> 
 }
 
 /// Fixed engine-side palette for the per-player split-screen HUD corner label, indexed by
-/// `PlayerIndex`. Chosen to visually match `local_coop_demo`'s room6 `tint_blue`/`tint_pink`/
+/// `PlayerSlot`. Chosen to visually match `local_coop_demo`'s room6 `tint_blue`/`tint_pink`/
 /// `tint_dark_green`/`tint_red` material RGB values, but this is its own independent constant —
 /// NOT a read of a player's actual `material:` field (only room6 has one; rooms 3/4/5 use plain
 /// untinted models). See `split_viewport_player_label_spawn_system`.
@@ -877,7 +877,7 @@ pub fn split_screen_viewport_system(
 }
 
 /// Spawns a colored "P{n}" corner HUD label for every newly-added split-screen camera whose
-/// `CameraTargets` points at an entity carrying a `PlayerIndex` — the first real consumer of that
+/// `CameraTargets` points at an entity carrying a `PlayerSlot` — the first real consumer of that
 /// component (see `capabilities/player.rs`). `Added<SplitViewportSlot>` fires exactly once per
 /// camera (the frame it's spawned by `spawn_players_and_camera`), mirroring
 /// `nameplate_setup_system`'s `Added<NameplateTag>` idiom, so no per-frame "does a label already
@@ -897,16 +897,16 @@ pub fn split_screen_viewport_system(
 pub fn split_viewport_player_label_spawn_system(
     mut commands: Commands,
     new_cameras: Query<(Entity, &CameraTargets), Added<SplitViewportSlot>>,
-    player_index_q: Query<&crate::capabilities::player::PlayerIndex>,
+    player_index_q: Query<(&crate::capabilities::player::PlayerSlot, Option<&crate::capabilities::player::LocalSeat>)>,
 ) {
     for (camera_entity, targets) in &new_cameras {
         let Some(target) = targets.0.first().copied() else { continue };
-        let Ok(player_index) = player_index_q.get(target) else { continue };
-        let color = PLAYER_LABEL_COLORS[player_index.0 as usize % PLAYER_LABEL_COLORS.len()];
+        let Ok((slot, local_seat)) = player_index_q.get(target) else { continue };
+        let color = PLAYER_LABEL_COLORS[local_seat.map_or(slot.0, |s| s.local_index) as usize % PLAYER_LABEL_COLORS.len()];
 
         let label = commands.spawn((
-            Name::new(format!("SplitScreenPlayerLabel: P{}", player_index.0 + 1)),
-            Text::new(format!("P{}", player_index.0 + 1)),
+            Name::new(format!("SplitScreenPlayerLabel: {}", slot.label())),
+            Text::new(slot.label()),
             TextFont { font_size: 22.0, ..default() },
             TextColor(color),
             TextShadow::default(),

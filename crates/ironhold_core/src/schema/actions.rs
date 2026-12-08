@@ -500,7 +500,7 @@ pub enum Action {
     /// the split-screen camera layout live (up to `MAX_SPLIT_PLAYERS`) — no scene reload,
     /// existing players/cameras are completely untouched. The joiner's prefab is resolved from
     /// the scene's `join_prefab_keys[next_slot]` (0-based, `next_slot` is the absolute slot
-    /// number — same numbering as `PlayerIndex`); its spawn position from
+    /// number — same numbering as `PlayerSlot`); its spawn position from
     /// `spawn_points["player_{next_slot + 1}_start"]` (1-based, matching every other
     /// `player_N_start` key in this project — falling back to the primary player's current
     /// position plus a small offset if that key is absent). No-ops with a `warn!` if the scene

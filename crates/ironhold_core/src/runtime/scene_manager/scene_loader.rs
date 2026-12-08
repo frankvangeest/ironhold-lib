@@ -156,7 +156,9 @@ pub fn spawn_scene_v2(
         // scene loaded) must not reach the new scene. Also ends the old-world window.
         {
             let r = &mut params.replace;
-            reset_scene_bound_queues(&mut r.delayed_events, &mut r.pending_spawns, &mut r.pending_particles, &mut r.particle_pool);
+            reset_scene_bound_queues(&mut r.delayed_events, &mut r.pending_spawns, &mut r.player_slots, &mut r.pending_particles, &mut r.particle_pool);
+            // The old world is gone now: its live slots go too (the arm dropped only the reserved ones). The new scene's collector reserves below.
+            r.player_slots.clear();
             *r.replace_load = ReplaceLoad::Idle;
         }
         commands.insert_resource(LoadedSpawnPoints(scene.spawn_points.clone()));
@@ -849,6 +851,19 @@ pub fn spawn_scene_v2(
         let is_split_screen = !has_flycam
             && player_configs.len() >= 2
             && player_configs.first().is_some_and(|p| p.split.is_some());
+
+        // Decide every player's slot now, once, in entity order (`PlayerSlots`): the authored `player_index` is only the request, a duplicate gets the
+        // next free slot with a warning. Immediate and terrain-deferred players alike reserve here, before any of them spawns.
+        {
+            let requested: Vec<u32> = player_configs.iter().map(|pc| pc.player_index).collect();
+            let assigned = params.replace.player_slots.reserve_scene(&requested);
+            for (pc, (slot, duplicate)) in player_configs.iter_mut().zip(assigned) {
+                if duplicate {
+                    warn!("{}", crate::capabilities::player::duplicate_player_index_message(&format!("player '{}'", pc.spawn_id), pc.player_index, slot));
+                }
+                pc.slot = slot;
+            }
+        }
 
         warn_missing_player_stat_templates(scene, &player_configs);
         warn_gamepad_key_without_gamepad_index(scene, &player_configs);
@@ -1701,7 +1716,7 @@ fn warn_missing_player_stat_templates(scene: &GameSceneV2, player_configs: &[Pla
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
         let owner_player = bar.owner_player.unwrap_or(0);
-        let Some(player_config) = player_configs.iter().find(|p| p.player_index == owner_player)
+        let Some(player_config) = player_configs.iter().find(|p| p.slot == owner_player)
         else { continue };
         if player_config.stat_templates.is_empty() { continue; }
         for slot in &bar.slots {
@@ -1733,7 +1748,7 @@ fn warn_gamepad_key_without_gamepad_index(scene: &GameSceneV2, player_configs: &
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
         let owner_player = bar.owner_player.unwrap_or(0);
-        let Some(player_config) = player_configs.iter().find(|p| p.player_index == owner_player)
+        let Some(player_config) = player_configs.iter().find(|p| p.slot == owner_player)
         else { continue };
         if player_config.inputs.gamepad_index.is_some() { continue; }
         for slot in &bar.slots {

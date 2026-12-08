@@ -179,7 +179,7 @@ pub fn resolve_stat_source(
 }
 
 /// The player every "the player" lookup means in the item actions and the gold footer: the one with the lowest
-/// `PlayerIndex`. A player without an index counts as index 0, exactly as `targeting::is_primary_player` and the action
+/// `PlayerSlot`. A player without an index counts as index 0, exactly as `targeting::is_primary_player` and the action
 /// bar treat it; ties break by spawn id. `fallback` is
 /// `PlayerInventory.player_spawn_id`, which only a dynamic spawn sets, so it applies only when no player entity exists.
 pub fn pick_primary_player<'a>(

@@ -701,7 +701,7 @@ fn test_lowercase_letter_key_slot_resolves_case_insensitively() {
 #[test]
 fn test_owner_player_slot_resolves_against_its_own_players_target() {
     use ironhold_core::capabilities::action_bar::ActionSlotUi;
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
 
     let mut app = setup_test_app();
     app.update();
@@ -732,13 +732,13 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
         SpawnId("player_01".to_string()),
         intent_test_player_controller(),
         PlayerTarget(Some("enemy_a".to_string())),
-        PlayerIndex(0),
+        PlayerSlot(0),
     ));
     app.world_mut().spawn((
         SpawnId("player_02".to_string()),
         intent_test_player_controller(),
         PlayerTarget(Some("enemy_b".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1),
     ));
     // `target_auto_clear_system` now runs deterministically before `action_bar_input_system`
     // (see `TargetingPlugin`'s ordering fix) rather than racing it — an unregistered
@@ -767,7 +767,7 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
 #[test]
 fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
     use ironhold_core::capabilities::action_bar::ActionSlotUi;
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
 
     let mut app = setup_test_app();
     app.update();
@@ -798,13 +798,13 @@ fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
         SpawnId("player_01".to_string()),
         intent_test_player_controller(),
         PlayerTarget(Some("enemy_a".to_string())),
-        PlayerIndex(0),
+        PlayerSlot(0),
     ));
     app.world_mut().spawn((
         SpawnId("player_02".to_string()),
         intent_test_player_controller(),
         PlayerTarget(Some("enemy_b".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1),
     ));
     // See the identical comment in `test_owner_player_slot_resolves_against_its_own_players_target`.
     let enemy_a = app.world_mut().spawn(SpawnId("enemy_a".to_string())).id();
@@ -870,12 +870,12 @@ fn test_single_player_slot_with_no_owner_still_resolves_via_player_target() {
         "a slot with no owner_player must still resolve {{target}} via the sole player's PlayerTarget");
 }
 
-/// A slot whose bar's `owner_player` doesn't match any `PlayerIndex` present in the scene never
+/// A slot whose bar's `owner_player` doesn't match any `PlayerSlot` present in the scene never
 /// fires — there's no acting player to resolve a target or an intent-event player id against.
 #[test]
 fn test_slot_with_unmatched_owner_player_never_fires() {
     use ironhold_core::capabilities::action_bar::ActionSlotUi;
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
 
     let mut app = setup_test_app();
     app.update();
@@ -891,12 +891,12 @@ fn test_slot_with_unmatched_owner_player_never_fires() {
         owner_player: Some(5),
             bar_id: String::new(),
     });
-    // Only player index 0 exists — no PlayerIndex(5) entity in the scene.
+    // Only player index 0 exists — no PlayerSlot(5) entity in the scene.
     app.world_mut().spawn((
         SpawnId("player_01".to_string()),
         intent_test_player_controller(),
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0),
     ));
 
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit1);
@@ -904,7 +904,7 @@ fn test_slot_with_unmatched_owner_player_never_fires() {
 
     let vars = app.world().resource::<GameVariables>();
     assert_eq!(vars.0.get("orphan_hit"), None,
-        "a slot whose owner_player matches no PlayerIndex present must never fire");
+        "a slot whose owner_player matches no PlayerSlot present must never fire");
 }
 
 /// Documents the accepted Phase 2 scope boundary: when a `rules.ron` rule intercepts a
@@ -915,7 +915,7 @@ fn test_slot_with_unmatched_owner_player_never_fires() {
 #[test]
 fn test_rule_overridden_intent_still_resolves_target_against_primary_player_only() {
     use ironhold_core::capabilities::action_bar::{ActionSlotUi, CurrentTarget};
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
     use ironhold_core::runtime::LoadedStateMachine;
 
     let mut app = setup_test_app();
@@ -957,7 +957,7 @@ fn test_rule_overridden_intent_still_resolves_target_against_primary_player_only
         SpawnId("player_02".to_string()),
         intent_test_player_controller(),
         PlayerTarget(Some("player2_own_target".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1),
     ));
 
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit1);
@@ -1101,7 +1101,7 @@ fn test_click_on_target_slot_without_target_emits_no_target() {
 /// `PlayerTarget` -- not the primary player's.
 #[test]
 fn test_click_acts_for_slots_owner_player() {
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
     use ironhold_core::schema::{StatDef, LiveStat};
     use ironhold_core::schema::stats::StatMap;
 
@@ -1120,9 +1120,9 @@ fn test_click_acts_for_slots_owner_player() {
     bundle.0.owner_player = Some(1);
     let slot = app.world_mut().spawn(bundle).id();
     app.world_mut().spawn((SpawnId("player_01".to_string()), intent_test_player_controller(),
-        PlayerTarget::default(), PlayerIndex(0)));
+        PlayerTarget::default(), PlayerSlot(0)));
     app.world_mut().spawn((SpawnId("player_02".to_string()), intent_test_player_controller(),
-        PlayerTarget(Some("enemy_p2".to_string())), PlayerIndex(1)));
+        PlayerTarget(Some("enemy_p2".to_string())), PlayerSlot(1)));
     app.update();
 
     press_slot(&mut app, slot);
@@ -1198,7 +1198,7 @@ fn test_held_click_activates_once() {
 /// key-string matching).
 #[test]
 fn test_click_fires_only_the_clicked_slot_when_two_bars_share_a_key() {
-    use ironhold_core::capabilities::player::{PlayerIndex, PlayerTarget};
+    use ironhold_core::capabilities::player::{PlayerSlot, PlayerTarget};
 
     let mut app = setup_test_app();
     app.update();
@@ -1214,9 +1214,9 @@ fn test_click_fires_only_the_clicked_slot_when_two_bars_share_a_key() {
     let slot_a = app.world_mut().spawn(a).id();
     app.world_mut().spawn(b);
     app.world_mut().spawn((SpawnId("player_01".to_string()), intent_test_player_controller(),
-        PlayerTarget::default(), PlayerIndex(0)));
+        PlayerTarget::default(), PlayerSlot(0)));
     app.world_mut().spawn((SpawnId("player_02".to_string()), intent_test_player_controller(),
-        PlayerTarget::default(), PlayerIndex(1)));
+        PlayerTarget::default(), PlayerSlot(1)));
     app.update();
 
     press_slot(&mut app, slot_a);

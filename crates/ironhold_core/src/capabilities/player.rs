@@ -136,32 +136,212 @@ pub enum PlayerOwnership {
     Remote,
 }
 
-/// Forwarded from `PrefabDef.player_index`. Inserted on every player entity (local co-op or
-/// single-player, where it's always `0`). Drives the split-screen HUD corner label's "P{n}" text
-/// and `PLAYER_LABEL_COLORS` palette index (`capabilities/camera.rs`) — its first real consumer.
-/// Local co-op still identifies "the first player" for camera/party switches by scene `entities`
-/// order, not by this value; only the HUD label reads it.
-#[derive(Component, Clone, Copy, Default)]
-pub struct PlayerIndex(pub u32);
+/// The unique, session-wide key of a player (S1a of the seat redesign, `planning/features/player_seat_redesign_s1.md`): **0-based**, never two
+/// live players with the same value. It is the tie key (`runtime::ordering::cmp_player`), the action-bar and camera owner, the per-player `{target}`
+/// owner and, later, the replay and network key. Decided when a spawn is collected or queued (one place: [`PlayerSlots`]), written onto the player
+/// by `spawn_player_entity_core`. The authored `player_index` on a prefab is only the *request*; a duplicate gets the next free slot.
+///
+/// What is per machine (ring layer, colour, viewport) lives in [`LocalSeat`], never here. A player without this component (a test fixture) counts
+/// as slot 0 (`slot_of`); making it required is S5 (Decision 9).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlayerSlot(pub u32);
 
-/// The key players tie on (R2, `runtime::ordering::cmp_player`): the player's number, `0` when it has no `PlayerIndex` (same definition as
-/// `targeting::is_primary_player`). **Every "which player" rule reads the number through this one function**, so the later move from `PlayerIndex` to a
-/// session-wide player slot (backlog: "Player seat redesign") is a one-function change.
-pub fn player_slot(index: Option<&PlayerIndex>) -> u32 {
-    slot_or_primary(index.map(|i| i.0))
+impl PlayerSlot {
+    /// The designer-facing name: `"P1"` for slot 0. **The only place the `+1` lives**; every HUD label and warning goes through it.
+    pub fn label(self) -> String {
+        format!("P{}", self.0 + 1)
+    }
 }
 
-/// The one place that says "no index counts as 0" for an index that is already a plain `Option<u32>` (`item_txn::pick_primary_player`).
-pub fn slot_or_primary(index: Option<u32>) -> u32 {
-    index.unwrap_or(0)
+/// What is per machine about a local player (S1a): `local_index` is the stable local number (ring and camera `RenderLayers`, label colour);
+/// `viewport` is the split-screen slot of its camera (`SplitViewportSlot` is written from the same value) and is `None` for a party player, a
+/// cameraless player past the viewport cap, a single-camera player and an `Action::Spawn` player with its own full-window camera.
+///
+/// Inserted on `PlayerOwnership::Local` players only. **Never hashed** by the sim digest (machine-local). Today every player is local, so
+/// `local_index` starts out equal to the slot; a hot-leave renumbers `viewport` only, never `local_index`.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalSeat {
+    pub local_index: u32,
+    pub viewport: Option<u32>,
+}
+
+/// The key players tie on (R2, `runtime::ordering::cmp_player`): the player's slot, `0` when it has no `PlayerSlot` (same definition as
+/// `targeting::is_primary_player`). **Every "which player" rule reads the number through this one function**, never through `.0`.
+pub fn slot_of(slot: Option<&PlayerSlot>) -> u32 {
+    slot_or_primary(slot.map(|s| s.0))
+}
+
+/// The one place that says "no slot counts as 0" for a slot that is already a plain `Option<u32>` (`item_txn::pick_primary_player`).
+pub fn slot_or_primary(slot: Option<u32>) -> u32 {
+    slot.unwrap_or(0)
+}
+
+/// The designer-visible warning for a duplicate authored `player_index` (S1a): the request was already taken, so the player got the next free slot.
+/// One text for every assignment site; `who` names the player (`player 'player_02'`, `prefab 'hero'`).
+pub fn duplicate_player_index_message(who: &str, requested: u32, assigned: u32) -> String {
+    format!(
+        "{who}: player_index {requested} is already taken in this scene; using slot {assigned} ({})",
+        PlayerSlot(assigned).label()
+    )
+}
+
+/// What one slot in [`PlayerSlots`] holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotState {
+    /// Decided for a spawn that is collected or queued but has no entity yet (a queued `Spawn`/`JoinPlayer`, a terrain-deferred player).
+    Reserved,
+    /// Held by this live player entity.
+    Live(Entity),
+}
+
+/// Every slot that is reserved or live, in one ordered container (a `BTreeMap`: the determinism lint, and the same shape as the future
+/// host-authoritative table). All four assignment sites (scene-load collector, terrain-deferred player, `Action::Spawn`, `Action::JoinPlayer`) decide
+/// a slot here; `reconcile_player_slots_system` turns reservations into live entries and frees the slots of despawned players; `Action::Despawn`
+/// frees a slot at once (a respawn whose old entity is still despawning must not become slot 1).
+///
+/// Release on a Replace load: the `LoadScene` arm drops only the **reserved** entries ([`PlayerSlots::drop_reserved`], through
+/// `reset_scene_bound_queues`), because the old world keeps ticking until the teardown; the live entries clear at the teardown ([`PlayerSlots::clear`]).
+#[derive(Resource, Default, Debug, Clone)]
+pub struct PlayerSlots {
+    slots: std::collections::BTreeMap<u32, SlotState>,
+}
+
+impl PlayerSlots {
+    pub fn is_taken(&self, slot: u32) -> bool {
+        self.slots.contains_key(&slot)
+    }
+
+    pub fn get(&self, slot: u32) -> Option<SlotState> {
+        self.slots.get(&slot).copied()
+    }
+
+    /// Every slot, reserved or live, ascending. This (without the state) is what the sim digest hashes.
+    pub fn iter(&self) -> impl Iterator<Item = (u32, SlotState)> + '_ {
+        self.slots.iter().map(|(s, st)| (*s, *st))
+    }
+
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// The lowest slot nobody holds.
+    pub fn lowest_free(&self) -> u32 {
+        (0u32..).find(|n| !self.slots.contains_key(n)).expect("u32 slots are not exhausted")
+    }
+
+    /// The lowest free slot below `limit` for which `accept` holds (`can_join`: "the lowest free slot that has a join entry").
+    pub fn lowest_free_where(&self, limit: u32, accept: impl Fn(u32) -> bool) -> Option<u32> {
+        (0..limit).find(|n| !self.slots.contains_key(n) && accept(*n))
+    }
+
+    /// Reserves exactly `slot`. Returns `false` (and changes nothing) when it is taken.
+    pub fn reserve(&mut self, slot: u32) -> bool {
+        if self.slots.contains_key(&slot) {
+            return false;
+        }
+        self.slots.insert(slot, SlotState::Reserved);
+        true
+    }
+
+    /// Reserves the authored `requested` slot when it is free; otherwise the lowest free one. The `bool` is `true` for a duplicate (the request was
+    /// taken). **The one assignment rule** for a single spawn (`Action::Spawn`).
+    pub fn reserve_requested(&mut self, requested: u32) -> (u32, bool) {
+        if self.reserve(requested) {
+            return (requested, false);
+        }
+        let slot = self.lowest_free();
+        self.slots.insert(slot, SlotState::Reserved);
+        (slot, true)
+    }
+
+    /// Assigns a whole scene's players at once, in the given (entity) order: every authored index is honoured for its **first** holder, then each
+    /// duplicate takes the lowest slot still free. Returns `(slot, was_duplicate)` per request, same order. Two passes, so a unique later index is
+    /// never bumped by an earlier duplicate.
+    pub fn reserve_scene(&mut self, requested: &[u32]) -> Vec<(u32, bool)> {
+        let mut out: Vec<Option<(u32, bool)>> = vec![None; requested.len()];
+        for (i, r) in requested.iter().enumerate() {
+            if self.reserve(*r) {
+                out[i] = Some((*r, false));
+            }
+        }
+        for slot_out in out.iter_mut().filter(|o| o.is_none()) {
+            let slot = self.lowest_free();
+            self.slots.insert(slot, SlotState::Reserved);
+            *slot_out = Some((slot, true));
+        }
+        out.into_iter().map(|o| o.expect("every request is assigned")).collect()
+    }
+
+    /// Marks `slot` live for `entity` (a reservation turns live; an unreserved slot is inserted; a slot held by a *different* live entity is a bug and
+    /// is overwritten after an error).
+    pub fn mark_live(&mut self, slot: u32, entity: Entity) {
+        if let Some(SlotState::Live(other)) = self.slots.get(&slot) {
+            if *other != entity {
+                error!(
+                    "PlayerSlots: slot {slot} ({}) is live for {other:?} and now claimed by {entity:?}; two live players share a slot",
+                    PlayerSlot(slot).label()
+                );
+            }
+        }
+        self.slots.insert(slot, SlotState::Live(entity));
+    }
+
+    /// Frees the slot a live `entity` holds (a leave, a despawn). Returns the freed slot.
+    pub fn release_entity(&mut self, entity: Entity) -> Option<u32> {
+        let slot = self.slots.iter().find(|(_, st)| **st == SlotState::Live(entity)).map(|(s, _)| *s)?;
+        self.slots.remove(&slot);
+        Some(slot)
+    }
+
+    /// Frees one slot whatever its state.
+    pub fn release_slot(&mut self, slot: u32) {
+        self.slots.remove(&slot);
+    }
+
+    /// Drops the **reserved** entries only (the `LoadScene` arm: the old world's live players keep theirs until the teardown).
+    pub fn drop_reserved(&mut self) {
+        self.slots.retain(|_, st| matches!(st, SlotState::Live(_)));
+    }
+
+    /// Drops everything (the Replace teardown).
+    pub fn clear(&mut self) {
+        self.slots.clear();
+    }
+}
+
+/// Runs every fixed tick after the spawn drain: a `PlayerSlot` that just appeared turns its slot live, and a live entry whose entity is gone (a
+/// despawn the executor did not see: a despawn timer, a test) is freed. Walks the query (not `RemovedComponents`), so it can never miss a removal
+/// across frames the fixed schedule did not run.
+pub fn reconcile_player_slots_system(
+    mut slots: ResMut<PlayerSlots>,
+    added: Query<(Entity, &PlayerSlot), Added<PlayerSlot>>,
+    live: Query<&PlayerSlot>,
+) {
+    for (entity, slot) in &added {
+        slots.mark_live(slot.0, entity);
+    }
+    let gone: Vec<u32> = slots
+        .iter()
+        .filter_map(|(slot, st)| match st {
+            SlotState::Live(e) if live.get(e).is_err() => Some(slot),
+            _ => None,
+        })
+        .collect();
+    for slot in gone {
+        slots.release_slot(slot);
+    }
 }
 
 /// This player's currently selected target (spawn ID), independent of every other player's.
-/// Inserted alongside `PlayerIndex`/`CharacterController` at both player-construction sites
+/// Inserted alongside `PlayerSlot`/`CharacterController` at both player-construction sites
 /// (GLB: `spawn_player_entity_core` in `entity_spawner.rs`; primitive: inline in
 /// `scene_loader.rs`) — always present on any player entity, defaulting to `None`.
 ///
-/// The player with no `PlayerIndex` or `PlayerIndex(0)` is "primary" — `capabilities/targeting.rs`
+/// The player with no `PlayerSlot` or `PlayerSlot(0)` is "primary" — `capabilities/targeting.rs`
 /// mirrors the primary player's `PlayerTarget` into the global `CurrentTarget` resource, so
 /// `{target}` substitution (`state_machine.ron`/behaviors) and the action bar's
 /// `{target}`-gated cost check keep resolving against the primary player exactly as before this
@@ -171,7 +351,7 @@ pub fn slot_or_primary(index: Option<u32>) -> u32 {
 #[derive(Component, Default)]
 pub struct PlayerTarget(pub Option<String>);
 
-/// This player's resolved physical gamepad, if any. Inserted alongside `PlayerIndex`/
+/// This player's resolved physical gamepad, if any. Inserted alongside `PlayerSlot`/
 /// `PlayerTarget` at every player-construction site (`gamepad_player_binding_hardening.md`).
 ///
 /// `None` ("pending") means either no `InputMap.gamepad_index` was authored, or the authored

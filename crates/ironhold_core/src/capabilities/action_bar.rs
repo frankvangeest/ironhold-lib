@@ -11,7 +11,7 @@ use crate::runtime::scene_manager::action_substitution::rewrite_target;
 use crate::runtime::scene_manager::SpawnId;
 use crate::runtime::sim_clock::SimClock;
 use crate::runtime::sim_input::{SimInput, SimInputRead};
-use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerIndex, PlayerTarget};
+use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerSlot, PlayerTarget};
 use crate::capabilities::targeting::is_primary_player;
 
 // ─── Resources ────────────────────────────────────────────────────────────────
@@ -78,7 +78,7 @@ pub struct ActionSlotUi {
     pub cost: Option<SlotCost>,
     /// Copied from `ActionBarDef.owner_player`. `None` means the default single-shared-bar
     /// behavior (resolves against the primary player); `Some(n)` scopes this slot to whichever
-    /// player entity carries `PlayerIndex(n)`.
+    /// player entity carries `PlayerSlot(n)`.
     pub owner_player: Option<u32>,
 }
 
@@ -244,8 +244,8 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// and button collapse into one "fired" decision per slot, so simultaneous sources activate it exactly once.
 ///
 /// Each fired slot resolves its **owning player** — `owner_player: Some(n)` matches whichever
-/// player entity carries `PlayerIndex(n)`; `None` (or `Some(0)`) matches the primary player
-/// (`PlayerIndex(0)` or no `PlayerIndex` at all, same definition `is_primary_player` uses
+/// player entity carries `PlayerSlot(n)`; `None` (or `Some(0)`) matches the primary player
+/// (`PlayerSlot(0)` or no `PlayerSlot` at all, same definition `is_primary_player` uses
 /// elsewhere). That player's own `PlayerTarget` — not the global `CurrentTarget` resource — drives
 /// the `{target}` rewrite, the no-target gate, and the `intent.slot.*:{player_id}` event. For the
 /// primary player this is a no-op in practice, since `PlayerTarget` is already kept in lockstep
@@ -261,7 +261,7 @@ pub fn action_bar_input_system(
     item_catalog: Option<Res<crate::capabilities::inventory::LoadedItemCatalog>>,
     loaded_stats: Option<Res<LoadedStats>>,
     mut pending: ResMut<PendingIntentActions>,
-    players: Query<(&SpawnId, &PlayerTarget, Option<&PlayerIndex>, Option<&StatMap>, &CharacterController, Option<&BoundGamepad>)>,
+    players: Query<(&SpawnId, &PlayerTarget, Option<&PlayerSlot>, Option<&StatMap>, &CharacterController, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
 ) {
     // Fixed-tick plan, Phase 4b: this is a tick system, gated by the `SimActive` latch (a set condition on `GameStreamSet::ActionBar`), so a
@@ -308,7 +308,7 @@ pub fn action_bar_input_system(
         let Some((spawn_id, player_target, _, player_stats, _controller, bound)) = crate::runtime::ordering::pick_player(
             players.iter()
                 .filter(|(_, _, idx, _, _, _)| owns_slot(slot.owner_player, *idx))
-                .map(|row| (crate::capabilities::player::player_slot(row.2), Some(row.0.0.as_str()), row)),
+                .map(|row| (crate::capabilities::player::slot_of(row.2), Some(row.0.0.as_str()), row)),
         ) else { continue };
 
         let gamepad_fired = slot.resolved_gamepad_button.is_some_and(|btn| {
@@ -468,13 +468,13 @@ pub fn action_bar_click_capture_system(
     }
 }
 
-/// Whether the player entity carrying `idx` (its `PlayerIndex`, if any) owns a slot whose bar
+/// Whether the player entity carrying `idx` (its `PlayerSlot`, if any) owns a slot whose bar
 /// declared `owner_player`. `None`/`Some(0)` both mean "the primary player" — matches
-/// `is_primary_player`'s existing "`PlayerIndex(0)` or no `PlayerIndex` at all" definition.
-fn owns_slot(owner_player: Option<u32>, idx: Option<&PlayerIndex>) -> bool {
+/// `is_primary_player`'s existing "`PlayerSlot(0)` or no `PlayerSlot` at all" definition.
+fn owns_slot(owner_player: Option<u32>, idx: Option<&PlayerSlot>) -> bool {
     match owner_player {
         None | Some(0) => is_primary_player(idx),
-        Some(n) => idx.is_some_and(|i| i.0 == n),
+        Some(n) => idx.is_some_and(|i| crate::capabilities::player::slot_of(Some(i)) == n),
     }
 }
 
@@ -540,7 +540,7 @@ pub fn action_bar_visual_system(
     cooldowns: Res<CooldownMap>,
     loaded_stats: Option<Res<LoadedStats>>,
     slots: Query<(&ActionSlotUi, &Children, Option<&ActionSlotItem>)>,
-    players: Query<(Option<&SpawnId>, Option<&PlayerIndex>, Option<&StatMap>), With<CharacterController>>,
+    players: Query<(Option<&SpawnId>, Option<&PlayerSlot>, Option<&StatMap>), With<CharacterController>>,
     mut overlays: Query<(&CooldownOverlay, &mut BackgroundColor)>,
     counts: Query<&SlotItemCount>,
 ) {
@@ -557,7 +557,7 @@ pub fn action_bar_visual_system(
             let player_stats = crate::runtime::ordering::pick_player(
                 players.iter()
                     .filter(|(_, idx, _)| owns_slot(slot.owner_player, *idx))
-                    .map(|(id, idx, ps)| (crate::capabilities::player::player_slot(idx), id.map(|s| s.0.as_str()), ps)),
+                    .map(|(id, idx, ps)| (crate::capabilities::player::slot_of(idx), id.map(|s| s.0.as_str()), ps)),
             ).flatten();
             resolve_cost_source(&c.stat, player_stats, loaded_stats.as_deref()).0 >= c.amount
         }).unwrap_or(true);
