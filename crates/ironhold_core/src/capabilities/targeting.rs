@@ -8,7 +8,7 @@ use crate::runtime::sim_clock::SimClock;
 use crate::runtime::sim_input::{AimSample, SimInput, SimInputRead, TargetClick};
 use crate::runtime::sim_tick::sim_active;
 use crate::capabilities::action_bar::CurrentTarget;
-use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerIndex, PlayerTarget};
+use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerSlot, PlayerTarget};
 use crate::schema::player::InputMap;
 use crate::GameVariables;
 use crate::capabilities::inventory::LoadedInventoryUi;
@@ -110,18 +110,18 @@ pub(crate) fn clear_target_vars(vars: &mut GameVariables) {
     vars.0.insert("target_id".to_string(), String::new());
 }
 
-/// A player entity carries either no `PlayerIndex` at all or `PlayerIndex(0)` — both mean "the
+/// A player entity carries either no `PlayerSlot` at all or `PlayerSlot(0)` — both mean "the
 /// primary player". Since `player_model_source_unification.md` v1, a primitive-shaped player
-/// spawned via the immediate scene-load path always gets a `PlayerIndex` (same as GLB players);
-/// the "no `PlayerIndex` at all" case is now only reachable in practice via the v3-deferred
+/// spawned via the immediate scene-load path always gets a `PlayerSlot` (same as GLB players);
+/// the "no `PlayerSlot` at all" case is now only reachable in practice via the v3-deferred
 /// terrain/character-select paths, which don't spawn primitive players at all yet (see
 /// `docs/dev/player-spawn-sites.md`). See
 /// `planning/features/per_player_split_screen_targeting.md`. `pub(crate)` so
 /// `action_executor.rs`'s `Action::SetTarget`/`ClearTarget` handlers can resolve the same primary
 /// player these systems do, instead of writing `CurrentTarget` directly and leaving every
 /// player's `PlayerTarget` untouched.
-pub(crate) fn is_primary_player(player_index: Option<&PlayerIndex>) -> bool {
-    player_index.map_or(true, |i| i.0 == 0)
+pub(crate) fn is_primary_player(player_index: Option<&PlayerSlot>) -> bool {
+    crate::capabilities::player::slot_of(player_index) == 0
 }
 
 /// Commits `id` as `player_target`'s new selection, mirrors it into the global `CurrentTarget`
@@ -218,7 +218,7 @@ pub fn click_select_capture_system(
     selectables: Query<(Entity, &SpawnId, &GlobalTransform, Option<&SelectAimHeight>), With<ClickSelectable>>,
     visibility_q: Query<&Visibility>,
     hidden_q: Query<(), With<GameplayHidden>>,
-    players: Query<(Entity, &SpawnId, Option<&PlayerIndex>), With<PlayerTarget>>,
+    players: Query<(Entity, &SpawnId, Option<&PlayerSlot>), With<PlayerTarget>>,
     ui_interactions: Query<&Interaction>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
     mut sim_input: ResMut<SimInput>,
@@ -252,7 +252,7 @@ pub fn click_select_capture_system(
     let acting_player = single_owner.or_else(|| {
         crate::runtime::ordering::pick_player_with_slot(
             0,
-            players.iter().map(|(e, id, idx)| (crate::capabilities::player::player_slot(idx), Some(id.0.as_str()), e)),
+            players.iter().map(|(e, id, idx)| (crate::capabilities::player::slot_of(idx), Some(id.0.as_str()), e)),
         )
     });
     let Some(acting_player) = acting_player else { return };
@@ -342,7 +342,7 @@ fn valid_target(id: &str, registry: &SpawnRegistry, hidden_q: &Query<(), With<Ga
 /// can be a few frames after the click) is dropped.
 pub fn target_click_apply_system(
     input: SimInputRead,
-    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerIndex>)>,
+    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerSlot>)>,
     registry: Res<SpawnRegistry>,
     prefab_keys: Query<&PrefabKey>,
     mut current_target: ResMut<CurrentTarget>,
@@ -392,7 +392,7 @@ pub fn target_click_apply_system(
 pub fn tab_targeting_system(
     input: SimInputRead,
     keys: Res<ButtonInput<KeyCode>>,
-    mut controllers: Query<(Entity, &CharacterController, &Transform, &mut PlayerTarget, Option<&PlayerIndex>, Option<&BoundGamepad>)>,
+    mut controllers: Query<(Entity, &CharacterController, &Transform, &mut PlayerTarget, Option<&PlayerSlot>, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
     targetable: Query<(Entity, &SpawnId, &Transform), With<Targetable>>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
@@ -606,7 +606,7 @@ pub fn aim_target_capture_system(
 /// crosshair still wins over Tab. A tick that finds the player already on the sampled target writes nothing.
 pub fn aim_target_apply_system(
     input: SimInputRead,
-    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerIndex>)>,
+    mut players: Query<(&SpawnId, &mut PlayerTarget, Option<&PlayerSlot>)>,
     registry: Res<SpawnRegistry>,
     prefab_keys: Query<&PrefabKey>,
     mut current_target: ResMut<CurrentTarget>,
@@ -729,7 +729,7 @@ fn debug_selectables_system(
 /// reused by that slot's next respawn (up to 60s later), at which point the player appears to
 /// have re-targeted an entity they never clicked.
 pub fn target_auto_clear_system(
-    mut controllers: Query<(&mut PlayerTarget, Option<&PlayerIndex>), With<CharacterController>>,
+    mut controllers: Query<(&mut PlayerTarget, Option<&PlayerSlot>), With<CharacterController>>,
     mut current_target: ResMut<CurrentTarget>,
     mut game_vars: ResMut<GameVariables>,
     mut game_events: MessageWriter<GameEvent>,

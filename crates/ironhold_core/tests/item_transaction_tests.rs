@@ -11,7 +11,7 @@ use ironhold_core::capabilities::inventory::{
 use ironhold_core::runtime::scene_manager::{LoadedStateMachine, LogicState};
 use ironhold_core::runtime::UiEvent;
 use ironhold_core::schema::project::{FsmEventBinding, FsmState, StateMachineAsset};
-use ironhold_core::capabilities::player::{CharacterController, PlayerIndex};
+use ironhold_core::capabilities::player::{CharacterController, PlayerSlot};
 use ironhold_core::schema::player::InputMap;
 use ironhold_core::runtime::scene_manager::{LoadedPrefabCatalog, PrefabKey, SpawnRegistry};
 use ironhold_core::runtime::{ActionQueue, GameEvent, SpawnId};
@@ -451,7 +451,7 @@ fn spawn_player(app: &mut App, id: &str, index: u32, own_gold: f32) -> Entity {
     map.0.insert("gold".to_string(), gold(own_gold, 99_999.0));
     let e = app
         .world_mut()
-        .spawn((SpawnId(id.to_string()), controller(), PlayerIndex(index), map, Transform::default(), GlobalTransform::default()))
+        .spawn((SpawnId(id.to_string()), controller(), PlayerSlot(index), map, Transform::default(), GlobalTransform::default()))
         .id();
     app.world_mut().resource_mut::<SpawnRegistry>().entities.insert(id.to_string(), e);
     e

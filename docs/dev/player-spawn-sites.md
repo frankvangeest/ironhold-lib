@@ -14,7 +14,7 @@ Any feature that changes player spawning (local co-op, character select, respawn
 must account for all of these or players diverge silently. Before
 `player_model_source_unification.md` v1, this was **four** genuinely separate sites — one of
 them (the primitive/capsule path) bypassed `PlayerConfig` entirely and silently lacked
-`PlayerIndex`/material override/`StatMap`. v1 collapsed that gap for the common case; what
+`PlayerSlot`/material override/`StatMap`. v1 collapsed that gap for the common case; what
 remains is:
 
 1. **Unified scene-load collector** — `scene_loader.rs` builds `player_configs: Vec<PlayerConfig>`
@@ -22,20 +22,28 @@ remains is:
    primitive (`kind: Primitive`) prefabs**, via the shared `assemble_player_config()` helper
    (`entity_spawner.rs`) — dispatched on `prefab.kind == PrefabKind::Primitive`, not on
    `shape`/`children` presence. This is the only collector now; the old separate
-   primitive-collector-plus-inline-spawn path is gone for the non-terrain case.
+   primitive-collector-plus-inline-spawn path is gone for the non-terrain case. **It also decides every
+   player's slot** (S1a): after the entity loop `spawn_scene_v2` reserves one slot per player in the one
+   `PlayerSlots` table (`reserve_scene`: the authored `player_index` is only the request, a duplicate gets the
+   lowest free slot and the warning `player_index N is already taken in this scene; this player becomes P{M+1} (player_index M). Give each player its own player_index.`).
+   The immediate and the terrain-deferred branch below both read `PlayerConfig.slot` from that decision.
 2. **Dynamic spawn** — `action_executor.rs`'s `Action::Spawn` handler assembles a `PlayerConfig`
    for a `tags: ["player"]` prefab (the character-select flow). **GLB-only in practice**: a
    primitive-shaped player prefab has no `model` key (empty string), so the
    `asset_catalog.models.get(&prefab_def.model)` lookup fails and rejects it with a `warn!` before
    `assemble_player_config` is ever reached — v3-deferred, not a v1 regression (primitive players
-   never worked here).
+   never worked here). The slot is decided **here, when the spawn is queued**: `PlayerSlots::reserve_requested`
+   takes the prefab's authored `player_index` when free, else the lowest free slot (with the same warning).
+   `Action::Despawn` of a player frees its slot at once, so a respawn in the same step gets the slot back.
 3. **Terrain-deferred spawn** — `spawn_delayed_players_system` via `PendingPlayerConfig`
    (`Vec<PlayerConfig>`). Also **GLB-only in practice**: a primitive player prefab combined with
    `scene.terrain: Some(...)` gets a scene-load `warn!` and an `ironhold_cli validate` error
    (`unsupported_primitive_player_on_terrain`) instead of spawning — v3-deferred, since the
    built-materials map/mesh-asset access primitive body construction needs isn't yet threaded
    through this resource-poor path (see `planning/features/player_model_source_unification.md`'s
-   v3 section).
+   v3 section). The slots of its players are **already reserved at scene load** (site 1; the placeholder entity
+   carrying `PendingPlayerConfig` has no `SpawnId` and is invisible to any entity scan, so only the table can
+   hold the reservation); this system only spawns them, wall-clock timing never decides a slot.
 4. **Shared spawn functions** — `entity_spawner.rs`'s `spawn_player_entity` (single player, own
    `ActiveCameraMode::Orbit`), `spawn_players_and_camera` (1+ players; 2+ share one camera or split-screen),
    and `spawn_player_when_terrain_ready`. Only `spawn_players_and_camera` takes a `CameraSpawnMode`
@@ -49,7 +57,7 @@ remains is:
    All three call the private `spawn_player_entity_core`,
    which dispatches body construction on `PlayerConfig.model_source: PlayerModelSource` (`Glb(key)`
    or `Primitive { shape, params, children }`) — everything **after** that dispatch (physics
-   bundle, `tag_spawned_entity`, `PlayerIndex`/`PlayerOwnership`/`PlayerTarget`/`BoundGamepad`,
+   bundle, `tag_spawned_entity`, `PlayerSlot`/`LocalSeat`/`PlayerOwnership`/`PlayerTarget`/`BoundGamepad`,
    `StatMap`, stat widgets, nameplate) is now shared, unconditional code for both model sources, not
    a GLB-only path. `BoundGamepad(player_config.bound_gamepad)` is the one field here that isn't
    always `None` — see site 5, later on this page. Only site 1 passes a real `PrimitivePlayerCtx` (mesh/material
@@ -58,7 +66,8 @@ remains is:
    can't, since both reject primitive-shaped prefabs earlier (see sites 2 and 3).
 5. **Hot-join spawn** (`local_coop_hot_join_leave.md`) — `action_executor.rs`'s `Action::JoinPlayer`
    arm assembles a `PlayerConfig` via the same `assemble_player_config()` helper as site 2, then
-   overrides `PlayerIndex` to the lowest free index (R2; the camera slot is the contiguous split-camera count), sets `PlayerConfig.bound_gamepad` directly from any
+   picks the **lowest free slot that has a `join_prefab_keys` entry** (`PlayerSlots::lowest_free_where`, behind the one guard
+   `can_join()`; R2: the camera slot is the contiguous split-camera count, not the slot), reserves it right there, sets `PlayerConfig.bound_gamepad` directly from any
    captured `PendingJoinGamepad` (see `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join"), and pushes a
    `QueuedSpawn` with `is_hot_join: true`.
    `drain_spawn_queue_system`'s `is_hot_join` branch calls `spawn_player_entity_core` directly
@@ -69,7 +78,7 @@ remains is:
    `ActiveSplitSlotCount` (see `docs/dev/split-screen-cameras-and-widgets.md`), which this site resolves. See `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join",
    for the `bound_gamepad` hand-off `PlayerConfig.bound_gamepad` (set in `action_executor.rs`'s `Action::JoinPlayer` arm from `pending_join_gamepad.0.take()`) feeds into.
 
-Because `PlayerIndex`, `PlayerTarget`, `BoundGamepad`, `StatMap` (when `stat_templates` is
+Because `PlayerSlot`, `LocalSeat`, `PlayerTarget`, `BoundGamepad`, `StatMap` (when `stat_templates` is
 non-empty), stat widgets, and material override are now inserted in the shared post-dispatch code
 rather than per-model-source, **a new "every player gets X" component only needs adding in one
 place**
@@ -81,9 +90,36 @@ against multiple paths: whether a *new* `PlayerConfig`/`PrefabDef` field is forw
 model-source-dispatch match (body-construction-specific) vs. the shared post-match code
 (everything else).
 
-Note `PlayerIndex` can still be entirely absent from an entity in principle — "primary player" is
-defined as "`PlayerIndex(0)` **or no `PlayerIndex` at all**" (`capabilities/targeting.rs::
+Note `PlayerSlot` can still be entirely absent from an entity in principle (a test fixture; Decision 9 of
+`planning/features/player_seat_redesign_s1.md` keeps the `Option` read until S5) — "primary player" is
+defined as "`PlayerSlot(0)` **or no `PlayerSlot` at all**" (`capabilities/targeting.rs::
 is_primary_player`) — but as of v1 this is no longer reachable via any *spawning* primitive
 player; it's only meaningful for the v3-deferred terrain/character-select paths, which don't spawn
 primitive players at all yet (sites 2/3 reject them outright, they don't spawn one without a
-`PlayerIndex`).
+`PlayerSlot`).
+
+
+## Player slots, `LocalSeat` and `PlayerSlots` (S1a of the seat redesign)
+
+`PlayerSlot(u32)` (0-based) replaced the old `PlayerIndex` component: the unique, session-wide player key (tie key, action-bar and
+camera owner, per-player `{target}` owner, later the replay and network key). `PlayerSlot::label()` ("P{n+1}") is the **only** place the
+`+1` lives. What is per machine is `LocalSeat { local_index, viewport }`, on local players only: the ring and camera `RenderLayers` and the
+label colour key on `local_index` (equal to the slot while every player is local), `viewport` is the split slot of the player's camera
+(`SplitViewportSlot` is written from the same value) and is `None` for a party player, a cameraless player past the viewport cap, a
+single-camera player and an `Action::Spawn` player with its own full-window camera. `LocalSeat` is never hashed by the sim digest.
+
+**All four assignment sites decide through the one `PlayerSlots` resource** (a `BTreeMap<slot, Reserved | Live(Entity)>`):
+
+| Site | When the slot is decided | Rule |
+|---|---|---|
+| Scene-load collector (`spawn_scene_v2`) | after the entity loop, before any player spawns | `reserve_scene`: first holder of each authored `player_index` keeps it, a duplicate takes the lowest free slot, with a warning |
+| Terrain-deferred (`spawn_player_when_terrain_ready`) | the same collector run, at scene load (the placeholder has no `SpawnId`) | same call; the system only spawns |
+| `Action::Spawn` | when the spawn is queued | `reserve_requested`: the prefab's request when free, else the lowest free slot, with a warning |
+| `Action::JoinPlayer` | when the join is queued | the lowest free slot that has a `join_prefab_keys` entry, reserved at once |
+
+`reconcile_player_slots_system` (fixed tick, after the spawn drain) turns a reservation live when its `PlayerSlot` appears and frees the slot of
+a player that is gone. `Action::Despawn` frees a player's slot **at once** (a respawn whose old entity is still despawning must get slot 0
+back, not slot 1). On a Replace load the `LoadScene` arm (through `reset_scene_bound_queues`) drops only the **reserved** slots, because the
+old world keeps ticking until the teardown; `spawn_scene_v2`'s teardown clears the live entries. **`can_join()`** (`action_executor.rs`) is the
+one join guard: Grid split, viewport cap not reached, and a free slot with a join entry; it also decides `coop.lobby_full`. Tests:
+`local_coop_tests.rs` (`test_s1a_*`) reconcile the table against the live components after every path.

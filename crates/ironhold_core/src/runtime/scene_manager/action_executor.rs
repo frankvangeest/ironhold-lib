@@ -56,6 +56,7 @@ pub fn action_executor_system(
                 super::reset_scene_bound_queues(
                     &mut scene_state.delayed_events,
                     &mut spawn_params.pending_spawns,
+                    &mut spawn_params.player_slots,
                     &mut spawn_params.pending_particles,
                     &mut scene_state.particle_pool,
                 );
@@ -300,7 +301,7 @@ pub fn action_executor_system(
                 // Detect player-tagged prefabs and assemble a PlayerConfig so the drain
                 // system calls spawn_player_entity (camera + controller) instead of the
                 // normal spawn_prefab_instance path.
-                let player_config = if prefab_def.is_player() {
+                let mut player_config = if prefab_def.is_player() {
                     Some(assemble_player_config(
                         &prefab_def,
                         &prefab,
@@ -313,19 +314,16 @@ pub fn action_executor_system(
                     None
                 };
 
-                if let Some(pc) = &player_config {
+                if let Some(pc) = player_config.as_mut() {
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
-                    // R2: an authored `player_index` that a live or queued player already holds is kept (character select and deliberate spawns choose it on
-                    // purpose), but it is a shared number: ties between the two fall back to their `SpawnId`s, and the P-label, colour and ring layer are shared.
-                    let taken = scene_state.player_targets.iter().any(|(_, _, idx)| crate::capabilities::player::player_slot(idx) == pc.player_index)
-                        || spawn_params.pending_spawns.0.iter().any(|q| q.player_config.as_ref().is_some_and(|c| c.player_index == pc.player_index));
-                    if taken {
-                        warn!(
-                            "Action::Spawn: player prefab '{}' has player_index {}, which a live or queued player already holds. Both keep it; give each player a \
-                             unique player_index (0, 1, 2, ...).",
-                            prefab, pc.player_index
-                        );
+                    // S1a: the slot is decided here, when the spawn is queued (`PlayerSlots`, one table for live and reserved slots). The prefab's authored
+                    // `player_index` is the request; when a live or queued player already holds it (or an old holder is still despawning and was not freed),
+                    // the player gets the lowest free slot and a warning. Two live players never share a slot.
+                    let (slot, duplicate) = spawn_params.player_slots.reserve_requested(pc.player_index);
+                    if duplicate {
+                        warn!("{}", crate::capabilities::player::duplicate_player_index_message(&format!("Action::Spawn: prefab '{prefab}'"), pc.player_index, slot));
                     }
+                    pc.slot = slot;
                 }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
@@ -350,7 +348,18 @@ pub fn action_executor_system(
                     // the same `spawned` query snapshot, so the second still finds the entity
                     // (its removal is deferred, not yet applied) and would double-despawn it.
                     commands.entity(entity).try_despawn();
-                    spawn_params.registry.entities.remove(&target_id);
+                    let was_registered = spawn_params.registry.entities.remove(&target_id).is_some();
+                    // A leaving player frees its slot NOW, not when the entity is really gone: a Despawn followed by a Spawn in the same step (a respawn) must
+                    // get the same slot back, not slot 1. Guarded by the registry entry so a second Despawn of the same id in this run (same query snapshot)
+                    // cannot free a slot a Spawn in between has just reserved.
+                    if was_registered && spawn_params.player_slots.release_entity(entity).is_none() {
+                        // A scene-placed player that no tick has reconciled yet is still `Reserved`: free it by the slot it carries.
+                        if let Ok((_, _, Some(slot))) = scene_state.player_targets.get(entity) {
+                            if matches!(spawn_params.player_slots.get(slot.0), Some(crate::capabilities::player::SlotState::Reserved { .. })) {
+                                spawn_params.player_slots.release_slot(slot.0);
+                            }
+                        }
+                    }
 
                     // If the despawned entity was the currently-open container (e.g. a lootable
                     // corpse decaying while its panel is still open), tear the panel down the
@@ -1581,14 +1590,6 @@ pub fn action_executor_system(
                 // `Grid`-split (see its own doc comment) — every other split mode
                 // (party/dynamic/Vertical/Horizontal) and single-camera scenes read `None` here
                 // and are correctly rejected without needing their own separate checks.
-                let Some(slot_count) = spawn_params.active_split_slot_count.0 else {
-                    warn!(
-                        "Action::JoinPlayer: current scene is not Grid-split — party, dynamic, \
-                         Vertical/Horizontal split, and single-camera scenes don't support \
-                         hot-join in v1. Ignoring."
-                    );
-                    continue;
-                };
                 // Same-frame double-join safety: count already-queued-but-not-yet-drained
                 // is_hot_join entries too, not just the live (already-flushed) slot count —
                 // two JoinPlayer actions processed in this same executor pass must not both
@@ -1596,42 +1597,28 @@ pub fn action_executor_system(
                 let queued_hot_joins = spawn_params.pending_spawns.0.iter()
                     .filter(|q| q.is_hot_join)
                     .count() as u32;
-                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `player_index`.
-                let viewport_slot = slot_count + queued_hot_joins;
-                if viewport_slot >= MAX_SPLIT_PLAYERS {
-                    warn!(
-                        "Action::JoinPlayer: scene is already at MAX_SPLIT_PLAYERS ({}) — ignoring join.",
-                        MAX_SPLIT_PLAYERS
-                    );
-                    continue;
-                }
-                // R2: the joiner's `player_index` (its seat: P-label, colour, ring layer, action-bar owner, tie order) is the LOWEST FREE one among the live
-                // players and every queued spawn that carries a player config (hot joins and `Action::Spawn` players alike), never the live slot count: authored
-                // indices 0 and 2 plus a join would otherwise give two players index 2, and so would any join after a leave.
-                let next_index = crate::runtime::ordering::lowest_free_index(
-                    scene_state.player_targets.iter()
-                        .map(|(_, _, idx)| crate::capabilities::player::player_slot(idx))
-                        .chain(spawn_params.pending_spawns.0.iter().filter_map(|q| q.player_config.as_ref().map(|c| c.player_index))),
-                );
-                if next_index >= MAX_SPLIT_PLAYERS {
-                    warn!(
-                        "Action::JoinPlayer: every player_index below MAX_SPLIT_PLAYERS ({}) is taken — ignoring join.",
-                        MAX_SPLIT_PLAYERS
-                    );
-                    continue;
-                }
                 let scene = spawn_params.scene_handle.as_ref()
                     .and_then(|h| spawn_params.scenes.get(&h.0));
+                let has_join_entry = |slot: u32| scene.is_some_and(|s| s.join_prefab_keys.get(slot as usize).is_some_and(|k| k.is_some()));
+                // The one guard (`join_check`, which `can_join` wraps): Grid split (`ActiveSplitSlotCount` is `Some` only then, so party, dynamic,
+                // Vertical/Horizontal and single-camera scenes are refused here and nowhere else), viewport cap not reached, and a free slot that has a
+                // join entry. It says WHY it refused.
+                if let Err(reason) = join_check(spawn_params.active_split_slot_count.0, queued_hot_joins, &spawn_params.player_slots, &has_join_entry) {
+                    warn!("Action::JoinPlayer: {} — ignoring join.", reason.text());
+                    continue;
+                }
+                let slot_count = spawn_params.active_split_slot_count.0.unwrap_or(0);
+                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `PlayerSlot`.
+                let viewport_slot = slot_count + queued_hot_joins;
+                // The joiner's slot is the LOWEST FREE one that has a join entry, over live players and every reserved slot (queued hot joins, `Action::Spawn`
+                // players and terrain-deferred players alike); it is reserved right here, so a second join in this pass cannot take it.
+                let next_index = spawn_params.player_slots
+                    .lowest_free_where(MAX_SPLIT_PLAYERS, &has_join_entry)
+                    .expect("join_check() said a free slot with a join entry exists");
                 let Some(prefab_key) = scene.and_then(|s| s.join_prefab_keys.get(next_index as usize))
                     .cloned()
                     .flatten()
                 else {
-                    warn!(
-                        "Action::JoinPlayer: scene has no join_prefab_keys entry for player_index {} — \
-                         ignoring join. Add a join_prefab_keys entry for this index to enable \
-                         joining.",
-                        next_index
-                    );
                     continue;
                 };
                 let Some(prefab_def) = spawn_params.prefab_catalog.0.prefabs.get(&prefab_key) else {
@@ -1704,6 +1691,8 @@ pub fn action_executor_system(
                     spawn_params.nameplate_config.player_enabled,
                 );
                 player_config.player_index = next_index;
+                player_config.slot = next_index;
+                spawn_params.player_slots.reserve(next_index);
 
                 // Gamepad-triggered join: bind the specific pad that pressed the join button
                 // directly to this player's `PlayerConfig.bound_gamepad` — no round-trip through
@@ -1718,8 +1707,8 @@ pub fn action_executor_system(
                 player_config.bound_gamepad = spawn_params.pending_join_gamepad.0.take();
 
                 info!(
-                    "Action::JoinPlayer: queued join as player_index {} (camera slot {}, prefab '{}') at ({:.1}, {:.1}, {:.1})",
-                    next_index, viewport_slot, prefab_key, sx, sy, sz
+                    "Action::JoinPlayer: queued join as {} (camera slot {}, prefab '{}') at ({:.1}, {:.1}, {:.1})",
+                    crate::capabilities::player::PlayerSlot(next_index).label(), viewport_slot, prefab_key, sx, sy, sz
                 );
 
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
@@ -1733,7 +1722,8 @@ pub fn action_executor_system(
                     is_hot_join: true,
                 });
 
-                if viewport_slot + 1 == MAX_SPLIT_PLAYERS {
+                // `coop.lobby_full` fires when `can_join()` turns false after this join: the viewport cap is reached or no free slot has an entry any more.
+                if !can_join(Some(slot_count), queued_hot_joins + 1, &spawn_params.player_slots, &has_join_entry) {
                     game_events.write(GameEvent::Trigger("coop.lobby_full".to_string()));
                 }
             }
@@ -1741,8 +1731,57 @@ pub fn action_executor_system(
     }
 }
 
+/// Why a hot join is refused (`join_check`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinRefusal {
+    /// The scene is not Grid-split (party, dynamic, Vertical/Horizontal, single camera): hot join is not supported there in v1.
+    NotGrid,
+    /// The viewport cap (`MAX_SPLIT_PLAYERS`) is reached, counting the hot joins still queued.
+    ViewportCap,
+    /// No free player slot has a `join_prefab_keys` entry.
+    NoFreeEntry,
+}
+
+impl JoinRefusal {
+    /// The text for the warning.
+    pub fn text(self) -> String {
+        match self {
+            JoinRefusal::NotGrid => "the current scene is not Grid-split: party, dynamic, Vertical/Horizontal split and single-camera scenes don't support hot-join in v1".to_string(),
+            JoinRefusal::ViewportCap => format!("the viewport cap (MAX_SPLIT_PLAYERS {MAX_SPLIT_PLAYERS}) is reached"),
+            JoinRefusal::NoFreeEntry => "no free player slot has a join_prefab_keys entry (add an entry for a free slot to enable joining)".to_string(),
+        }
+    }
+}
+
+/// **The one join guard** (S1a): it feeds the `Action::JoinPlayer` arm and the `coop.lobby_full` event. `Ok` when the scene is Grid-split
+/// (`grid_slot_count` is `Some`: `ActiveSplitSlotCount`), the viewport cap is not reached (live split cameras plus the hot joins still queued stay
+/// below `MAX_SPLIT_PLAYERS`), and a free slot has a join entry (the lowest free slot **that has an entry**: a gap without an entry is skipped, not a
+/// refusal).
+pub fn join_check(
+    grid_slot_count: Option<u32>,
+    queued_hot_joins: u32,
+    slots: &crate::capabilities::player::PlayerSlots,
+    has_join_entry: &dyn Fn(u32) -> bool,
+) -> Result<(), JoinRefusal> {
+    let Some(live_viewports) = grid_slot_count else { return Err(JoinRefusal::NotGrid) };
+    if live_viewports + queued_hot_joins >= MAX_SPLIT_PLAYERS {
+        return Err(JoinRefusal::ViewportCap);
+    }
+    slots.lowest_free_where(MAX_SPLIT_PLAYERS, has_join_entry).map(|_| ()).ok_or(JoinRefusal::NoFreeEntry)
+}
+
+/// Whether another local player can hot-join right now: `join_check(..).is_ok()`.
+pub fn can_join(
+    grid_slot_count: Option<u32>,
+    queued_hot_joins: u32,
+    slots: &crate::capabilities::player::PlayerSlots,
+    has_join_entry: &dyn Fn(u32) -> bool,
+) -> bool {
+    join_check(grid_slot_count, queued_hot_joins, slots, has_join_entry).is_ok()
+}
+
 /// Resolves `owner_player: Some(n)` (`Action::CameraShake`/`Action::SetCameraMode`, **v2**) to the
-/// live player entity carrying `PlayerIndex(n)` — or, for `n == 0`, a player with no `PlayerIndex`
+/// live player entity carrying `PlayerSlot(n)` — or, for `n == 0`, a player with no `PlayerSlot`
 /// component at all, matching `targeting::is_primary_player`'s existing convention for the
 /// single-player (no local-coop) case. Returns `None` if no live player currently has that index
 /// (seat not yet hot-joined, or `n` is out of range) — the caller's cue to `warn!` + no-op rather
@@ -1750,28 +1789,28 @@ pub fn action_executor_system(
 fn resolve_player_entity_by_index(
     n: u32,
     player_targets: &Query<
-        (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
+        (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerSlot>),
         With<crate::capabilities::player::CharacterController>,
     >,
-    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerSlot>), With<crate::capabilities::player::CharacterController>>,
 ) -> Option<Entity> {
     // R2: two players sharing the index go to the lower `SpawnId`, not to query order.
     crate::runtime::ordering::pick_player_with_slot(
         n,
         player_targets.iter().map(|(entity, _, idx)| {
-            (crate::capabilities::player::player_slot(idx), primary_players.get(entity).ok().map(|(s, _)| s.0.as_str()), entity)
+            (crate::capabilities::player::slot_of(idx), primary_players.get(entity).ok().map(|(s, _)| s.0.as_str()), entity)
         }),
     )
 }
 
-/// The primary player (index 0, or no `PlayerIndex`: the `targeting::is_primary_player` definition) for the actions that act on "the player" (`SetTarget`,
+/// The primary player (index 0, or no `PlayerSlot`: the `targeting::is_primary_player` definition) for the actions that act on "the player" (`SetTarget`,
 /// `ClearTarget`, a `JoinPlayer` spawn-point fallback). Two players sharing index 0 go to the lower `SpawnId` (R2), never to query order.
 fn primary_player_entity(
     player_targets: &Query<
-        (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerIndex>),
+        (Entity, &mut crate::capabilities::player::PlayerTarget, Option<&crate::capabilities::player::PlayerSlot>),
         With<crate::capabilities::player::CharacterController>,
     >,
-    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerIndex>), With<crate::capabilities::player::CharacterController>>,
+    primary_players: &Query<(&SpawnId, Option<&crate::capabilities::player::PlayerSlot>), With<crate::capabilities::player::CharacterController>>,
 ) -> Option<Entity> {
     resolve_player_entity_by_index(0, player_targets, primary_players)
 }

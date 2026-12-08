@@ -5,7 +5,7 @@ use crate::runtime::messages::*;
 use crate::runtime::scene_manager::{
     LoadedKeyBindings, LoadedGamepadBindings, PendingJoinGamepad, PendingEntitySpawns,
 };
-use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerIndex};
+use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerSlot};
 use crate::schema::AppState;
 use crate::schema::player::InputMap;
 
@@ -208,7 +208,7 @@ pub fn unclaimed_gamepad_trigger_system(
 /// implementation review) — and grows as this same pass binds new ones, so two players sharing a
 /// duplicated `gamepad_index` in one scene can also never both claim the same pad within a single
 /// frame (see `planning/features/gamepad_player_binding_hardening.md`'s cross-time-race fix and
-/// duplicate-detection sections). Pending candidates are visited in ascending `PlayerIndex` order
+/// duplicate-detection sections). Pending candidates are visited in ascending `PlayerSlot` order
 /// (not raw query/archetype order) so which player wins a duplicated seed is deterministic and
 /// reproducible, not an accident of component layout.
 ///
@@ -221,7 +221,7 @@ pub fn unclaimed_gamepad_trigger_system(
 /// `GAMEPAD_STABLE_CONNECT_SECS` yet (see that constant's doc comment) — ordinary, silent, no
 /// diagnostic; expected to resolve within a fraction of a second in the common case.
 pub fn gamepad_bind_system(
-    mut query: Query<(Entity, Option<&PlayerIndex>, &CharacterController, &mut BoundGamepad)>,
+    mut query: Query<(Entity, Option<&PlayerSlot>, &CharacterController, &mut BoundGamepad)>,
     spawn_ids: Query<&crate::runtime::SpawnId>,
     gamepad_query: Query<(Entity, &Gamepad)>,
     pending_spawns: Res<PendingEntitySpawns>,
@@ -266,7 +266,7 @@ pub fn gamepad_bind_system(
     let mut pending_order: Vec<(u32, Option<&str>, Entity)> = query.iter()
         // Only players with a gamepad seed can ever claim a pad (the loop below skips the others first), so a keyboard-only scene collects nothing here.
         .filter(|(_, _, controller, bound)| bound.0.is_none() && controller.inputs.gamepad_index.is_some())
-        .map(|(e, idx, _, _)| (crate::capabilities::player::player_slot(idx), spawn_ids.get(e).ok().map(|s| s.0.as_str()), e))
+        .map(|(e, idx, _, _)| (crate::capabilities::player::slot_of(idx), spawn_ids.get(e).ok().map(|s| s.0.as_str()), e))
         .collect();
     pending_order.sort_by(|a, b| crate::runtime::ordering::cmp_player(a.0, a.1, b.0, b.1));
 
@@ -280,9 +280,9 @@ pub fn gamepad_bind_system(
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player P{}: gamepad disconnected — reconnect it to the same port/slot to \
+                    "Player {}: gamepad disconnected — reconnect it to the same port/slot to \
                      resume gamepad input (keyboard bindings, if any, are unaffected).",
-                    player_index.map(|i| i.0).unwrap_or(0) + 1
+                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label()
                 );
             }
         }
@@ -298,10 +298,10 @@ pub fn gamepad_bind_system(
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player P{}: gamepad_index {} resolves to a controller already bound to \
+                    "Player {}: gamepad_index {} resolves to a controller already bound to \
                      another player — staying on keyboard. Give this player a different \
                      gamepad_index.",
-                    player_index.map(|i| i.0).unwrap_or(0) + 1, seed
+                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label(), seed
                 );
             }
             continue;

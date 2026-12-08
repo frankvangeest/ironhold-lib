@@ -729,7 +729,7 @@ fn test_target_indicator_ring_has_no_render_layers_when_visibility_mode_is_defau
 #[test]
 fn test_target_indicator_ring_own_viewport_only_gets_its_owning_players_reserved_layer() {
     use ironhold_core::capabilities::target_indicator::TrackingTarget;
-    use ironhold_core::capabilities::player::{PlayerTarget, PlayerIndex};
+    use ironhold_core::capabilities::player::{LocalSeat, PlayerTarget, PlayerSlot};
     use ironhold_core::runtime::scene_manager::{LoadedTargetIndicator, ResolvedTargetIndicator, TargetRingVisibilityMode};
     use bevy::camera::visibility::RenderLayers;
 
@@ -759,12 +759,12 @@ fn test_target_indicator_ring_own_viewport_only_gets_its_owning_players_reserved
     let player0 = app.world_mut().spawn((
         test_character_controller_for_ring_tests(),
         PlayerTarget(Some("enemy_a".to_string())),
-        PlayerIndex(0),
+        PlayerSlot(0), LocalSeat { local_index: 0, viewport: None },
     )).id();
     let player1 = app.world_mut().spawn((
         test_character_controller_for_ring_tests(),
         PlayerTarget(Some("enemy_b".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1), LocalSeat { local_index: 1, viewport: None },
     )).id();
 
     app.update();
@@ -791,7 +791,7 @@ fn test_target_indicator_ring_own_viewport_only_gets_its_owning_players_reserved
 #[test]
 fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
     use ironhold_core::capabilities::target_indicator::TrackingTarget;
-    use ironhold_core::capabilities::player::{PlayerTarget, PlayerIndex};
+    use ironhold_core::capabilities::player::{LocalSeat, PlayerTarget, PlayerSlot};
     use ironhold_core::capabilities::camera::PLAYER_LABEL_COLORS;
     use ironhold_core::runtime::scene_manager::{LoadedTargetIndicator, ResolvedTargetIndicator};
 
@@ -836,7 +836,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
             collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0, idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
         },
         PlayerTarget(Some("enemy_a".to_string())),
-        PlayerIndex(0),
+        PlayerSlot(0), LocalSeat { local_index: 0, viewport: None },
     )).id();
     let _player2 = app.world_mut().spawn((
         CharacterController {
@@ -857,7 +857,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
             collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0, idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
         },
         PlayerTarget(Some("enemy_b".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1), LocalSeat { local_index: 1, viewport: None },
     )).id();
 
     app.update();
@@ -915,7 +915,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
 #[test]
 fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_retargets_same_frame() {
     use ironhold_core::capabilities::target_indicator::TrackingTarget;
-    use ironhold_core::capabilities::player::{PlayerTarget, PlayerIndex};
+    use ironhold_core::capabilities::player::{LocalSeat, PlayerTarget, PlayerSlot};
     use ironhold_core::runtime::scene_manager::{LoadedTargetIndicator, ResolvedTargetIndicator};
 
     let mut app = setup_test_app();
@@ -959,7 +959,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
             collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0, idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
         },
         PlayerTarget(Some("enemy_a".to_string())),
-        PlayerIndex(0),
+        PlayerSlot(0), LocalSeat { local_index: 0, viewport: None },
     )).id();
     let player_b = app.world_mut().spawn((
         CharacterController {
@@ -980,7 +980,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
             collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0, idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
         },
         PlayerTarget(Some("enemy_b".to_string())),
-        PlayerIndex(1),
+        PlayerSlot(1), LocalSeat { local_index: 1, viewport: None },
     )).id();
 
     // Both players get their own ring.
@@ -1024,7 +1024,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
 #[test]
 fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
     use ironhold_core::capabilities::target_indicator::TrackingTarget;
-    use ironhold_core::capabilities::player::{PlayerTarget, PlayerIndex};
+    use ironhold_core::capabilities::player::{LocalSeat, PlayerTarget, PlayerSlot};
     use ironhold_core::capabilities::action_bar::CurrentTarget;
     use ironhold_core::runtime::scene_manager::{LoadedTargetIndicator, ResolvedTargetIndicator};
 
@@ -1050,7 +1050,7 @@ fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
             collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1, coyote_ticks_remaining: 0, idle_drag: 0.8, jump_air_grace: 0, jump_liftoff_y: None,
         },
         PlayerTarget::default(),
-        PlayerIndex(0),
+        PlayerSlot(0), LocalSeat { local_index: 0, viewport: None },
     )).id();
 
     let target_entity = app.world_mut().spawn((

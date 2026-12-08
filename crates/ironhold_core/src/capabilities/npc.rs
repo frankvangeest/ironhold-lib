@@ -202,7 +202,7 @@ fn nearest_player_pos<'a>(
 /// so `npc_behavior_system` (FixedUpdate) can react next tick.
 pub fn npc_hit_relay_system(
     mut reader: MessageReader<GameEvent>,
-    player_query: Query<(&Transform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerIndex>), With<CharacterController>>,
+    player_query: Query<(&Transform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerSlot>), With<CharacterController>>,
     npc_query: Query<(&NpcAgent, &Transform)>,
     mut hit_queue: ResMut<NpcHitQueue>,
     mut dead_queue: ResMut<NpcDeadQueue>,
@@ -215,7 +215,7 @@ pub fn npc_hit_relay_system(
             // first NPC found, and every NPC with that id gets the result.
             let npc_pos = npc_query.iter().find(|(npc, _)| npc.npc_id == id).map(|(_, t)| t.translation);
             let players = player_query.iter().map(|(t, spawn_id, index)| {
-                (t.translation, spawn_id.map(|s| s.0.as_str()), crate::capabilities::player::player_slot(index))
+                (t.translation, spawn_id.map(|s| s.0.as_str()), crate::capabilities::player::slot_of(index))
             });
             if let Some(pos) = nearest_player_pos(npc_pos, players) {
                 hit_queue.0.insert(id.to_string(), pos);
@@ -252,7 +252,7 @@ pub fn npc_behavior_system(
         Has<GameplayHidden>,
         Option<&StatMap>,
     )>,
-    player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerIndex>), With<CharacterController>>,
+    player_query: Query<(Entity, &GlobalTransform, Option<&crate::runtime::SpawnId>, Option<&crate::capabilities::player::PlayerSlot>), With<CharacterController>>,
     rapier_context: Option<ReadRapierContext>,
     mut hit_queue: ResMut<NpcHitQueue>,
     mut dead_queue: ResMut<NpcDeadQueue>,
@@ -270,7 +270,7 @@ pub fn npc_behavior_system(
     // Snapshot all player positions once per tick.
     let players: Vec<(Entity, Vec3, Option<&str>, u32)> = player_query
         .iter()
-        .map(|(e, gt, id, index)| (e, gt.translation(), id.map(|s| s.0.as_str()), crate::capabilities::player::player_slot(index)))
+        .map(|(e, gt, id, index)| (e, gt.translation(), id.map(|s| s.0.as_str()), crate::capabilities::player::slot_of(index)))
         .collect();
     // The events this tick, by NPC id: the NPC loop walks query order, so the writes are sorted (stable) before they leave (D4).
     let mut npc_events: Vec<(String, String)> = Vec::new();

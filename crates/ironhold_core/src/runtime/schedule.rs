@@ -9,7 +9,7 @@
 //!          One tick: movement chain -> `Emit` (`World` first, then `Targeting`: click, Tab, auto-clear, crosshair; `ActionBar`: cooldowns, slot input;
 //!          `Interact`; `DelayedEvents`; `Stats`; then `DirectActions`: behaviour activation, despawn timers; then `Dialogue`: the sim half) ->
 //!          `Interpret` (`fsm_interpreter_system`, `entity_fsm_interpreter_system`) -> `Execute` (`flush_pending_intent`, `default_panel_actions`, the
-//!          executor, `apply_sim_clock`, `stat_effective_value`, `stat_threshold`, the spawn drain, `clear_tick_payloads`) -> `PostExecute`
+//!          executor, `apply_sim_clock`, `stat_effective_value`, `stat_threshold`, the spawn drain, `reconcile_player_slots`, `clear_tick_payloads`) -> `PostExecute`
 //!          (`npc_hit_relay`, `apply_bar_assignments`) -> `motion` -> `mark_dirty_trees` -> Rapier. The edges there are normal ones (sync points as
 //!          before), not `*_ignore_deferred`. **The `SimActive` latch gates the groups with no always-run member as a set condition** (`World`,
 //!          `ActionBar`, `Interact`, `DelayedEvents`, `Stats`, the movement and `motion` chains, the Rapier sets); `Targeting`, `DirectActions` and

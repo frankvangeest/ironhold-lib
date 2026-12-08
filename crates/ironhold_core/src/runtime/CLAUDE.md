@@ -22,7 +22,7 @@ gamepad entity for the player's lifetime. Gamepad and keyboard are read additive
   player can wait in `PendingEntitySpawns` for a frame or more), grown as the pass binds new ones. Without the
   `claimed` check a pad that connects later with a lower `Entity::index()` shifts the sorted list and a pending
   player's seed resolves to a pad another player already owns.
-- Pending players are visited in **ascending `PlayerIndex` order**, so which player wins a duplicated seed is
+- Pending players are visited in **ascending `PlayerSlot` order**, so which player wins a duplicated seed is
   deterministic, not an accident of query order. A displaced player stays pending (no auto-rebind this session) and
   gets one `warn!` after `GAMEPAD_DIAGNOSTIC_WARN_SECS` (3.0).
 - `unclaimed_gamepad_trigger_system` (the capture layer, `RunFixedMainLoop`) must also reserve the pad a still-pending live player's seed is about
@@ -90,6 +90,7 @@ Rapier's `CollisionEvent`s go through `CollisionEventQueue` (`capabilities/physi
 
 - No `Entity` id, query order, `DefaultHasher` or rounded float may reach a hash. Entities are visited sorted by `SpawnId`, maps are sorted, floats are `to_bits`.
 - A new sim field goes in `compute` through `row.field(Section, name, format_args!(..))` or `w.line(..)`, in the section (and so the lane) it belongs to, with a test that changes only that field. The pinned golden hash in `sim_digest_tests.rs` is bumped on purpose when the encoding changes (a replay's stored checkpoints change with it).
+- `Section::Player` (appended at the END of the enum: the section list is part of the format) hashes the SET of player slots, reserved or live, **without** that state (a terrain-deferred player turns live at a wall-clock moment, so a state row would depend on timing). `LocalSeat` (machine-local) is never hashed.
 - A `DigestSink` only receives text; passing one must never change a hash (a test pins it). A value formatted by `format_args!` is formatted twice in verbose mode (hash, then text), so it must format the same way both times: use `DebugIter` (re-entrant), never a single-use iterator.
 - Framing bytes (`0x1f`, `0x1e`, escape `0x1b`) inside a value are escaped; every entity's presence is hashed into `registry`; entities with equal `SpawnId` are ordered by a hash of their own values.
 - **Cost when enabled:** about 5 us per entity per tick on wasm32 (a reviewer's estimate, not measured): for tests and the harness, not always-on web use. `LatestDigest` keeps only the last tick of a frame and a held tick overwrites it with `active: false`; P4a's checkpoint consumer runs in `FixedLast` after `sim_digest_system` (or drains a buffer).

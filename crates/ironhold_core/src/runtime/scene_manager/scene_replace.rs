@@ -16,6 +16,7 @@ use bevy::prelude::*;
 
 use crate::capabilities::particle::PendingParticleEffects;
 use crate::capabilities::particle_renderer::ParticlePool;
+use crate::capabilities::player::PlayerSlots;
 use crate::runtime::scene_manager::{DelayedEventQueue, PendingEntitySpawns};
 
 /// Where a Replace load is: `Idle` (none pending), `Requested` (`LoadScene` ran, its `scene.unloading`/`scene.requested` are not read yet: the
@@ -44,17 +45,21 @@ pub fn mark_replace_load_announced_system(mut replace: ResMut<ReplaceLoad>) {
 }
 
 /// Throws away what the scene being replaced has set in motion and that lives in a queue instead of an entity: the delayed events, the queued
-/// spawns and the particle effects (queued and live). **One helper, two call sites:** the `LoadScene` arm of the executor and the Replace
+/// spawns (and with them the reserved player slots) and the particle effects (queued and live). **One helper, two call sites:** the `LoadScene` arm of the executor and the Replace
 /// teardown of `spawn_scene_v2`. It takes plain references because both systems already hold some of these resources inside other `SystemParam`
 /// bundles. What is global (variables, shared stats, the bag, music) is not touched.
 pub fn reset_scene_bound_queues(
     delayed_events: &mut DelayedEventQueue,
     pending_spawns: &mut PendingEntitySpawns,
+    player_slots: &mut PlayerSlots,
     pending_particles: &mut PendingParticleEffects,
     particle_pool: &mut ParticlePool,
 ) {
     delayed_events.0.clear();
     pending_spawns.0.clear();
+    // Only the RESERVED slots (the queued spawns just dropped; a terrain-deferred player not yet spawned): the old world's live players keep theirs, the
+    // old world keeps ticking until the teardown, which clears the live entries too (`ReplaceTeardownParams`).
+    player_slots.drop_reserved();
     pending_particles.0.clear();
     particle_pool.particles.clear();
 }
@@ -65,6 +70,7 @@ pub struct ReplaceTeardownParams<'w> {
     pub replace_load: ResMut<'w, ReplaceLoad>,
     pub delayed_events: ResMut<'w, DelayedEventQueue>,
     pub pending_spawns: ResMut<'w, PendingEntitySpawns>,
+    pub player_slots: ResMut<'w, PlayerSlots>,
     pub pending_particles: ResMut<'w, PendingParticleEffects>,
     pub particle_pool: ResMut<'w, ParticlePool>,
 }

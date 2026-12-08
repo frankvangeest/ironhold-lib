@@ -125,11 +125,8 @@
       position: (20.0, 20.0),
       size: (900.0, 32.0),
     )),
-    // Always-visible: SetEntityVisible only targets SpawnRegistry-registered 3D entities, and
-    // scene-authored UI Label nodes are never registered there (verified during implementation —
-    // see local_coop_hot_join_leave.md's Acceptance criteria) — so hiding this on coop.lobby_full
-    // was not wired up. Documented always-visible fallback rather than misleadingly implying the
-    // prompt would ever disappear.
+    // Hidden when the lobby is full: state_machine.ron binds `coop.lobby_full` to
+    // SetUiVisible(id: "join_prompt", visible: false) (SetEntityVisible cannot reach UI nodes; SetUiVisible can).
     Label((
       id: "join_prompt",
       text: "Press G, or A / Cross on an unclaimed controller, to join (up to 4 players)",

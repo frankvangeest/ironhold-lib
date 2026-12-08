@@ -21,7 +21,7 @@ future hot-leave/rejoin). `gamepad_bind_system` (`runtime/input.rs`, `FixedUpdat
 other writer is the hot-join spawn site, which seeds `BoundGamepad` directly from an
 already-known-good `Entity` at construction time (see "Gamepad-triggered hot join" later on this page), not by
 resolving a seed. `gamepad_bind_system` visits every player in one pass each tick (in ascending
-`PlayerIndex` order for the pending ones, so which player wins a duplicated seed is deterministic,
+`PlayerSlot` order for the pending ones, so which player wins a duplicated seed is deterministic,
 not an accident of archetype/query order) and, for each still-pending player, attempts
 `sorted_gamepads.get(seed)` (sorted by `Entity::index()`, built fresh each call) against a
 `claimed: HashSet<Entity>` seeded from every already-bound player **and every undrained

@@ -118,6 +118,7 @@ The name is used as-is in the rules pipeline — the caller is responsible for n
 - `"target.changed:<id>"` — fires only when that specific entity becomes the target; use for per-entity reactions (e.g. `target.changed:boss_01` → start a boss healthbar) ✅
 - `"target.changed"` — fires on every selection change; pair with `{target}` in `do_actions` for generic feedback (e.g. a `global_on` binding: `( event: "target.changed", do_actions: [ ShowFloatingText(entity: "{target}", text: "Selected!") ] )`) ✅
 - `"target.cleared"` — `CurrentTarget` was cleared (click on empty space, `ClearTarget` action, `LoadScene`, or the targeted entity being hidden with `SetEntityVisible(visible: false)` or despawned) ✅
+- `"coop.lobby_full"` — fires after a `JoinPlayer` that leaves nobody able to join (the viewport cap is reached, or no free player number has a `join_prefab_keys` entry). Use it to hide a "press to join" prompt. It never fires if nobody can join from the moment the scene loads. ✅
 - The targeting capability also writes the `target_display` / `target_name` / `target_id` `GameVariables` on every change — bind a `Label` to one of these for a HUD target frame (no rule wiring needed; they go blank whenever 2+ players are present, so use the per-viewport `target_hud:` block described in [20_data_formats.md](20_data_formats.md) instead). ✅
 - `"audio.muted"` — emitted by `ToggleMute` when transitioning to muted ✅
 - `"audio.unmuted"` — emitted by `ToggleMute` when transitioning to unmuted ✅
@@ -495,8 +496,7 @@ without an id sorts last.
 - **Nearest wins, a tie goes to the first id:** the Tab target, the click selection and the crosshair target, and the interactable one interact press acts on.
 - **Nearest player wins, a tie goes to the lower player number:** the nearest player a monster sees (a player hidden with `SetEntityVisible` is still seen) and the player a hit monster goes to
   investigate. When two players are exactly as near, **P1 (`player_index: 0`) beats P2 (`player_index: 1`)**, whatever their ids look like. A player without a `player_index` counts as P1, and two
-  players that share a number (a mistake the engine warns about) go to the id that sorts first. A hot-joined player takes the lowest free number, so it fills the gap a missing number leaves and never
-  duplicates one. This rule covers these two cases and the order of simultaneous interact presses (below); other player-versus-player orders, such as two players crossing a stat threshold in one step or a
+  players that ask for the same number can no longer share it at run time (the second is moved to the lowest free number, with a warning). A hot-joined player takes the lowest free number that has a `join_prefab_keys` entry, so it fills a gap only if that gap has an entry, and it never duplicates a number. This rule covers these two cases and the order of simultaneous interact presses (below); other player-versus-player orders, such as two players crossing a stat threshold in one step or a
   `.behavior.ron` on a player prefab, still go by id.
 - **Several things react in the same step:** the events and actions of several monsters (spotting the player, dying), several stat thresholds or modifier
   expiries (shared `stats.ron` stats first, then each entity's stats in id order), several coins collected in one tick, several despawn timers

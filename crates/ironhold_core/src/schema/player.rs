@@ -7,7 +7,7 @@ use crate::schema::catalog::MovementConfig;
 
 /// Where a player's visual body + physics collider come from. Dispatched on by
 /// `spawn_player_entity_core` for body construction only — every other player-construction
-/// concern (`PlayerIndex`, `StatMap`, material override, nameplate, stat widgets) is shared
+/// concern (`PlayerSlot`, `StatMap`, material override, nameplate, stat widgets) is shared
 /// unconditionally by both variants. See `planning/features/player_model_source_unification.md`.
 #[derive(Debug, Clone)]
 pub enum PlayerModelSource {
@@ -74,6 +74,10 @@ pub struct PlayerConfig {
     /// Forwarded from `PrefabDef.player_index`. Distinguishes local co-op players (P1/P2/...)
     /// from a single-player scene, where it stays `0` and is unused.
     pub player_index: u32,
+    /// The slot this player was **assigned** (`PlayerSlots`, S1a): decided when the spawn is collected or queued, never when it spawns. Starts out equal
+    /// to `player_index` (the request) in `assemble_player_config`; the assignment site overwrites it (a duplicate request gets the next free slot).
+    /// `spawn_player_entity_core` writes it as `PlayerSlot`, and `LocalSeat.local_index` equals it while every player is local.
+    pub slot: u32,
     /// Pre-resolved gamepad `Entity` for a hot-joined player only (`Action::JoinPlayer`'s
     /// executor arm sets this from the `PendingJoinGamepad` it captured at join-input time).
     /// Scene-load-time player construction always leaves this `None` — those players resolve
@@ -102,6 +106,14 @@ pub struct PlayerConfig {
     pub stat_label: Option<crate::schema::catalog::StatLabelDef>,
     /// Forwarded from `PrefabDef.world_stat_bar`. Same mechanism as `stat_label` above.
     pub world_stat_bar: Option<crate::schema::catalog::WorldStatBarDef>,
+}
+
+impl PlayerConfig {
+    /// The stable local number (ring and camera `RenderLayers`, label colour): **the one source** every spawn site reads, equal to the slot while every
+    /// player is local. Becomes `LocalSeat.local_index`.
+    pub fn local_index(&self) -> u32 {
+        self.slot
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]

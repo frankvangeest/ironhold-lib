@@ -394,7 +394,7 @@ pub fn drain_spawn_queue_system(
                     &mut stat_ui_queue,
                     None,
                 );
-                // R2: the camera slot (viewport position, `Camera.order`) is the contiguous count of split cameras so far, NOT the joiner's `player_index`
+                // R2: the camera slot (viewport position, `Camera.order`) is the contiguous count of split cameras so far, NOT the joiner's `PlayerSlot`
                 // (its seat, the lowest free one: authored indices 0 and 2 plus a join give index 1, camera slot 2). Joins drain in FIFO order, so slots stay
                 // contiguous exactly as before.
                 let slot = active_split_slot_count.0.unwrap_or(0);
@@ -404,8 +404,8 @@ pub fn drain_spawn_queue_system(
                 );
                 active_split_slot_count.0 = Some(active_split_slot_count.0.unwrap_or(0) + 1);
                 info!(
-                    "Action::JoinPlayer: spawned player_index {} at camera slot {} (live split slots now {})",
-                    player_config.player_index, slot, active_split_slot_count.0.unwrap()
+                    "Action::JoinPlayer: spawned {} at camera slot {} (live split slots now {})",
+                    crate::capabilities::player::PlayerSlot(player_config.slot).label(), slot, active_split_slot_count.0.unwrap()
                 );
                 continue;
             }
@@ -737,37 +737,8 @@ pub(crate) fn spawn_players_and_camera(
     mut primitive_ctx: Option<&mut PrimitivePlayerCtx<'_>>,
     camera_spawn: super::CameraSpawnMode,
 ) {
-    // Per-player targeting (capabilities/targeting.rs) treats `player_index: 0` (the default —
-    // `#[serde(default)]` on `PrefabDef.player_index`) as "the primary player": the one whose
-    // target mirrors into the shared `CurrentTarget` resource and fires global `target.changed`/
-    // `target.cleared` events. Two players sharing that status (both explicit `0`, or both
-    // omitting the field) fight over `CurrentTarget` and each emit their own global events the
-    // same frame, in query-iteration-order-dependent ways — no crash, but nondeterministic
-    // `{target}`-driven rule behavior. Same class of authoring mistake the split-screen HUD
-    // corner label already warns designers to avoid via unique `player_index` values; this is
-    // the runtime-visible half of that same requirement.
-    if player_configs.iter().filter(|pc| pc.player_index == 0).count() > 1 {
-        warn!(
-            "Scene has 2+ players with `player_index: 0` (or `player_index` omitted, which \
-             defaults to 0) — per-player targeting treats player_index 0 as the sole \"primary\" \
-             player. With 2+ players sharing that status, they will fight over the shared \
-             CurrentTarget resource and each emit their own global target.changed/target.cleared \
-             events. Give each player a unique player_index (0, 1, 2, ...) to fix."
-        );
-    }
-    // R2: any shared `player_index` (not only 0) means two players with the same P-label, colour and ring layer, and ties between them fall back to their
-    // `SpawnId`s. Index 0 is already covered above, so it is not repeated here.
-    let mut shared: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
-    for pc in player_configs {
-        *shared.entry(pc.player_index).or_insert(0) += 1;
-    }
-    for (index, count) in shared.into_iter().filter(|(index, count)| *index != 0 && *count > 1) {
-        warn!(
-            "Scene has {} players with `player_index: {}` — they share one P-label, colour and target-ring layer, and a tie between them goes to the lower \
-             SpawnId. Give each player a unique player_index (0, 1, 2, ...).",
-            count, index
-        );
-    }
+    // Slots are unique by construction (`PlayerSlots`, decided by the caller when the spawn was collected): a duplicate authored `player_index` was
+    // already given the next free slot, with a warning, at that site (`scene_loader.rs` for a scene, `Action::Spawn` in `action_executor.rs`).
 
     let mut entities: Vec<Entity> = Vec::with_capacity(player_configs.len());
     for pc in player_configs {
@@ -820,9 +791,9 @@ pub(crate) fn spawn_players_and_camera(
         }
 
         // `own_viewport_only` keys each player's reserved ring/camera layer on
-        // `player_index % MAX_SPLIT_PLAYERS` (see `capabilities::camera::ring_layer_for_player`).
-        // Two players whose `player_index` collides under that modulo (an out-of-range index like
-        // 4, or a plain duplicate like two players both authoring `player_index: 1`) silently
+        // `LocalSeat.local_index % MAX_SPLIT_PLAYERS` (see `capabilities::camera::ring_layer_for_player`).
+        // Two players whose slot collides under that modulo (an out-of-range slot like
+        // 4; a plain duplicate can no longer happen, slots are unique) silently
         // defeats the whole feature — both players end up on the same reserved layer, so each
         // sees the other's ring exactly as if `own_viewport_only` were `false`. Unlike
         // `PLAYER_LABEL_COLORS`' own harmless modulo-collision precedent (a cosmetic duplicate
@@ -830,21 +801,21 @@ pub(crate) fn spawn_players_and_camera(
         if s.own_viewport_only {
             let mut seen_layers: HashMap<usize, u32> = HashMap::new(); // det: lookup-only
             for pc in player_configs {
-                let layer = crate::capabilities::camera::ring_layer_for_player(pc.player_index);
+                let layer = crate::capabilities::camera::ring_layer_for_player(pc.local_index());
                 if let Some(&other_index) = seen_layers.get(&layer) {
                     warn!(
                         "Scene has `split.own_viewport_only: true`, but players with player_index \
                          {} and {} both resolve to reserved layer {} (player_index % {} \
                          collides) — their rings/cameras will be indistinguishable from \
                          `own_viewport_only: false` for this pair; each will still see the \
-                         other's ring. Give every player a unique player_index in \
+                         other's ring. Give every player a player_index in \
                          0..{} to fix.",
-                        other_index, pc.player_index, layer,
+                        other_index, pc.local_index(), layer,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                     );
                 }
-                seen_layers.insert(layer, pc.player_index);
+                seen_layers.insert(layer, pc.local_index());
             }
         }
     }
@@ -914,6 +885,7 @@ pub(crate) fn spawn_players_and_camera(
         });
         for (i, (config, entity)) in player_configs.iter().zip(entities.iter()).enumerate().take(2) {
             let camera_entity = spawn_orbit_camera_for_player(commands, tonemapping, config, *entity);
+            commands.entity(*entity).insert(crate::capabilities::player::LocalSeat { local_index: config.local_index(), viewport: Some(i as u32) });
             commands.entity(camera_entity).insert((
                 crate::capabilities::camera::SplitViewportSlot(i as u32),
                 Camera {
@@ -923,7 +895,7 @@ pub(crate) fn spawn_players_and_camera(
                 },
             ));
             if own_viewport_only {
-                let layer = crate::capabilities::camera::ring_layer_for_player(config.player_index);
+                let layer = crate::capabilities::camera::ring_layer_for_player(config.local_index());
                 commands.entity(camera_entity).insert(
                     bevy::camera::visibility::RenderLayers::layer(0).with(layer),
                 );
@@ -1022,7 +994,7 @@ fn spawn_player_entity_core(
     primitive_ctx: Option<&mut PrimitivePlayerCtx<'_>>,
 ) -> Entity {
     // Body construction dispatches on `model_source`; everything after this match is shared
-    // unconditionally by both variants (PlayerIndex, StatMap, material override, nameplate, stat
+    // unconditionally by both variants (PlayerSlot, StatMap, material override, nameplate, stat
     // widgets) — that sharing is the whole point of this unification.
     let (player_entity, cap_radius, player_height, glb_anim): (Entity, f32, f32, Option<(String, Handle<Gltf>)>) = match &player_config.model_source {
         PlayerModelSource::Glb(model_path) => {
@@ -1193,7 +1165,9 @@ fn spawn_player_entity_core(
     commands.entity(player_entity).insert((
         crate::capabilities::player::Player,
         crate::capabilities::player::PlayerOwnership::Local,
-        crate::capabilities::player::PlayerIndex(player_config.player_index),
+        crate::capabilities::player::PlayerSlot(player_config.slot),
+        // Per machine: `local_index` (ring layer, colour) equals the slot while every player is local; `viewport` is filled in by the camera spawn.
+        crate::capabilities::player::LocalSeat { local_index: player_config.local_index(), viewport: None },
         crate::capabilities::player::PlayerTarget::default(),
         // `None` for every scene-load-time player (resolved by `gamepad_bind_system`'s pending
         // retry from `InputMap.gamepad_index`); `Some(entity)` only for a hot-joined player whose
@@ -1293,7 +1267,7 @@ fn spawn_player_entity_core(
 /// has no scene config in scope at all, not because of any frame-ordering concern; the resource
 /// write and the hot-joined player's own spawn both land in the same command buffer regardless)
 /// inserts a `RenderLayers` restricting this camera to layer 0 (ordinary scene geometry) plus this
-/// player's own reserved ring layer, keyed on `player_config.player_index` (not `slot`, which can
+/// player's own reserved ring layer, keyed on `player_config.local_index()` (the `PlayerSlot`, not the viewport `slot`, which can
 /// diverge) — see `planning/features/per_viewport_target_ring_visibility.md`.
 pub(crate) fn spawn_split_camera_for_player(
     commands: &mut Commands,
@@ -1304,6 +1278,8 @@ pub(crate) fn spawn_split_camera_for_player(
     own_viewport_only: bool,
 ) -> Entity {
     let camera_entity = spawn_orbit_camera_for_player(commands, tonemapping, player_config, player_entity);
+    // The viewport slot is written onto the player (`LocalSeat.viewport`) and onto the camera (`SplitViewportSlot`) from this one value.
+    commands.entity(player_entity).insert(crate::capabilities::player::LocalSeat { local_index: player_config.local_index(), viewport: Some(slot) });
     // All split cameras render to the same window at Camera's default order (0), which Bevy's
     // ambiguity detection flags every frame even though non-overlapping viewports make the
     // render order harmless. Giving each slot a distinct order silences it and makes the
@@ -1316,7 +1292,7 @@ pub(crate) fn spawn_split_camera_for_player(
         },
     ));
     if own_viewport_only {
-        let layer = crate::capabilities::camera::ring_layer_for_player(player_config.player_index);
+        let layer = crate::capabilities::camera::ring_layer_for_player(player_config.local_index());
         commands.entity(camera_entity).insert(
             bevy::camera::visibility::RenderLayers::layer(0).with(layer),
         );
@@ -1835,6 +1811,7 @@ pub(crate) fn assemble_player_config(
         spawn_id: spawn_id.to_string(),
         prefab_key: prefab_key.to_string(),
         player_index: prefab.player_index,
+        slot: prefab.player_index,
         bound_gamepad: None,
         hide_own_body,
         nameplate_display_name: if !hide_own_body && should_insert_nameplate(prefab.nameplate, player_nameplate_enabled) {

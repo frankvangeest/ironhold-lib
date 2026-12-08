@@ -68,6 +68,9 @@
         // Grid-split scene or once MAX_SPLIT_PLAYERS is reached, so this rule is safe to leave
         // active in every scene rather than needing a per-scene `when` guard.
         ( event: "ui.button_pressed:join", do_actions: [ JoinPlayer ] ),
+        // room8: the join that leaves nobody able to join (4 players, or no free join entry) hides the "press to join" prompt. No match in other
+        // scenes is fine (SetUiVisible does nothing for an id that is not loaded).
+        ( event: "coop.lobby_full", do_actions: [ SetUiVisible(id: "join_prompt", visible: false) ] ),
         // Portal navigation — either player entering fires the LoadScene reload, which
         // respawns both players from the destination scene's entities: list. If both players
         // enter the same tick, this rule fires twice; the second LoadScene is a harmless no-op

@@ -1982,7 +1982,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     // playtest. The `player_{slot + 1}_start` spawn-point check (debug-detective finding) is
     // folded into this same slot-by-slot walk, deliberately gated behind the other three: a slot
     // beyond `MAX_SPLIT_PLAYERS` can never actually be hot-joined into at all (the executor bails
-    // when the split cameras are at `MAX_SPLIT_PLAYERS` or no `player_index` below it is free, before ever reading `join_prefab_keys`), and neither can
+    // when the split cameras are at `MAX_SPLIT_PLAYERS` or no free player slot below it has a `join_prefab_keys` entry: `join_check` in `action_executor.rs`), and neither can
     // one whose prefab is missing/non-player/Primitive -- demanding a spawn point for a slot that
     // can never be reached would be a false positive, not a real authoring mistake.
     if let Some(catalog) = prefab_catalog {
@@ -4731,18 +4731,16 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     // Two or more player-tagged prefabs instantiated in the same scene's `entities:` list sharing
     // the same `player_index` -- including the common case where both simply omit it, since it
-    // defaults to `0` -- will show the identical "P{n}" HUD label/color, and collide on the same
-    // reserved target-indicator ring `RenderLayers` slot under `own_viewport_only`
-    // (`ring_layer_for_player`, `capabilities/camera.rs`). Two runtime `warn!`s already exist for
-    // parts of this (`entity_spawner.rs::spawn_players_and_camera`: one for 2+ players sharing
-    // `player_index: 0` specifically, one for the `own_viewport_only` ring-layer collision), but
-    // this is the first design-time signal, and the only one covering a non-zero duplicate pair.
+    // defaults to `0` -- do NOT keep it at run time (S1a): the engine gives the later player the lowest free number and warns
+    // (`player_index N is already taken in this scene; this player becomes P{M+1} ...`), so the number you asked for is not the one you get, and
+    // anything keyed to the old number (an `ActionBar`/camera `owner_player`, the P-label) follows the NEW one. A ring-layer collision under
+    // `own_viewport_only` (index >= 4) is warned separately in `entity_spawner.rs`. This is the design-time signal.
     // `--strict`-only: nothing crashes, matching this project's severity convention for a
     // cosmetic-but-confusing HUD/ring collision rather than a load failure (and matching those
     // runtime `warn!`s' own severity).
     //
     // Deliberately `entities:`-only, unlike the sibling `duplicate_gamepad_index` check above:
-    // `Action::JoinPlayer` (`action_executor.rs`) unconditionally overwrites a hot-joined player's `player_index` with the lowest free one (`player_config.player_index = next_index`, R2) -- the join prefab's own authored `player_index` is never actually used, unlike
+    // `Action::JoinPlayer` (`action_executor.rs`) unconditionally overwrites a hot-joined player's `player_index` with the lowest free slot that has a join entry (`player_config.player_index = next_index`) -- the join prefab's own authored `player_index` is never actually used, unlike
     // `gamepad_index`, which the join path genuinely does read from the prefab (except when a
     // gamepad-triggered join captures the pad directly). Checking `join_prefab_keys` here would
     // false-positive on the natural, working authoring pattern of reusing one prefab (or two
@@ -4760,11 +4758,11 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     warnings.push(StrictWarning {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "players {:?} and {:?} both have player_index: {} — they will show \
-                             the identical \"P{}\" HUD label/color, and (under \
-                             `SplitScreenDef.own_viewport_only`) collide on the same \
-                             target-indicator ring layer. Assign each player a unique \
-                             player_index (it defaults to 0 when omitted)",
+                            "players {:?} and {:?} both have player_index: {} — at run time the later \
+                             player gets the lowest free number instead (with a warning), so the number \
+                             you asked for is not the one you get: its \"P{}\" label, colour and any \
+                             `owner_player` bar or camera action follow the NEW number. Assign each \
+                             player a unique player_index (it defaults to 0 when omitted)",
                             // `saturating_add`, not `+1`: player_index is designer-authored and
                             // unbounded (u32::MAX is a valid, if absurd, RON value) -- a plain
                             // `+1` panics on overflow in a debug build and wraps to a wrong
