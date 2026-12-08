@@ -1,6 +1,6 @@
 # Memory Index
 
-- [Player seat S1 plan review r1-r3](project_player_seat_redesign_s1_plan_review.md) — r3 Ready; open: controls: placement, interact exemption, migration lines vs real RON, keyboard join binds pad N
+- [Player seat S1 plan review r1-r4](project_player_seat_redesign_s1_plan_review.md) — r4 Ready; open: components.controls is a NEW field, gamepad_run contradiction, 0->1 pad shift
 - [Item txn S2a plan+impl review](project_item_txn_s2_plan_review.md) — built-in msgs use raw stat key; no generic shop.no_room; transfer is partial; Fill Bag one-way
 - [Item use S3 plan+impl review](project_item_use_s3_plan_review.md) — do_actions:[] in one state kills built-in in ALL states; default not state/pause gated; co-op {self}=P1
 - [Item sell/destroy S4 plan+impl review](project_item_sell_destroy_s4_plan_review.md) — plan honoured; stale docs/20 lines, red No button, gold-max msg, prompt width

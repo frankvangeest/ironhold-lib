@@ -17,4 +17,10 @@ r3 open items to check at S1b-1 impl review:
 - Only 2 of ~18 validate message texts written; S1a duplicate-slot warning text promised "in tasks" but absent. docs/15 needs old->new check-name mapping (duplicate_gamepad_index, duplicate_player_index, unsupported_join_prefab [also primitive refusal], unreachable_join_slot, gamepad_key_without_gamepad_index meaning changes when gamepad defaults on).
 - seat_inputs sample writes left/right KeyA/KeyD: copied into a FirstPerson project it overrides strafe scheme; blank_project example should list only non-default keys.
 
+r4 final (rev 5, 6f8053c, 2026-12-08): **Ready**, text fixes only. Most r3 items closed (Decisions 20-22, exemptions, migration lines now match RON). Still open at impl review:
+- `components.controls` does NOT exist yet: `PrefabComponents` (catalog.rs, deny_unknown_fields) has no `controls`; it lives only in `InputMapDef.controls` (player.rs). S1b-1 must add it as a new field and exclude `controls` from `seat_inputs.inputs`.
+- Contradiction: "every InputMapDef field leaves the prefab" vs first_person_starter "`gamepad_run` stays on the prefab". Recommended: move gamepad_run to p1 seat_inputs.
+- gamepad_index 0 (0-based) -> `gamepad: 1`/omit; a literal move writes the wrong pad.
+- RON comments naming gamepad_index: local_coop room3/room9/room10 action-bar comments, first_person_starter prefab comments.
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].
