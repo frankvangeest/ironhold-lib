@@ -75,3 +75,14 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
 - `sorted_gamepads` sorts by `Entity::index()` (recyclable), so "connect order" is approximate after a disconnect.
 
 Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-marker-gap]], [[determinism-networking]]
+
+**S1a code review (2026-12-08, `feature/player_seat_s1a` @ 0ecc5c3):**
+- Non-executor player despawns: only the Replace teardown (clears `PlayerSlots`) and tests; `despawn_timer_system` routes through
+  `Action::Despawn`. So "freed only at next reconcile" (deviation 6) is unreachable in shipped paths. A second `reconcile` instance before the
+  executor would hit `SystemTypeSetAmbiguity` (schedule.rs l.47) — prune inside the executor (e.g. against `SpawnParams.spawned`) instead.
+- Digest `Section::Player` hashes the slot SET only, not slot->player mapping; `SlotState::Reserved` carries no spawn id, which is why the
+  Despawn arm needs a `player_targets` fallback for a not-yet-reconciled scene player. Redesign candidate: `Reserved(spawn_id)`.
+- Ring layer reads `LocalSeat.local_index` (target_indicator) but split-camera `RenderLayers` read `PlayerConfig.slot` (entity_spawner ~804/898/1295):
+  two sources, equal only while local_index == slot.
+- CLI `duplicate_player_index` message and `owner_player` mirror checks (validate.rs ~2604/2640/4762) still describe/compare the authored request, not
+  the resolved slot; docs/20_data_formats.md l.3253/4067 (lobby_full = cap only) went stale.

@@ -1,5 +1,6 @@
 # Memory Index
 
+- [PlayerSlots release redundancy](project_player_slots_release_redundancy.md) — 3 overlapping free paths mask each other in tests; drop_reserved orphans terrain slots
 - [Fixed-tick timer edges](project_fixed_tick_timer_semantics.md) — fixed timers fire <=1 tick early; 0-length no fire while paused
 - [S6 assign-mode click hazards](project_bar_assign_click_ownership_hazards.md) — right click on bag slot still uses item; visible bag = pick-up
 - [Bar cost burn on executor failure](project_action_bar_cost_spent_on_executor_failure.md) — failed UseItem still spends cost + cooldown

@@ -62,3 +62,4 @@
 - [D4 SpawnId tie-break sorts](project_d4_spawnid_tiebreak.md) — quiet ticks alloc-free; entity FSM collect Mut doesn't mark Changed; sort dwarfed by pre-existing replace() Strings
 - [Co-op ties by player_index (R2)](project_coop_ties_by_player_index.md) — cmp_player/pick_player perf-neutral; SpawnId has no mut writers (new reads never serialize); BTreeSet join-only
 - [Sim digest (Beta 0.5 P2)](project_sim_digest.md) — FixedLast exclusive opt-in; disabled = 1 Res read on WASM (no barrier); enabled ~2-4ms/tick @500 ents; stat-name format! per stat
+- [Player slots (seat S1a)](project_player_slots_s1a.md) — reconcile_player_slots_system per tick: <=4 lookups, empty-Vec no alloc, no Commands/sync point; label() alloc spawn/warn only

@@ -23,4 +23,6 @@ r4 final (rev 5, 6f8053c, 2026-12-08): **Ready**, text fixes only. Most r3 items
 - gamepad_index 0 (0-based) -> `gamepad: 1`/omit; a literal move writes the wrong pad.
 - RON comments naming gamepad_index: local_coop room3/room9/room10 action-bar comments, first_person_starter prefab comments.
 
+S1a impl docs review (2026-12-08, feature/player_seat_s1a 0ecc5c3): JoinPlayer now picks lowest free slot WITH a join entry (gap w/o entry is SKIPPED, not a stop); lobby_full also fires when no free entry slot remains; duplicate player_index reassigned to lowest free slot + warn. Stale on review: docs/20 ~3247 ("every join stops at that gap"), ~3251/3252 step 1-2, ~4067 action row, ~178, ~2973-2976 (duplicate "shares a viewport"), docs/30 ~497-498 ("share a number -> id sorts first"). Warning text uses "slot" (3rd term next to player_index/seat), names no holder, no fix. Index >=4 still honoured if free (ring % 4 collision), not covered by the warning.
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].
