@@ -25,7 +25,7 @@ remains is:
    primitive-collector-plus-inline-spawn path is gone for the non-terrain case. **It also decides every
    player's slot** (S1a): after the entity loop `spawn_scene_v2` reserves one slot per player in the one
    `PlayerSlots` table (`reserve_scene`: the authored `player_index` is only the request, a duplicate gets the
-   lowest free slot and the warning `player_index N is already taken in this scene; using slot M (P{M+1})`).
+   lowest free slot and the warning `player_index N is already taken in this scene; this player becomes P{M+1} (player_index M). Give each player its own player_index.`).
    The immediate and the terrain-deferred branch below both read `PlayerConfig.slot` from that decision.
 2. **Dynamic spawn** — `action_executor.rs`'s `Action::Spawn` handler assembles a `PlayerConfig`
    for a `tags: ["player"]` prefab (the character-select flow). **GLB-only in practice**: a
