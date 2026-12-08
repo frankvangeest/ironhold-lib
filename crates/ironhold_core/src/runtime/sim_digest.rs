@@ -29,7 +29,7 @@ use crate::runtime::SpawnId;
 
 /// Bumped whenever the encoding, the field set or the section list changes. Stored in a replay header (P4a) so a stale checkpoint is told apart
 /// from a real divergence.
-pub const DIGEST_FORMAT_VERSION: u32 = 1;
+pub const DIGEST_FORMAT_VERSION: u32 = 2;
 
 /// FNV-1a, 64 bit. A fixed algorithm so the same input hashes the same on every platform and in every process (never `DefaultHasher`).
 #[derive(Clone, Debug)]
@@ -91,10 +91,12 @@ pub enum Section {
     Registry,
     Queues,
     Ui,
+    /// The set of player slots (reserved or live, no state), S1a. Appended at the end: the section list is part of the format.
+    Player,
 }
 
 impl Section {
-    pub const ALL: [Section; 14] = [
+    pub const ALL: [Section; 15] = [
         Section::Clock,
         Section::SceneReady,
         Section::Transform,
@@ -109,6 +111,7 @@ impl Section {
         Section::Registry,
         Section::Queues,
         Section::Ui,
+        Section::Player,
     ];
 
     pub fn name(self) -> &'static str {
@@ -127,6 +130,7 @@ impl Section {
             Section::Registry => "registry",
             Section::Queues => "queues",
             Section::Ui => "ui",
+            Section::Player => "player",
         }
     }
 
@@ -497,6 +501,11 @@ pub fn compute_with(world: &mut World, ids: &mut EntityIds, sink: Option<&mut dy
     }
     if let Some(q) = world.get_resource::<PendingEntitySpawns>() {
         w.line(Section::Queues, format_args!("pending_spawns"), format_args!("{:?}", DebugIter(q.0.iter().map(|s| s.spawn_id.as_str()))));
+    }
+    if let Some(slots) = world.get_resource::<crate::capabilities::player::PlayerSlots>() {
+        // The SET of slots, reserved or live, without that state: a terrain-deferred player turns live at a wall-clock moment, so a row that said
+        // "reserved" or "live" would depend on timing. `LocalSeat` (machine-local) is never hashed. `PlayerSlots` is a `BTreeMap`: ascending order.
+        w.line(Section::Player, format_args!("slots"), format_args!("{:?}", slots.iter().map(|(slot, _)| slot).collect::<Vec<u32>>()));
     }
     if let Some(c) = world.get_resource::<SimClock>() {
         w.line(Section::Clock, format_args!("clock"), format_args!("{c:?}"));

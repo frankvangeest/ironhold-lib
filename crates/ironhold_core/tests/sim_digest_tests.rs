@@ -5,7 +5,7 @@ mod support;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::Velocity;
 use ironhold_core::capabilities::inventory::Inventory;
-use ironhold_core::capabilities::player::PlayerTarget;
+use ironhold_core::capabilities::player::{LocalSeat, PlayerSlots, PlayerTarget};
 use ironhold_core::runtime::scene_manager::GameplayHidden;
 use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
 use ironhold_core::runtime::DelayedEventQueue;
@@ -68,6 +68,11 @@ fn golden_world() -> World {
     }
     w.insert_resource(DelayedEventQueue(vec![(1.5, "boom".to_string())]));
     w.insert_resource(SimClock::with_hold(PauseHold::Menu));
+    // Player slots (S1a): slot 0 reserved (a queued spawn), slot 2 live (entity c).
+    let mut slots = PlayerSlots::default();
+    slots.reserve(0);
+    slots.mark_live(2, c);
+    w.insert_resource(slots);
     w
 }
 
@@ -101,7 +106,7 @@ fn a_golden_world_keeps_its_hashes() {
     let r = compute(&mut w, None);
     assert_eq!((r.logic, r.physics), (GOLDEN_LOGIC, GOLDEN_PHYSICS), "actual: logic {:#018x}, physics {:#018x}", r.logic, r.physics);
 }
-const GOLDEN_LOGIC: u64 = 0x3919178af89ea3c0;
+const GOLDEN_LOGIC: u64 = 0x441130fc6b55075d;
 const GOLDEN_PHYSICS: u64 = 0xf55e9c90829a3dc6;
 
 #[test]
@@ -264,6 +269,7 @@ fn every_logic_section_in_the_golden_world_reacts_to_its_own_field() {
             w.resource_mut::<SimClock>().hold(PauseHold::Session);
         })),
         ("registry", Box::new(|w| w.resource_mut::<SpawnRegistry>().counter = 8)),
+        ("player", Box::new(|w| { w.resource_mut::<PlayerSlots>().reserve(3); })),
     ];
     for (section, mutate) in cases {
         let mut w = golden_world();
@@ -344,4 +350,49 @@ fn a_held_tick_is_reported_as_inactive_with_the_same_tick() {
     let held = app.world().resource::<LatestDigest>().0.clone().expect("report");
     assert_eq!(held.tick, running.tick, "a held (control) tick does not advance the tick");
     assert!(!held.active, "and says so");
+}
+
+#[test]
+fn the_player_section_hashes_the_set_of_slots_without_their_reserved_or_live_state() {
+    // A terrain-deferred player turns live at a wall-clock moment: "reserved" vs "live" must not reach the hash, only the SET of slots.
+    let mut reserved = golden_world();
+    let mut live = golden_world();
+    let (a, c) = (by_id(&mut live, "a"), by_id(&mut live, "c"));
+    {
+        let mut slots = PlayerSlots::default();
+        slots.mark_live(0, a); // was reserved
+        slots.reserve(2); // was live
+        live.insert_resource(slots);
+    }
+    let _ = c;
+    let (r, l) = (compute(&mut reserved, None), compute(&mut live, None));
+    assert_eq!(r, l, "the same set of slots hashes the same, whichever state each slot is in");
+    // A different set moves only the player section (and the logic lane).
+    live.resource_mut::<PlayerSlots>().release_slot(0);
+    let after = compute(&mut live, None);
+    assert_eq!(differing(&l, &after), vec!["player"]);
+    assert_ne!(l.logic, after.logic);
+    assert_eq!(l.physics, after.physics);
+    assert_eq!(Section::Player.lane(), Lane::Logic);
+}
+
+#[test]
+fn a_local_seat_is_never_hashed() {
+    // `LocalSeat` is machine-local (ring layer, viewport): two machines with different viewports must agree.
+    let mut a = golden_world();
+    let before = compute(&mut a, None);
+    let e = by_id(&mut a, "a");
+    a.entity_mut(e).insert(LocalSeat { local_index: 5, viewport: Some(3) });
+    assert_eq!(before, compute(&mut a, None));
+    a.get_mut::<LocalSeat>(e).unwrap().viewport = None;
+    assert_eq!(before, compute(&mut a, None));
+}
+
+#[test]
+fn the_verbose_player_row_lists_the_slots() {
+    let mut w = golden_world();
+    let mut rows = Rows(Vec::new());
+    compute(&mut w, Some(&mut rows));
+    let row = rows.0.iter().find(|(s, _)| s == "player").map(|(_, t)| t.clone()).unwrap_or_default();
+    assert!(row.contains("slots=[0, 2]"), "player row: {row:?}");
 }
