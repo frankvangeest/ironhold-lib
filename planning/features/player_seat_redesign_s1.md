@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1a (internal) and S1b (designer surface)
 
-_Status: Ready for S1a, S1b-0 and S1b-2 (revision 4; plan-review round 3 done 2026-12-07, both reviewers Ready). S1b-1 starts after Frank answers the three open questions Q6-Q8 below._
+_Status: Draft revision 5 (round 3 done 2026-12-07, both reviewers Ready; Frank accepted Q6-Q8 on 2026-12-08; awaiting the final round)_
 _Planned at: `3fcd930` (2026-12-07)_
 _Part of: `planning/features/beta_0_5_deterministic_replay.md` (phases S1a, S1b; gates P3a-1). Origin: `planning/features/done/co_op_ties_by_player_index.md`, "Long-term direction"._
 
@@ -32,12 +32,18 @@ S1 separates three things and gives the designer one concept, the **seat** (P1..
 11. **Slot reservations: one `PlayerSlots` resource (B)**, reserved or live. One digest line covers reservations, a respawn works by construction, and it has the same shape as the future host-authoritative table. Tests reconcile it against the live players. Released on a Replace load through `reset_scene_bound_queues`.
 12. **Two seat fields, two names:** the scene `seats:` lists **open seats only** (`starts_empty: true`, prefab, spawn point); the project-level field is **`seat_inputs:`**. The gap check runs over entity `seat:` values plus the scene's `seats:` entries. S2 can add rejoin entries to the same table.
 13. **`gamepad:` defaults to the seat number; `None` opts out.** Meaning: the Nth connected controller, 1-based, in connected-pad order (`sorted_gamepads` by `Entity::index()`, as today; Bevy reuses indices, so the order is approximate after a disconnect, say "connected-pad order" in the docs). A joiner's captured pad wins over the configured one. Press-order assignment goes to the backlog, tied to P3a-1.
-14. **`Spawn(.., seat:)` into a filled seat is refused with a warning**, unless the occupant is mid-despawn (a Despawn-then-Spawn respawn is covered by that; no same-`id` exception, since a reused `id` orphans the old entity alive and two live players would share a slot; see Q7). Keys follow the seat, so "next free slot" would give P1's player P2's keys. `Spawn` without `seat:` on a player prefab means p1.
+14. **`Spawn(.., seat:)` into a filled seat is refused with a warning**, unless the occupant is mid-despawn (a Despawn-then-Spawn respawn is covered by that; no same-`id` exception, since a reused `id` orphans the old entity alive and two live players would share a slot; Decision 21). Keys follow the seat, so "next free slot" would give P1's player P2's keys. `Spawn` without `seat:` on a player prefab means p1.
 15. **`interact` and `target_next`:** the migration gives each seat its own `target_next` key; `interact` stays shared (nearest-only makes it safe). `seats_share_key` compares effective keys per (seat, prefab) per scene.
 16. **No per-scene input override in S1b** (a project-wide superset works in every room); backlog item.
 17. **The `.project.ron` parse hang is fixed first, as an S1b prerequisite** (backlog Bugs: a parse error in `.project.ron` leaves the loading screen forever). The `SeatRef` read error carries the suggestion: write `"p1"`..`"p4"`.
 18. **Order inside S1b: S1b-2 (camera layout to the scene) first, then S1b-1 (seats, `seat:`, prefab collapse)**, both in one integration batch before `main`. After S1b-2 the layout is on the scene; what S1b-1 still reads from the p1-seated player (not the first entity) is the camera tuning (`spawn_party_orbit_camera`: offset, radii, zoom).
 19. **Camera layout:** `split:` and `party:` are two sibling scene fields, an error when both are set. Camera tuning stays on the prefab in S1; the full collapse needs the backlog redesign "camera tuning off the prefab".
+
+## Decisions (Frank, 2026-12-08, round 3: accepted every recommendation)
+
+20. **`controls:` stays on the prefab** as `components.controls: FirstPerson` (a prefab trait, not a seat setting). A `removed_field` hint covers `inputs.controls`; docs/20 says where a designer writes it.
+21. **No same-`id` exception** in Decision 14: a `Spawn(.., seat:)` into a filled seat is refused unless the occupant is mid-despawn.
+22. **A `starts_empty` seat binds only the pad that pressed join** (a keyboard join binds no pad, as today; a held pad is never stolen). The `gamepad:` default (the seat number) applies to seats filled from `entities:` or `Spawn`.
 
 Round-1 contested points resolved by those answers: table-owns-players (UX) vs hybrid (architect) = hybrid; seat config per scene (UX) vs project level (architect) = project level.
 
@@ -110,8 +116,8 @@ Messages (exact texts are written with the checks; shape: what is wrong, where, 
 - `blank_project` (the `/new-project` template, a designer's first sight of seats): a commented `seat_inputs:` example in `blank_project.project.ron`.
 - Single-player projects (`effect_mayhem_demo`, `integration_tests`, `particles_demo`, `primitive_world`, `quick_scene`, `stats_demo`): they author no `player_index` and no `inputs`; each is verified and left unchanged (the task lines record the check).
 - `3rd_person_game_demo`: the three `gamepad_index` fields and `target_next` (`KeyT`) move to the p1 `seat_inputs:` entry; the three player `Spawn`s (`state_machine.ron` ~l.95 `scene.ready:main` fallback, ~l.137, ~l.147) get `seat: "p1"` (optional); three player prefabs including `player_warrior`; the comment at `main.scene.ron` ~l.524 naming `gamepad_index` is rewritten.
-- `camera_modes`: its 4 prefabs carry only the default WASD/Space; delete the `inputs:` blocks. `entity_logic_demo`: its block repeats defaults (plus `gamepad_index: 0`) with a teaching comment (~l.42-48); delete it or keep it as a commented p1 `seat_inputs:` sample. `first_person_starter`: `controls: FirstPerson` placement per Q6, `gamepad_run` stays a feel setting on the prefab until the layout/feel split (backlog), the rest to `seat_inputs:`. One migration line each in the tasks.
-- `local_coop_demo`: project `seat_inputs:` with per-seat `target_next` keys (`interact` stays shared); the camera layout to each room; `player_p1`/`p2`/`*_split`/`*_grid` collapse to the prefabs that really differ (model, tint, mana); `room8` `starts_empty` seats p3 and p4 (new `target_next` keys named in the task: P3 IJKL area, P4 numpad; verified free against the room action-bar keys; see Q8 for the pad on a keyboard join); `owner_player` to `seat:`.
+- `camera_modes`: its 4 prefabs carry only the default WASD/Space; delete the `inputs:` blocks. `entity_logic_demo`: its block repeats defaults (plus `gamepad_index: 0`) with a teaching comment (~l.42-48); delete it or keep it as a commented p1 `seat_inputs:` sample. `first_person_starter`: `controls: FirstPerson` becomes `components.controls` (Decision 20), `gamepad_run` stays a feel setting on the prefab until the layout/feel split (backlog), the rest to `seat_inputs:`. One migration line each in the tasks.
+- `local_coop_demo`: project `seat_inputs:` with per-seat `target_next` keys (`interact` stays shared); the camera layout to each room; `player_p1`/`p2`/`*_split`/`*_grid` collapse to the prefabs that really differ (model, tint, mana); `room8` `starts_empty` seats p3 and p4 (new `target_next` keys named in the task: P3 IJKL area, P4 numpad; verified free against the room action-bar keys; Decision 22: a keyboard join binds no pad); `owner_player` to `seat:`.
 - Honest count of the collapse: about 4-6 prefabs with only the layout moved; the other ~10 need camera tuning off the prefab (redesign candidate, backlog, not S1).
 
 ### Docs (S1b)
@@ -119,11 +125,7 @@ docs/20 "Players and seats" (concept, single-player in one line, co-op, hot join
 
 ## Open questions
 
-Rounds 1 and 2 are answered (Decisions 1-19, Frank, 2026-12-07). Round 3 found three small decisions, all for S1b-1 only (S1a, S1b-0 and S1b-2 do not need them):
-
-- **Q6. Where does `controls:` go?** Today it sits inside a prefab's `inputs:` (`first_person_starter/prefabs/prefabs.ron:56`), and "all `InputMapDef` fields move" read literally takes it along. Options: (a) `controls` stays on the prefab, as `components.controls: FirstPerson` (a prefab trait, not a seat setting; keeps Decision 2's "prefab keeps its `controls:` scheme"); (b) it moves to `seat_inputs:` (then one seat cannot switch a prefab between schemes). Recommendation: (a). A `removed_field` hint covers `inputs.controls`.
-- **Q7. Same-`id` exception of Decision 14.** Architect: a reused `id` orphans the old entity alive, so the exception can create two live players with one slot; the mid-despawn case already covers a respawn. Recommendation: drop the exception (applied in the text above; Frank's call to keep it).
-- **Q8. Pad on a keyboard join.** With `gamepad:` defaulting to the seat number, a keyboard join (room8, G) as p3 would auto-bind the 3rd connected pad, whereas today "G joins keyboard-only, no pad" (room8 comment). Options: (a) a `starts_empty` seat binds only the pad that pressed join (matches today, never steals a held pad); (b) document the new auto-bind. Recommendation: (a).
+None open. Rounds 1-3 are answered (Decisions 1-22, Frank, 2026-12-07 and 2026-12-08).
 
 Non-blocking items for docs/20: `starts_empty: true` is required on every scene `seats:` entry for now (S2 rejoin entries will use the same table); the `blank_project` `seat_inputs:` example lists only keys that differ from the defaults (WASD would override an FPS scheme's strafe keys; FPS co-op writes `strafe_left`/`strafe_right`). Stale `split:` on a prefab: `CameraConfig` has no `deny_unknown_fields`, so S1b-2 relies on the `removed_field` hint (a deny attribute would empty the whole prefab catalog). A test covers "look keys are inert under a Party camera" (they will be bound in party rooms after migration).
 
