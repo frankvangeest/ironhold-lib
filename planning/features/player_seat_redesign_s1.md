@@ -148,6 +148,23 @@ Non-blocking items for docs/20: `starts_empty: true` is required on every scene 
 - [ ] Backlog items: seats persisting across scenes, per-seat cosmetic overrides, camera tuning off the prefab, `InputMap` layout/feel split, required `PlayerSlot` (S5), press-order controller list (tied to P3a-1), per-scene seat key override, `split:` forcing mouse orbit/zoom/rotate off, per-slot logical intents, follow-up 7 test gaps
 - [ ] Update the umbrella plan (done: digest line) and backlog
 
-## Playtest (to fill at step 8)
+## Playtest (S1a, filled at step 8)
 
-`local_coop_demo` room8 (join P3, P4), rooms 2-11 smoke; `3rd_person_game_demo` solo (character select, `player_01` references).
+Engine paths touched: `PlayerSlots` reservation at scene load, `JoinPlayer` (lowest free slot, `join_check`), leave frees a slot, `coop.lobby_full`, Replace-load teardown, ring/camera layer from `LocalSeat`, the duplicate `player_index` warning. Mapping (grep of `assets/projects/`):
+
+- `local_coop_demo` room8 (hot join, `join_prompt`, `lobby_full` rule in `state_machine.ron`): the P3/P4 join, the full lobby and the prompt hiding.
+- `local_coop_demo` rooms 2-11: load and portal smoke (Replace loads, per-room player counts, own-viewport rings in room9).
+- `3rd_person_game_demo`: single player, character select, `player_01` references (`state_machine.ron` ~l.49, ~l.95).
+
+Checklist (run `python serve.py` from the feature worktree; dev build with inspector is already built):
+
+1. `local_coop_demo`, start, walk P1 and P2 through rooms 2-7: both players spawn, both split viewports show, bars and the "P1"/"P2" labels are right.
+2. Room 8: press G (keyboard join): a third viewport appears, the new player moves with IJKL and is labelled P3. Press G again: P4 (numpad keys). The "Press G ... to join" prompt disappears after the 4th join (`coop.lobby_full`).
+3. Room 8 edge: with 4 players, press G again: nothing happens (no 5th player, no crash). Check the browser console for warnings.
+4. Room 8 gamepad (if you have a pad): A / Cross on an unclaimed pad joins and binds that pad to the new player.
+5. Leave and rejoin (if the room has a leave key/portal): leave as P3, then join again: the joiner takes the freed P3 number (lowest free), not P5.
+6. Room 8 to room 7 and back (Replace loads): the player count resets to the scene's 2 players, the prompt is visible again, and join works again.
+7. Room 9 / 10: own-viewport rings still follow the right player (P1 and P2 each see their own).
+8. `3rd_person_game_demo`: start, pick a character, move, no console errors; the death animation and other `player_01` rules still work.
+
+Pass criteria: no console errors or warnings about player_index or slots in rooms 2-11; labels and viewports match the players.
