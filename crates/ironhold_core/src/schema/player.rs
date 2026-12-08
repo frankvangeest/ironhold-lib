@@ -108,6 +108,14 @@ pub struct PlayerConfig {
     pub world_stat_bar: Option<crate::schema::catalog::WorldStatBarDef>,
 }
 
+impl PlayerConfig {
+    /// The stable local number (ring and camera `RenderLayers`, label colour): **the one source** every spawn site reads, equal to the slot while every
+    /// player is local. Becomes `LocalSeat.local_index`.
+    pub fn local_index(&self) -> u32 {
+        self.slot
+    }
+}
+
 #[derive(Deserialize, Debug, Clone)]
 pub struct CameraConfig {
     pub offset: (f32, f32, f32),

@@ -738,7 +738,7 @@ pub(crate) fn spawn_players_and_camera(
     camera_spawn: super::CameraSpawnMode,
 ) {
     // Slots are unique by construction (`PlayerSlots`, decided by the caller when the spawn was collected): a duplicate authored `player_index` was
-    // already given the next free slot, with a warning, at that site (`warn_duplicate_player_index`).
+    // already given the next free slot, with a warning, at that site (`scene_loader.rs` for a scene, `Action::Spawn` in `action_executor.rs`).
 
     let mut entities: Vec<Entity> = Vec::with_capacity(player_configs.len());
     for pc in player_configs {
@@ -801,21 +801,21 @@ pub(crate) fn spawn_players_and_camera(
         if s.own_viewport_only {
             let mut seen_layers: HashMap<usize, u32> = HashMap::new(); // det: lookup-only
             for pc in player_configs {
-                let layer = crate::capabilities::camera::ring_layer_for_player(pc.slot);
+                let layer = crate::capabilities::camera::ring_layer_for_player(pc.local_index());
                 if let Some(&other_index) = seen_layers.get(&layer) {
                     warn!(
-                        "Scene has `split.own_viewport_only: true`, but players with slot \
-                         {} and {} both resolve to reserved layer {} (slot % {} \
+                        "Scene has `split.own_viewport_only: true`, but players with player_index \
+                         {} and {} both resolve to reserved layer {} (player_index % {} \
                          collides) — their rings/cameras will be indistinguishable from \
                          `own_viewport_only: false` for this pair; each will still see the \
-                         other's ring. Give every player a slot in \
+                         other's ring. Give every player a player_index in \
                          0..{} to fix.",
-                        other_index, pc.slot, layer,
+                        other_index, pc.local_index(), layer,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                     );
                 }
-                seen_layers.insert(layer, pc.slot);
+                seen_layers.insert(layer, pc.local_index());
             }
         }
     }
@@ -885,7 +885,7 @@ pub(crate) fn spawn_players_and_camera(
         });
         for (i, (config, entity)) in player_configs.iter().zip(entities.iter()).enumerate().take(2) {
             let camera_entity = spawn_orbit_camera_for_player(commands, tonemapping, config, *entity);
-            commands.entity(*entity).insert(crate::capabilities::player::LocalSeat { local_index: config.slot, viewport: Some(i as u32) });
+            commands.entity(*entity).insert(crate::capabilities::player::LocalSeat { local_index: config.local_index(), viewport: Some(i as u32) });
             commands.entity(camera_entity).insert((
                 crate::capabilities::camera::SplitViewportSlot(i as u32),
                 Camera {
@@ -895,7 +895,7 @@ pub(crate) fn spawn_players_and_camera(
                 },
             ));
             if own_viewport_only {
-                let layer = crate::capabilities::camera::ring_layer_for_player(config.slot);
+                let layer = crate::capabilities::camera::ring_layer_for_player(config.local_index());
                 commands.entity(camera_entity).insert(
                     bevy::camera::visibility::RenderLayers::layer(0).with(layer),
                 );
@@ -1167,7 +1167,7 @@ fn spawn_player_entity_core(
         crate::capabilities::player::PlayerOwnership::Local,
         crate::capabilities::player::PlayerSlot(player_config.slot),
         // Per machine: `local_index` (ring layer, colour) equals the slot while every player is local; `viewport` is filled in by the camera spawn.
-        crate::capabilities::player::LocalSeat { local_index: player_config.slot, viewport: None },
+        crate::capabilities::player::LocalSeat { local_index: player_config.local_index(), viewport: None },
         crate::capabilities::player::PlayerTarget::default(),
         // `None` for every scene-load-time player (resolved by `gamepad_bind_system`'s pending
         // retry from `InputMap.gamepad_index`); `Some(entity)` only for a hot-joined player whose
@@ -1267,7 +1267,7 @@ fn spawn_player_entity_core(
 /// has no scene config in scope at all, not because of any frame-ordering concern; the resource
 /// write and the hot-joined player's own spawn both land in the same command buffer regardless)
 /// inserts a `RenderLayers` restricting this camera to layer 0 (ordinary scene geometry) plus this
-/// player's own reserved ring layer, keyed on `player_config.slot` (the `PlayerSlot`, not the viewport `slot`, which can
+/// player's own reserved ring layer, keyed on `player_config.local_index()` (the `PlayerSlot`, not the viewport `slot`, which can
 /// diverge) — see `planning/features/per_viewport_target_ring_visibility.md`.
 pub(crate) fn spawn_split_camera_for_player(
     commands: &mut Commands,
@@ -1279,7 +1279,7 @@ pub(crate) fn spawn_split_camera_for_player(
 ) -> Entity {
     let camera_entity = spawn_orbit_camera_for_player(commands, tonemapping, player_config, player_entity);
     // The viewport slot is written onto the player (`LocalSeat.viewport`) and onto the camera (`SplitViewportSlot`) from this one value.
-    commands.entity(player_entity).insert(crate::capabilities::player::LocalSeat { local_index: player_config.slot, viewport: Some(slot) });
+    commands.entity(player_entity).insert(crate::capabilities::player::LocalSeat { local_index: player_config.local_index(), viewport: Some(slot) });
     // All split cameras render to the same window at Camera's default order (0), which Bevy's
     // ambiguity detection flags every frame even though non-overlapping viewports make the
     // render order harmless. Giving each slot a distinct order silences it and makes the
@@ -1292,7 +1292,7 @@ pub(crate) fn spawn_split_camera_for_player(
         },
     ));
     if own_viewport_only {
-        let layer = crate::capabilities::camera::ring_layer_for_player(player_config.slot);
+        let layer = crate::capabilities::camera::ring_layer_for_player(player_config.local_index());
         commands.entity(camera_entity).insert(
             bevy::camera::visibility::RenderLayers::layer(0).with(layer),
         );

@@ -158,7 +158,7 @@ impl PlayerSlot {
 /// cameraless player past the viewport cap, a single-camera player and an `Action::Spawn` player with its own full-window camera.
 ///
 /// Inserted on `PlayerOwnership::Local` players only. **Never hashed** by the sim digest (machine-local). Today every player is local, so
-/// `local_index` starts out equal to the slot; a hot-leave renumbers `viewport` only, never `local_index`.
+/// `local_index` starts out equal to the slot (one source: `PlayerConfig::local_index`). Hot-leave renumbering of `viewport` (never of `local_index`) is S2's job, not current behaviour.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalSeat {
     pub local_index: u32,
@@ -177,10 +177,10 @@ pub fn slot_or_primary(slot: Option<u32>) -> u32 {
 }
 
 /// The designer-visible warning for a duplicate authored `player_index` (S1a): the request was already taken, so the player got the next free slot.
-/// One text for every assignment site; `who` names the player (`player 'player_02'`, `prefab 'hero'`).
+/// One text for every assignment site; `who` names the player (`player 'player_02'`, `prefab 'hero'`). Designer text: no word "slot".
 pub fn duplicate_player_index_message(who: &str, requested: u32, assigned: u32) -> String {
     format!(
-        "{who}: player_index {requested} is already taken in this scene; using slot {assigned} ({})",
+        "{who}: player_index {requested} is already taken in this scene; this player becomes {} (player_index {assigned}). Give each player its own player_index.",
         PlayerSlot(assigned).label()
     )
 }
@@ -188,8 +188,10 @@ pub fn duplicate_player_index_message(who: &str, requested: u32, assigned: u32) 
 /// What one slot in [`PlayerSlots`] holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotState {
-    /// Decided for a spawn that is collected or queued but has no entity yet (a queued `Spawn`/`JoinPlayer`, a terrain-deferred player).
-    Reserved,
+    /// Decided for a spawn that is collected or queued but has no entity yet. `deferred: false` is a queued `Spawn`/`JoinPlayer` (dropped with the
+    /// queue at the `LoadScene` arm); `deferred: true` belongs to a terrain-deferred player whose placeholder (`PendingPlayerConfig`) is still alive:
+    /// it may still spawn in the old-world window, so only the Replace teardown drops it.
+    Reserved { deferred: bool },
     /// Held by this live player entity.
     Live(Entity),
 }
@@ -198,6 +200,10 @@ pub enum SlotState {
 /// host-authoritative table). All four assignment sites (scene-load collector, terrain-deferred player, `Action::Spawn`, `Action::JoinPlayer`) decide
 /// a slot here; `reconcile_player_slots_system` turns reservations into live entries and frees the slots of despawned players; `Action::Despawn`
 /// frees a slot at once (a respawn whose old entity is still despawning must not become slot 1).
+///
+/// **Guard rails.** Any NEW path that despawns a player must call `release_entity` (as `Action::Despawn` does), or the slot stays taken until the next tick's
+/// reconcile. `reconcile_player_slots_system` marks live through `Added<PlayerSlot>` only: S2 seat swaps (a `PlayerSlot` rewritten in place) need
+/// `Changed`, or must write only through this table.
 ///
 /// Release on a Replace load: the `LoadScene` arm drops only the **reserved** entries ([`PlayerSlots::drop_reserved`], through
 /// `reset_scene_bound_queues`), because the old world keeps ticking until the teardown; the live entries clear at the teardown ([`PlayerSlots::clear`]).
@@ -240,11 +246,20 @@ impl PlayerSlots {
 
     /// Reserves exactly `slot`. Returns `false` (and changes nothing) when it is taken.
     pub fn reserve(&mut self, slot: u32) -> bool {
+        self.reserve_with(slot, false)
+    }
+
+    fn reserve_with(&mut self, slot: u32, deferred: bool) -> bool {
         if self.slots.contains_key(&slot) {
             return false;
         }
-        self.slots.insert(slot, SlotState::Reserved);
+        self.slots.insert(slot, SlotState::Reserved { deferred });
         true
+    }
+
+    /// The slot numbers, ascending, without their state (cloneable: the digest formats it twice in verbose mode).
+    pub fn slot_numbers(&self) -> std::iter::Copied<std::collections::btree_map::Keys<'_, u32, SlotState>> {
+        self.slots.keys().copied()
     }
 
     /// Reserves the authored `requested` slot when it is free; otherwise the lowest free one. The `bool` is `true` for a duplicate (the request was
@@ -254,23 +269,23 @@ impl PlayerSlots {
             return (requested, false);
         }
         let slot = self.lowest_free();
-        self.slots.insert(slot, SlotState::Reserved);
+        self.slots.insert(slot, SlotState::Reserved { deferred: false });
         (slot, true)
     }
 
     /// Assigns a whole scene's players at once, in the given (entity) order: every authored index is honoured for its **first** holder, then each
     /// duplicate takes the lowest slot still free. Returns `(slot, was_duplicate)` per request, same order. Two passes, so a unique later index is
     /// never bumped by an earlier duplicate.
-    pub fn reserve_scene(&mut self, requested: &[u32]) -> Vec<(u32, bool)> {
+    pub fn reserve_scene(&mut self, requested: &[u32], deferred: bool) -> Vec<(u32, bool)> {
         let mut out: Vec<Option<(u32, bool)>> = vec![None; requested.len()];
         for (i, r) in requested.iter().enumerate() {
-            if self.reserve(*r) {
+            if self.reserve_with(*r, deferred) {
                 out[i] = Some((*r, false));
             }
         }
         for slot_out in out.iter_mut().filter(|o| o.is_none()) {
             let slot = self.lowest_free();
-            self.slots.insert(slot, SlotState::Reserved);
+            self.slots.insert(slot, SlotState::Reserved { deferred });
             *slot_out = Some((slot, true));
         }
         out.into_iter().map(|o| o.expect("every request is assigned")).collect()
@@ -302,9 +317,10 @@ impl PlayerSlots {
         self.slots.remove(&slot);
     }
 
-    /// Drops the **reserved** entries only (the `LoadScene` arm: the old world's live players keep theirs until the teardown).
+    /// Drops the queued-spawn reservations only (the `LoadScene` arm): the old world's live players keep theirs until the teardown, and so do the
+    /// reservations of a terrain-deferred player whose placeholder is still alive (it can spawn in the old-world window).
     pub fn drop_reserved(&mut self) {
-        self.slots.retain(|_, st| matches!(st, SlotState::Live(_)));
+        self.slots.retain(|_, st| !matches!(st, SlotState::Reserved { deferred: false }));
     }
 
     /// Drops everything (the Replace teardown).
@@ -314,8 +330,8 @@ impl PlayerSlots {
 }
 
 /// Runs every fixed tick after the spawn drain: a `PlayerSlot` that just appeared turns its slot live, and a live entry whose entity is gone (a
-/// despawn the executor did not see: a despawn timer, a test) is freed. Walks the query (not `RemovedComponents`), so it can never miss a removal
-/// across frames the fixed schedule did not run.
+/// despawn the executor did not see: a despawn timer, a test) is freed. Walks the table and probes the query (not `RemovedComponents`), so it can
+/// never miss a removal across frames the fixed schedule did not run.
 pub fn reconcile_player_slots_system(
     mut slots: ResMut<PlayerSlots>,
     added: Query<(Entity, &PlayerSlot), Added<PlayerSlot>>,

@@ -505,7 +505,7 @@ pub fn compute_with(world: &mut World, ids: &mut EntityIds, sink: Option<&mut dy
     if let Some(slots) = world.get_resource::<crate::capabilities::player::PlayerSlots>() {
         // The SET of slots, reserved or live, without that state: a terrain-deferred player turns live at a wall-clock moment, so a row that said
         // "reserved" or "live" would depend on timing. `LocalSeat` (machine-local) is never hashed. `PlayerSlots` is a `BTreeMap`: ascending order.
-        w.line(Section::Player, format_args!("slots"), format_args!("{:?}", slots.iter().map(|(slot, _)| slot).collect::<Vec<u32>>()));
+        w.line(Section::Player, format_args!("slots"), format_args!("{:?}", DebugIter(slots.slot_numbers())));
     }
     if let Some(c) = world.get_resource::<SimClock>() {
         w.line(Section::Clock, format_args!("clock"), format_args!("{c:?}"));

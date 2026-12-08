@@ -7734,7 +7734,7 @@ fn assert_slots_unique_and_reconciled(app: &mut App, reserved: usize, what: &str
     }
     let live_entries = table.iter().filter(|(_, st)| matches!(st, SlotState::Live(_))).count();
     assert_eq!(live_entries, live.len(), "{what}: every Live entry names a live player; table {table:?}, live {live:?}");
-    let reserved_entries = table.iter().filter(|(_, st)| *st == SlotState::Reserved).count();
+    let reserved_entries = table.iter().filter(|(_, st)| matches!(st, SlotState::Reserved { .. })).count();
     assert_eq!(reserved_entries, reserved, "{what}: reserved entries; table {table:?}");
 }
 
@@ -7788,7 +7788,7 @@ fn test_s1a_scene_load_gives_a_duplicate_authored_index_the_next_free_slot() {
 fn test_s1a_the_duplicate_index_warning_text_names_the_slot() {
     assert_eq!(
         ironhold_core::capabilities::player::duplicate_player_index_message("player 'p1'", 0, 2),
-        "player 'p1': player_index 0 is already taken in this scene; using slot 2 (P3)"
+        "player 'p1': player_index 0 is already taken in this scene; this player becomes P3 (player_index 2). Give each player its own player_index."
     );
     assert_eq!(PlayerSlot(0).label(), "P1");
     assert_eq!(PlayerSlot(3).label(), "P4");
@@ -7798,7 +7798,7 @@ fn test_s1a_the_duplicate_index_warning_text_names_the_slot() {
 fn test_s1a_player_slots_assignment_rules() {
     let mut slots = PlayerSlots::default();
     // Two passes: the duplicate does not bump the unique request that comes after it.
-    assert_eq!(slots.reserve_scene(&[0, 0, 1]), vec![(0, false), (2, true), (1, false)]);
+    assert_eq!(slots.reserve_scene(&[0, 0, 1], false), vec![(0, false), (2, true), (1, false)]);
     assert_eq!(slots.lowest_free(), 3);
     // A single request: the authored slot when free, else the lowest free one.
     assert_eq!(slots.reserve_requested(5), (5, false));
@@ -7947,7 +7947,7 @@ fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
     // The terrain is not ready: no player entity yet (the placeholder carries no `SpawnId`), but both slots are decided and reserved.
     assert_eq!(app.world_mut().query::<&PlayerSlot>().iter(app.world()).count(), 0, "no player spawns before the terrain is ready");
     let reserved: Vec<(u32, SlotState)> = app.world().resource::<PlayerSlots>().iter().collect();
-    assert_eq!(reserved, vec![(0, SlotState::Reserved), (1, SlotState::Reserved)], "the deferred players reserve slots 0 and 1 at scene load");
+    assert_eq!(reserved, vec![(0, SlotState::Reserved { deferred: true }), (1, SlotState::Reserved { deferred: true })], "the deferred players reserve slots 0 and 1 at scene load");
     // A join (or Spawn) arriving now must not take a reserved slot.
     let mut probe = app.world().resource::<PlayerSlots>().clone();
     assert_eq!(probe.reserve_requested(0), (2, true));
@@ -8071,4 +8071,149 @@ fn test_s1a_party_players_have_a_local_seat_without_a_viewport() {
         (1, LocalSeat { local_index: 1, viewport: None }),
     ], "a party player has a local index and no viewport");
     assert_slots_unique_and_reconciled(&mut app, 0, "party scene");
+}
+
+// ── S1a review fixes: teardown clear, Reserved despawn fallback, deferred reservations, lobby_full negative ──────────────────
+
+/// Sets the project/scene handles and drives `updates` frames of a Replace load of an N-player scene (ids `p0..`, prefabs `test_player_{i+1}`).
+fn load_n_player_scene_steps(app: &mut App, n: u32, updates: u32) {
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let mut entities_ron = String::new();
+    for i in 0..n {
+        entities_ron.push_str(&format!(
+            r#"(id: "p{i}", prefab: "test_player_{idx}", transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
+            i = i, idx = i + 1, x = -4.0 + (i as f32) * 3.0
+        ));
+    }
+    let scene: GameSceneV2 = ron::de::from_str(&format!("(schema_version: 2, entities: [{entities_ron}], ui: [])")).unwrap();
+    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..updates { app.update(); }
+}
+
+#[test]
+fn test_s1a_the_replace_teardown_clears_live_slots_so_the_new_scene_keeps_its_numbers() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_n_player_scene_steps(&mut app, 2, 3);
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0), ("p1".to_string(), 1)]);
+    // Replace with a scene that has the SAME two players: without the teardown `clear()` the old live entries still hold 0 and 1 when the
+    // collector reserves, and both new players would be moved to slots 2 and 3 (with the duplicate warning).
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
+    app.update();
+    let scene: GameSceneV2 = ron::de::from_str(
+        r#"(schema_version: 2, ui: [], entities: [
+            (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ])"#).unwrap();
+    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    for _ in 0..4 { app.update(); }
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0), ("p1".to_string(), 1)], "the new scene's players keep slots 0 and 1 (no duplicate-index move)");
+    assert_slots_unique_and_reconciled(&mut app, 0, "after the replace");
+}
+
+#[test]
+fn test_s1a_a_despawn_and_spawn_before_the_first_reconcile_still_reuses_slot_0() {
+    let mut app = setup_test_app();
+    app.update();
+    n_player_catalogs_with_split(&mut app, 1, None);
+    // One frame: the state change and `spawn_scene_v2` spawn p0 (its fixed tick ran first, before any player existed). No fixed tick has run since, so p0's slot is still only `Reserved`.
+    load_n_player_scene_steps(&mut app, 1, 1);
+    assert!(matches!(app.world().resource::<PlayerSlots>().get(0), Some(SlotState::Reserved { .. })), "precondition: not reconciled yet");
+    {
+        let mut q = app.world_mut().resource_mut::<ActionQueue>();
+        q.push(Action::Despawn("p0".to_string()));
+        q.push(Action::Spawn {
+            prefab: "test_player_1".to_string(), id: Some("p0_again".to_string()),
+            position: Some((0.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None,
+        });
+    }
+    app.update();
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app), vec![("p0_again".to_string(), 0)], "the respawn is slot 0 even though the old player was only reserved");
+    assert_slots_unique_and_reconciled(&mut app, 0, "respawn before reconcile");
+}
+
+#[test]
+fn test_s1a_a_terrain_deferred_reservation_survives_the_loadscene_arm_and_an_old_world_spawn() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene: GameSceneV2 = ron::de::from_str(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+        terrain: Some((
+            heightmap: "projects/terrain_demo/terrain/heightmap.png",
+            splatmap: "shared/terrain/splatmap.png",
+            scale: (0.5, 30.0, 0.5),
+            material_paths: ["shared/terrain/grass.png"],
+        )),
+    )"#).unwrap();
+    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..3 { app.update(); }
+    assert_eq!(app.world_mut().query::<&PlayerSlot>().iter(app.world()).count(), 0, "terrain not ready: nothing spawned yet");
+
+    // A `LoadScene` request: the old world (with its still-pending terrain players) keeps ticking until the teardown.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
+    app.update();
+    assert!(
+        matches!(app.world().resource::<PlayerSlots>().get(0), Some(SlotState::Reserved { deferred: true })),
+        "the arm must not drop the reservations of a placeholder that is still alive"
+    );
+    // In the window an old-world `Spawn` asks for slot 0: it must be moved, not share the deferred player's slot.
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        catalog.0.prefabs.get_mut("test_player_3").unwrap().player_index = 0;
+    }
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::Spawn {
+        prefab: "test_player_3".to_string(), id: Some("window".to_string()),
+        position: Some((9.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None,
+    });
+    app.update();
+    // The terrain becomes ready in the window: the deferred players spawn.
+    app.world_mut().spawn(ironhold_core::capabilities::terrain::TerrainReady);
+    app.update();
+    app.update();
+    let all = slots_by_id(&mut app);
+    let distinct: std::collections::BTreeSet<u32> = all.iter().map(|(_, s)| *s).collect();
+    assert_eq!(distinct.len(), all.len(), "never two live players on one slot: {all:?}");
+    assert_eq!(distinct, std::collections::BTreeSet::from([0, 1, 2]), "{all:?}");
+}
+
+#[test]
+fn test_s1a_lobby_full_does_not_fire_while_another_player_can_still_join() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
+    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
+    {
+        let mut scenes = app.world_mut().resource_mut::<Assets<GameSceneV2>>();
+        scenes.get_mut(&scene_handle).unwrap().join_prefab_keys = (1..=4).map(|i| Some(format!("test_player_{i}"))).collect();
+    }
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 3, "the join happened");
+    let lobby_full = app.world()
+        .resource::<Messages<GameEvent>>()
+        .iter_current_update_messages()
+        .any(|e| matches!(e, GameEvent::Trigger(name) if name == "coop.lobby_full"));
+    assert!(!lobby_full, "slot 3 is free and has an entry: the lobby is not full yet");
 }

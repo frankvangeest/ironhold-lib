@@ -355,7 +355,7 @@ pub fn action_executor_system(
                     if was_registered && spawn_params.player_slots.release_entity(entity).is_none() {
                         // A scene-placed player that no tick has reconciled yet is still `Reserved`: free it by the slot it carries.
                         if let Ok((_, _, Some(slot))) = scene_state.player_targets.get(entity) {
-                            if spawn_params.player_slots.get(slot.0) == Some(crate::capabilities::player::SlotState::Reserved) {
+                            if matches!(spawn_params.player_slots.get(slot.0), Some(crate::capabilities::player::SlotState::Reserved { .. })) {
                                 spawn_params.player_slots.release_slot(slot.0);
                             }
                         }
@@ -1590,14 +1590,6 @@ pub fn action_executor_system(
                 // `Grid`-split (see its own doc comment) — every other split mode
                 // (party/dynamic/Vertical/Horizontal) and single-camera scenes read `None` here
                 // and are correctly rejected without needing their own separate checks.
-                let Some(slot_count) = spawn_params.active_split_slot_count.0 else {
-                    warn!(
-                        "Action::JoinPlayer: current scene is not Grid-split — party, dynamic, \
-                         Vertical/Horizontal split, and single-camera scenes don't support \
-                         hot-join in v1. Ignoring."
-                    );
-                    continue;
-                };
                 // Same-frame double-join safety: count already-queued-but-not-yet-drained
                 // is_hot_join entries too, not just the live (already-flushed) slot count —
                 // two JoinPlayer actions processed in this same executor pass must not both
@@ -1605,25 +1597,24 @@ pub fn action_executor_system(
                 let queued_hot_joins = spawn_params.pending_spawns.0.iter()
                     .filter(|q| q.is_hot_join)
                     .count() as u32;
-                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `PlayerSlot`.
-                let viewport_slot = slot_count + queued_hot_joins;
                 let scene = spawn_params.scene_handle.as_ref()
                     .and_then(|h| spawn_params.scenes.get(&h.0));
                 let has_join_entry = |slot: u32| scene.is_some_and(|s| s.join_prefab_keys.get(slot as usize).is_some_and(|k| k.is_some()));
-                // One guard (`can_join`): Grid split, viewport cap not reached, and a free slot that has a join entry.
-                if !can_join(Some(slot_count), queued_hot_joins, &spawn_params.player_slots, &has_join_entry) {
-                    warn!(
-                        "Action::JoinPlayer: nobody can join: the viewport cap (MAX_SPLIT_PLAYERS {}) is reached, or no free player slot has a \
-                         join_prefab_keys entry (add an entry for a free slot to enable joining) — ignoring join.",
-                        MAX_SPLIT_PLAYERS
-                    );
+                // The one guard (`join_check`, which `can_join` wraps): Grid split (`ActiveSplitSlotCount` is `Some` only then, so party, dynamic,
+                // Vertical/Horizontal and single-camera scenes are refused here and nowhere else), viewport cap not reached, and a free slot that has a
+                // join entry. It says WHY it refused.
+                if let Err(reason) = join_check(spawn_params.active_split_slot_count.0, queued_hot_joins, &spawn_params.player_slots, &has_join_entry) {
+                    warn!("Action::JoinPlayer: {} — ignoring join.", reason.text());
                     continue;
                 }
+                let slot_count = spawn_params.active_split_slot_count.0.unwrap_or(0);
+                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `PlayerSlot`.
+                let viewport_slot = slot_count + queued_hot_joins;
                 // The joiner's slot is the LOWEST FREE one that has a join entry, over live players and every reserved slot (queued hot joins, `Action::Spawn`
                 // players and terrain-deferred players alike); it is reserved right here, so a second join in this pass cannot take it.
                 let next_index = spawn_params.player_slots
                     .lowest_free_where(MAX_SPLIT_PLAYERS, &has_join_entry)
-                    .expect("can_join() said a free slot with a join entry exists");
+                    .expect("join_check() said a free slot with a join entry exists");
                 let Some(prefab_key) = scene.and_then(|s| s.join_prefab_keys.get(next_index as usize))
                     .cloned()
                     .flatten()
@@ -1740,21 +1731,53 @@ pub fn action_executor_system(
     }
 }
 
-/// Whether another local player can hot-join right now (S1a, **the one guard**: it feeds the `Action::JoinPlayer` arm and the `coop.lobby_full` event).
-/// True when the scene is Grid-split (`grid_slot_count` is `Some`: `ActiveSplitSlotCount`), the viewport cap is not reached (live split cameras plus
-/// the hot joins still queued stay below `MAX_SPLIT_PLAYERS`), and a free slot has a join entry (the lowest free slot **that has an entry**: a gap
-/// without an entry is skipped, not a refusal).
+/// Why a hot join is refused (`join_check`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinRefusal {
+    /// The scene is not Grid-split (party, dynamic, Vertical/Horizontal, single camera): hot join is not supported there in v1.
+    NotGrid,
+    /// The viewport cap (`MAX_SPLIT_PLAYERS`) is reached, counting the hot joins still queued.
+    ViewportCap,
+    /// No free player slot has a `join_prefab_keys` entry.
+    NoFreeEntry,
+}
+
+impl JoinRefusal {
+    /// The text for the warning.
+    pub fn text(self) -> String {
+        match self {
+            JoinRefusal::NotGrid => "the current scene is not Grid-split: party, dynamic, Vertical/Horizontal split and single-camera scenes don't support hot-join in v1".to_string(),
+            JoinRefusal::ViewportCap => format!("the viewport cap (MAX_SPLIT_PLAYERS {MAX_SPLIT_PLAYERS}) is reached"),
+            JoinRefusal::NoFreeEntry => "no free player slot has a join_prefab_keys entry (add an entry for a free slot to enable joining)".to_string(),
+        }
+    }
+}
+
+/// **The one join guard** (S1a): it feeds the `Action::JoinPlayer` arm and the `coop.lobby_full` event. `Ok` when the scene is Grid-split
+/// (`grid_slot_count` is `Some`: `ActiveSplitSlotCount`), the viewport cap is not reached (live split cameras plus the hot joins still queued stay
+/// below `MAX_SPLIT_PLAYERS`), and a free slot has a join entry (the lowest free slot **that has an entry**: a gap without an entry is skipped, not a
+/// refusal).
+pub fn join_check(
+    grid_slot_count: Option<u32>,
+    queued_hot_joins: u32,
+    slots: &crate::capabilities::player::PlayerSlots,
+    has_join_entry: &dyn Fn(u32) -> bool,
+) -> Result<(), JoinRefusal> {
+    let Some(live_viewports) = grid_slot_count else { return Err(JoinRefusal::NotGrid) };
+    if live_viewports + queued_hot_joins >= MAX_SPLIT_PLAYERS {
+        return Err(JoinRefusal::ViewportCap);
+    }
+    slots.lowest_free_where(MAX_SPLIT_PLAYERS, has_join_entry).map(|_| ()).ok_or(JoinRefusal::NoFreeEntry)
+}
+
+/// Whether another local player can hot-join right now: `join_check(..).is_ok()`.
 pub fn can_join(
     grid_slot_count: Option<u32>,
     queued_hot_joins: u32,
     slots: &crate::capabilities::player::PlayerSlots,
     has_join_entry: &dyn Fn(u32) -> bool,
 ) -> bool {
-    let Some(live_viewports) = grid_slot_count else { return false };
-    if live_viewports + queued_hot_joins >= MAX_SPLIT_PLAYERS {
-        return false;
-    }
-    slots.lowest_free_where(MAX_SPLIT_PLAYERS, has_join_entry).is_some()
+    join_check(grid_slot_count, queued_hot_joins, slots, has_join_entry).is_ok()
 }
 
 /// Resolves `owner_player: Some(n)` (`Action::CameraShake`/`Action::SetCameraMode`, **v2**) to the

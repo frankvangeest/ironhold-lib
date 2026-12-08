@@ -856,7 +856,7 @@ pub fn spawn_scene_v2(
         // next free slot with a warning. Immediate and terrain-deferred players alike reserve here, before any of them spawns.
         {
             let requested: Vec<u32> = player_configs.iter().map(|pc| pc.player_index).collect();
-            let assigned = params.replace.player_slots.reserve_scene(&requested);
+            let assigned = params.replace.player_slots.reserve_scene(&requested, scene.terrain.is_some());
             for (pc, (slot, duplicate)) in player_configs.iter_mut().zip(assigned) {
                 if duplicate {
                     warn!("{}", crate::capabilities::player::duplicate_player_index_message(&format!("player '{}'", pc.spawn_id), pc.player_index, slot));
