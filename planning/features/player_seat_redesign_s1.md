@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1a (internal) and S1b (designer surface)
 
-_Status: Draft revision 5 (round 3 done 2026-12-07, both reviewers Ready; Frank accepted Q6-Q8 on 2026-12-08; awaiting the final round)_
+_Status: Ready (revision 6; final round 2026-12-08, both reviewers Ready; Frank accepted Decisions 1-22). Text items for S1b-1 are listed under Open questions and must be applied before S1b-1 coding._
 _Planned at: `3fcd930` (2026-12-07)_
 _Part of: `planning/features/beta_0_5_deterministic_replay.md` (phases S1a, S1b; gates P3a-1). Origin: `planning/features/done/co_op_ties_by_player_index.md`, "Long-term direction"._
 
@@ -71,18 +71,18 @@ Round-1 contested points resolved by those answers: table-owns-players (UX) vs h
 4. All raw reads route through the accessor (or `LocalSeat` for ring layer and viewport). `PlayerSlot::label()` ("P{n+1}") replaces the repeated `+1` (`camera.rs`, `input.rs` x2, `action_executor.rs`).
 5. **Digest:** a new `Section::Player` in the Logic lane hashes the live `PlayerSlot` values and the reserved-but-unspawned slots; `LocalSeat` is never hashed (machine-local). The digest hashes the set of slots without their reserved/live state (a terrain-deferred player turns live at a wall-clock moment, so no timing-dependent row). `PlayerSlots` uses an ordered container (`BTreeMap` or a fixed array) for the determinism lint; `Section::Player` is appended at the end of the enum. A test changes only that field; `DIGEST_FORMAT_VERSION` and the golden hash are bumped together (`runtime/CLAUDE.md`). Verbose rows through `DigestSink` get a matching row.
 6. Docs: `docs/dev/player-spawn-sites.md`, the `PlayerIndex` rules in `capabilities/`, `runtime/`, `runtime/scene_manager/` and `schema/CLAUDE.md`, `docs/dev/40_determinism_and_networking.md`.
-7. Designer-visible: a duplicate authored `player_index` is now assigned the next free slot with a warning (the warning text is written in the plan at S1a step 1 of tasks).
+7. Designer-visible: a duplicate authored `player_index` is now assigned the next free slot with a warning (the warning text is written with the code, in the shape: `player_index N is already taken in this scene; using slot M (P{M+1})`).
 
 ### S1b: RON surface
 
 Project-level seat input config (the single place where keys and controller live), in `*.project.ron`, field **`seat_inputs:`**:
 ```ron
 seat_inputs: [
-  (seat: "p1", inputs: (forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD", jump: "Space"), gamepad: 1),
+  (seat: "p1", inputs: (target_next: "KeyT"), gamepad: 1),   // list only keys that differ from the defaults
   (seat: "p2", inputs: (forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter"), gamepad: 2),
 ],
 ```
-(implicit_some house style; `inputs` is the existing `InputMapDef` shape and **all** its fields move here: movement keys, `run_mode`, `target_range`, `target_next`, `gamepad_*`, `strafe_mouse_button`, look keys. `gamepad:` defaults to the seat number, `None` opts out. A prefab keeps only its `controls:` scheme. The implicit p1 (a player without `seat:`) uses the project's p1 entry, so `3rd_person_game_demo` keeps its `target_next` key. No per-scene override in S1b: Decision 16.)
+(implicit_some house style; `inputs` is the existing `InputMapDef` shape and **all** its fields move here: movement keys, `run_mode`, `target_range`, `target_next`, `gamepad_*` (including `gamepad_run`), `strafe_mouse_button`, look keys, except `controls` (Decision 20). `gamepad:` defaults to the seat number, `None` opts out (a `starts_empty` seat binds only the pad that pressed join, Decision 22; an explicit `gamepad:` on such a seat's entry is ignored, with a validate hint settled at S1b-1). A prefab keeps only its `controls:` scheme. The implicit p1 (a player without `seat:`) uses the project's p1 entry, so `3rd_person_game_demo` keeps its `target_next` key. No per-scene override in S1b: Decision 16.)
 
 Scene `seats:` table (open seats only, Decision 12):
 ```ron
@@ -115,10 +115,11 @@ Messages (exact texts are written with the checks; shape: what is wrong, where, 
 ### Migration (every project; each gets its own line in the tasks)
 - `blank_project` (the `/new-project` template, a designer's first sight of seats): a commented `seat_inputs:` example in `blank_project.project.ron`.
 - Single-player projects (`effect_mayhem_demo`, `integration_tests`, `particles_demo`, `primitive_world`, `quick_scene`, `stats_demo`): they author no `player_index` and no `inputs`; each is verified and left unchanged (the task lines record the check).
+- Pad numbering: the old `gamepad_index` is 0-based, the new `gamepad:` is 1-based, so `gamepad_index: 0` becomes `gamepad: 1`, or is left out (1 is the default for p1); copying the value would bind the wrong pad.
 - `3rd_person_game_demo`: the three `gamepad_index` fields and `target_next` (`KeyT`) move to the p1 `seat_inputs:` entry; the three player `Spawn`s (`state_machine.ron` ~l.95 `scene.ready:main` fallback, ~l.137, ~l.147) get `seat: "p1"` (optional); three player prefabs including `player_warrior`; the comment at `main.scene.ron` ~l.524 naming `gamepad_index` is rewritten.
-- `camera_modes`: its 4 prefabs carry only the default WASD/Space; delete the `inputs:` blocks. `entity_logic_demo`: its block repeats defaults (plus `gamepad_index: 0`) with a teaching comment (~l.42-48); delete it or keep it as a commented p1 `seat_inputs:` sample. `first_person_starter`: `controls: FirstPerson` becomes `components.controls` (Decision 20), `gamepad_run` stays a feel setting on the prefab until the layout/feel split (backlog), the rest to `seat_inputs:`. One migration line each in the tasks.
+- `camera_modes`: its 4 prefabs carry only the default WASD/Space; delete the `inputs:` blocks. `entity_logic_demo`: its block repeats defaults (plus `gamepad_index: 0`) with a teaching comment (~l.42-48); delete it or keep it as a commented p1 `seat_inputs:` sample. `first_person_starter`: `controls: FirstPerson` becomes `components.controls` (Decision 20), `gamepad_run: "LeftTrigger2"` and the rest move to the p1 `seat_inputs:` entry (the layout/feel split stays a backlog item); the prefab comments (~l.50-58) describing the old `inputs:` layering are rewritten. One migration line each in the tasks.
 - `local_coop_demo`: project `seat_inputs:` with per-seat `target_next` keys (`interact` stays shared); the camera layout to each room; `player_p1`/`p2`/`*_split`/`*_grid` collapse to the prefabs that really differ (model, tint, mana); `room8` `starts_empty` seats p3 and p4 (new `target_next` keys named in the task: P3 IJKL area, P4 numpad; verified free against the room action-bar keys; Decision 22: a keyboard join binds no pad); `owner_player` to `seat:`.
-- Honest count of the collapse: about 4-6 prefabs with only the layout moved; the other ~10 need camera tuning off the prefab (redesign candidate, backlog, not S1).
+- Honest count of the collapse: about 4-6 prefabs with only the layout moved; stale `gamepad_index` comments in `local_coop_demo` room3 (~l.253, 277), room9 (~l.195, 216), room10 (~l.194, 238, 260-261) are rewritten; the other ~10 need camera tuning off the prefab (redesign candidate, backlog, not S1).
 
 ### Docs (S1b)
 docs/20 "Players and seats" (concept, single-player in one line, co-op, hot join, character select via `Spawn(.., seat:)`, ids and numbering, where keys and controllers live, scenes start fresh); scene field table (`seats`, `split`, `party`; `join_prefab_keys` removed); `PrefabDef.player_index` removed; project `seat_inputs:`; the controller meaning (Nth connected pad); the passages that cite `owner_player`/`player_index` (ActionBar, camera actions, gamepad assignment, split screen, `JoinPlayer`); docs/30 tie-break wording; `STATUS.md`; docs/15 rows; RON comments in every migrated project.
@@ -127,18 +128,20 @@ docs/20 "Players and seats" (concept, single-player in one line, co-op, hot join
 
 None open. Rounds 1-3 are answered (Decisions 1-22, Frank, 2026-12-07 and 2026-12-08).
 
+S1b-1 text items (final round): (1) **`components.controls` does not exist yet**: S1b-1 adds `PrefabComponents.controls: ControlScheme` (default `ThirdPerson`; `PrefabComponents` is `deny_unknown_fields`), removes `controls` from the shape `seat_inputs.inputs` accepts (a `removed_field` hint points to the prefab), and resolves the scheme layering per (seat, prefab), as `seats_share_key` assumes. (2) Decision 4's session resource for device binding (a hot-joiner keeps the pad across a Replace load) belongs to S1b-1. (3) Whether an explicit `gamepad:` on a `starts_empty` entry is ignored or rejected is settled at S1b-1 (docs/20, a validate hint).
+
 Non-blocking items for docs/20: `starts_empty: true` is required on every scene `seats:` entry for now (S2 rejoin entries will use the same table); the `blank_project` `seat_inputs:` example lists only keys that differ from the defaults (WASD would override an FPS scheme's strafe keys; FPS co-op writes `strafe_left`/`strafe_right`). Stale `split:` on a prefab: `CameraConfig` has no `deny_unknown_fields`, so S1b-2 relies on the `removed_field` hint (a deny attribute would empty the whole prefab catalog). A test covers "look keys are inert under a Party camera" (they will be bound in party rooms after migration).
 
 ## Acceptance criteria
 
 - No two live players share a `PlayerSlot` after any join, spawn, terrain-deferred or despawn sequence the tests drive (a test per spawn path).
-- S1a: every shipped project behaves the same (the tests plus a `local_coop_demo` and `3rd_person_game_demo` smoke); the digest has a `slot` row and the new golden.
+- S1a: every shipped project behaves the same (the tests plus a `local_coop_demo` and `3rd_person_game_demo` smoke); the digest has a `Section::Player` row and the new golden.
 - S1b: the parse-hang fix landed first; every project under `assets/projects/` migrated, `cargo check -p ironhold_cli` clean, `validate` has the checks above with fixtures, docs written.
 - Every new test fails on the pre-change code (mutation check).
 
 ## Tasks (refined after round 3)
 
-- [ ] S1a (message text for the duplicate-slot warning written here): `PlayerSlots` resource and reservation at all four sites, `PlayerSlot`/`LocalSeat` (replace `PlayerIndex`), `can_join()`, accessor completion and rename, `Section::Player` digest row, tests per spawn path (mutation-checked), docs; own `/ship-feature` run
+- [ ] S1a (message text written with the code): `PlayerSlots` resource and reservation at all four sites, `PlayerSlot`/`LocalSeat` (replace `PlayerIndex`), `can_join()`, accessor completion and rename, `Section::Player` digest row, tests per spawn path (mutation-checked), docs; own `/ship-feature` run
 - [ ] S1b-0: fix the `.project.ron` parse hang (backlog Bugs) with a failed-load screen
 - [ ] S1b-2: camera layout (`split:`/`party:`) to the scene; migrate the layout; own run
 - [ ] S1b-1: `seat_inputs:`, scene `seats:`, `seat:` on entities/`Spawn`/the three owner sites, removals, `validate` and fixtures, per-project migration lines (see Migration), docs, `blank_project` example; own run
