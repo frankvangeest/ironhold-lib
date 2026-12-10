@@ -79,7 +79,7 @@ Written by `sync_debug_state_to_dom` (WASM-only, `PostUpdate`) in `ironhold_core
 
 ## Readiness signal (`body[data-ready]`)
 
-"The engine is ready" means its first frame has run, **not** that a `<canvas>` exists (the canvas can be in the DOM before the wasm has loaded). `play.html` sets a `data-ready` attribute on `<body>` the first time `#debug-state` has content (the first `sync_debug_state_to_dom` write), and hides its loading overlay at the same moment. `test_web.py`'s `open_project` waits on `body[data-ready]` (state `attached`) instead of `canvas`. If a run times out waiting for it, the engine never completed a frame (wasm load failure, no WebGPU adapter, a panic before the first frame); check the console errors the harness collected.
+"The engine is ready" means its first frame has run, **not** that a `<canvas>` exists (the canvas can be in the DOM before the wasm has loaded). `play.html` sets a `data-ready` attribute on `<body>` the first time `#debug-state` has content (the first `sync_debug_state_to_dom` write), and hides its loading overlay at the same moment. `test_web.py`'s `open_project` waits on `body[data-ready]` (state `attached`) instead of `canvas`. If a run times out waiting for it, the engine never completed a frame (wasm load failure, no WebGPU adapter, a panic before the first frame); check the console errors the harness collected. A project whose `.project.ron` or catalog fails to load does complete frames: it shows the engine's error screen, `#debug-state` reports `app_state == "LoadFailed"` and `load_error` holds the text, so a failed load is an assertion on those two fields, not a timeout.
 
 ## URL project selection
 

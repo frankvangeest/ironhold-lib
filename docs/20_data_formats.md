@@ -102,21 +102,21 @@ Entry point for a project. References all other files.
 | `initial_scene` | `String` | ✅ | Path to starting scene, relative to project root |
 | `project_id` | `Option<String>` | v2+ | Machine-readable identifier |
 | `display_name` | `Option<String>` | v2+ | Human-readable name |
-| `asset_catalog` | `Option<String>` | v2+ | Path to an `assets.ron` file. When absent, no asset catalog loads for this project at all — no models/effects/audio/decals are resolvable. `ironhold_cli validate`/`query effects`/`stats` all read this field, not the `assets.ron` convention path, so relocating it is honored (falls back to checking the convention path only when this field itself is unset). |
-| `prefab_catalog` | `Option<String>` | v2+ | Path to a `prefabs/prefabs.ron` file. When absent, no prefab catalog loads for this project at all. Same `ironhold_cli validate`/`query prefabs`/`query scenes`/`stats` behavior as `asset_catalog` above. |
-| `state_machine_path` | `Option<String>` | v3 | Path to `logic/state_machine.ron` — every project's game logic. When absent, no logic file loads for this project at all (no convention-path fallback once a `.project.ron` exists). `ironhold_cli validate` reads this field the same way the runtime does — see `docs/15_authoring_tools.md`. |
-| `model_fixes_path` | `Option<String>` | v1+ | Path to `overrides/model_fixes.ron`. `ironhold_cli validate` reads this field, not the convention path — see `asset_catalog` above. |
+| `asset_catalog` | `Option<String>` | v2+ | Path to an `assets.ron` file. When absent, no asset catalog loads for this project at all — no models/effects/audio/decals are resolvable. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate`/`query effects`/`stats` all read this field, not the `assets.ron` convention path, so relocating it is honored (falls back to checking the convention path only when this field itself is unset). |
+| `prefab_catalog` | `Option<String>` | v2+ | Path to a `prefabs/prefabs.ron` file. When absent, no prefab catalog loads for this project at all. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). Same `ironhold_cli validate`/`query prefabs`/`query scenes`/`stats` behavior as `asset_catalog` above. |
+| `state_machine_path` | `Option<String>` | v3 | Path to `logic/state_machine.ron` — every project's game logic. When absent, no logic file loads for this project at all (no convention-path fallback once a `.project.ron` exists). If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field the same way the runtime does — see `docs/15_authoring_tools.md`. |
+| `model_fixes_path` | `Option<String>` | v1+ | Path to `overrides/model_fixes.ron`. When absent, only the inline `model_fixes` apply. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field, not the convention path — see `asset_catalog` above. |
 | `global_environment` | `Option<EnvironmentMapConfig>` | — | Project-wide fallback IBL lighting |
 | `global_key_bindings` | `Map<String, String>` | — | Key name → trigger name (e.g. `"Escape": "toggle_pause"`; key presses are the first events the rules read in a step, see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)). The value is used **as-is** — do not prefix it with `ui.` (unlike a `Button`'s `action:`, this map's value has no `ui.` stripping). Fires `ui.button_pressed:<trigger>`; `ironhold_cli validate` reports a value with no matching rule/transition/binding as `unreachable_trigger`. If several bound keys are pressed in the same frame, their triggers fire in **key-name order** (text order of the key name as written: digits before capitals before lower-case, e.g. `"Escape"` before `"KeyI"`, `"KeyE"` before `"i"`) on every machine. |
 | `global_claimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, fired (as `ui.button_pressed:<trigger>`) only for a pad a **live player owns** — the way a joined gamepad player reaches a pause menu (`"Start": "toggle_pause"`). Mirror image of `global_unclaimed_gamepad_bindings`; project file only. Each trigger fires at most once per rendered frame across all pads; works while paused. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) and [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game). |
 | `global_unclaimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, project-wide. **Not a general gamepad analogue of `global_key_bindings`** — only ever fires on a gamepad not currently assigned to any live player (a player whose `gamepad_index` hasn't resolved to a real controller yet does not reserve one), intended for join-style triggers. Fires `ui.button_pressed:<trigger>` (value used as-is, same as `global_key_bindings`); covered by `ironhold_cli validate`'s `unreachable_trigger` check. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) below. If one pad presses several bound buttons in the same frame, only the first **by button name** is serviced (text order, e.g. `"East"` before `"South"`). Across all unclaimed pads only **one** trigger is serviced per frame (lowest pad first), so two players pressing Join together join one at a time. |
 | `primitive_default_color` | `Option<(f32,f32,f32)>` | — | Default sRGB color for all `kind: "primitive"` prefabs that omit their own `color`. Falls back to grey `(0.7, 0.7, 0.7)` when absent. |
-| `stats_path` | `Option<String>` | — | Path to a `stats.ron` file. When absent, the stat system is inactive for this project. `ironhold_cli validate` reads this field, not the `stats/stats.ron` convention path (falls back to checking the convention path only when this field itself is unset). |
-| `items_path` | `Option<String>` | — | Path to an `items/items.ron` file. When absent, the inventory system is inactive for this project. `ironhold_cli validate` reads this field the same way — see `asset_catalog` above. |
+| `stats_path` | `Option<String>` | — | Path to a `stats.ron` file. When absent, the stat system is inactive for this project. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field, not the `stats/stats.ron` convention path (falls back to checking the convention path only when this field itself is unset). |
+| `items_path` | `Option<String>` | — | Path to an `items/items.ron` file. When absent, the inventory system is inactive for this project. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field the same way — see `asset_catalog` above. |
 | `player_inventory` | `( max_slots: N )` | — | Size of the player's bag, 1 to 256, default `( max_slots: 20 )` (see [The player's bag](#the-players-bag)). One bag shared by every player in local co-op. Make it equal to your `InventoryPanel`'s `columns * rows`; `ironhold_cli validate` checks this. Not the `inventory:` field on a prefab, which is a container's own inventory. A value outside 1-256 is a `validate` error; the game still starts and uses the nearest allowed value (the console says so). |
 | `damage_popup_style` | `Option<DamagePopupStyle>` | — | Visual style for `Action::ShowDamagePopup` popups. Omit for built-in defaults. See [DamagePopupStyle](#damagepopupstyle) below. |
 | `audio` | `AudioConfig` | — | Project-level audio settings. Omit for defaults (`max_volume: 1.0, mute_on_start: false`). See [AudioConfig](#audioconfig) below. |
-| `backend_path` | `Option<String>` | — | Path to a `backend.ron` file (online sign-in and leaderboards). When absent, the project runs fully offline and the online actions answer `backend.offline` (no convention-path fallback). See [`backend.ron`](#backendron--backendconfig-). |
+| `backend_path` | `Option<String>` | — | Path to a `backend.ron` file (online sign-in and leaderboards). When absent, the project runs fully offline and the online actions answer `backend.offline` (no convention-path fallback). Unlike the catalogs above, a `backend.ron` that fails to load does **not** stop the game: it runs offline and says why (`backend.last_error`), by design. See [`backend.ron`](#backendron--backendconfig-). |
 | `max_frame_delta_secs` | `Option<f32>` | — | Caps the largest per-frame time delta the whole game clock reports, in seconds. Omit for Bevy's default (0.25s). See [max_frame_delta_secs](#max_frame_delta_secs) below. |
 | `ui_scale` | `Option<UiScaleConfig>` | — | Scale the whole UI against a reference resolution so one layout works on any window size. Omit to leave UI scale at exactly 1.0. See [Responsive UI: `ui_scale`](#responsive-ui-ui_scale) below. |
 | `model_fixes` | `Map<String, TransformFix>` | v1 only | Inline fixes (v1 only; use `model_fixes_path` in v2+) |
@@ -3995,14 +3995,21 @@ The full set of actions any `state_machine.ron` binding's (or a behavior/dialogu
 
 **Typos in action fields are now hard errors.** Every `Action` rejects field names it doesn't
 recognise. Writing `start_at_fracton` instead of `start_at_fraction` no longer silently does
-nothing — it stops the **whole file** from loading. One typo in `logic/state_machine.ron` means
-*every* binding in that file stops firing; one typo in a `.behavior.ron` means that entity never
-runs its behavior at all. This applies wherever `Action`s are authored: `state_machine.ron`,
-`.behavior.ron` files, dialogue choices' `do_actions`, `scenes/*.scene.ron` UI button and
-action-bar slot `do_actions`, and `prefabs/prefabs.ron`. If a project suddenly "loses all its
-logic" after an edit, check this first.
+nothing — it stops the **whole file** from loading. This applies wherever `Action`s are authored:
+`state_machine.ron`, `.behavior.ron` files, dialogue choices' `do_actions`, `scenes/*.scene.ron`
+UI button and action-bar slot `do_actions`, and `prefabs/prefabs.ron`. What happens next depends on
+the file:
 
-Open the browser console (F12) — the message names the file, the line, the action, and the fields
+- `logic/state_machine.ron` and the other catalogs the `.project.ron` names (asset, prefab, stats,
+  items, model fixes): the game stops on an **error screen** that names the file, the line and
+  column and the parser message (see
+  [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). The game
+  does not run without them.
+- a `.behavior.ron` file: that entity never runs its behavior at all, and the browser console
+  (F12) has the error.
+- a `.dialogue.ron` file or a scene: the file is ignored and the console has the error.
+
+The error screen and the console message name the file, the line, the action, and the fields
 that action actually accepts:
 
 ```
@@ -4398,10 +4405,11 @@ line 4, col 5: Unexpected field named `rules_path` in `ProjectConfig`, expected 
 
 (the `rules` field, if present instead, produces the same shape of error, naming `rules` in place
 of `rules_path`). `ironhold_cli validate` reports this clearly with the file and line, as shown
-above. At runtime, though, a `.project.ron` that fails to parse this way shows only as a loading
-screen that never finishes — the actual parse error is visible in the browser console, not
-on-screen, so `validate` (or `ironhold watch`) before you ever open the browser is the fast way to
-catch this.
+above. At runtime a `.project.ron` that fails to parse this way stops the game on the error screen,
+which shows the same file, line, column and message (and, for `rules_path` / `rules`, the hint that it
+was renamed to `state_machine_path`). Before the error screen existed the symptom was a black canvas,
+because `play.html` hides its loading overlay as soon as the engine draws its first frame. `validate`
+(or `ironhold watch`) before you ever open the browser still catches this fastest.
 
 **One more thing:** `schema_version: 1` in a migrated `state_machine.ron` file is not a downgrade
 from a `rules.ron` file's `schema_version: 2` — they're independent per-file schema versions for
