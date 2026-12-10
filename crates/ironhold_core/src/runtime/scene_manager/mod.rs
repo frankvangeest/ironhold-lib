@@ -15,6 +15,7 @@ use crate::runtime::material_factory::BuiltMaterials;
 use crate::capabilities::terrain_material::TerrainMaterial;
 
 pub mod project_loader;
+pub mod load_failure;
 pub mod scene_loader;
 pub mod entity_spawner;
 pub mod action_executor;
@@ -26,6 +27,7 @@ pub mod scene_ready_order;
 pub mod scene_replace;
 
 pub use project_loader::*;
+pub use load_failure::{LoadFailure, LoadFailureEntry, FailureKind, report_load_failure};
 pub use scene_loader::*;
 pub use entity_spawner::*;
 pub use action_executor::*;

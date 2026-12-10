@@ -1,0 +1,7 @@
+(
+    schema_version: 2,
+    initial_scene: "scenes/main.scene.ron",
+    state_machine_path: "logic/state_machine.ron",
+    asset_catalog: "assets.ron",
+    prefab_catalog: "prefabs/prefabs.ron",
+)

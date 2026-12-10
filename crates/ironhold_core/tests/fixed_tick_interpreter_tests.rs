@@ -152,7 +152,7 @@ fn two_pads_pressing_join_across_frames_with_no_tick_give_one_event_one_join_and
     for _ in 0..3 {
         app.update();
     }
-    app.world_mut().insert_resource(State::new(AppState::InGame));
+    support::force_app_state(&mut app, AppState::InGame);
     // Sorted capture order is by entity index: pad_a was created first.
     assert!(pad_a.index() < pad_b.index());
     for _ in 0..8 {

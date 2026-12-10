@@ -14,6 +14,10 @@ pub enum AppState {
     LoadingProject,
     LoadingScene,
     InGame,
+    /// A required load failed (the project file or a catalog the project names): the engine's error screen is up.
+    /// Terminal unless something leaves it. Entered only through `report_load_failure`
+    /// (`runtime/scene_manager/load_failure.rs`).
+    LoadFailed,
 }
 
 /// A standalone `.ron` asset that holds per-model transform corrections.

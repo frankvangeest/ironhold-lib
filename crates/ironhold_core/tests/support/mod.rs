@@ -11,11 +11,50 @@ use ironhold_core::{GamePlugin, ProjectConfigPath, ProjectRoot};
 use ironhold_core::runtime::{UiEvent, GameEvent, SceneEvent, InputActionMessage};
 
 pub fn setup_test_app() -> App {
+    build_test_app(AssetPlugin::default(), "projects/integration_tests/integration_tests.project.ron", "projects/integration_tests")
+}
+
+/// Like `setup_test_app`, but the asset server really reads `file_path` (relative to the crate folder, e.g.
+/// `tests/fixtures/load_failure`) and the project is `config_path` (relative to that folder) with `project_root`
+/// as its folder. For tests of real asset loading (the load-failure screen); `setup_test_app`'s project does not
+/// exist (see `tests/CLAUDE.md`). Loads are async: wait with `wait_while_loading_project`, never a fixed frame count.
+pub fn setup_test_app_at(file_path: &str, config_path: &str, project_root: &str) -> App {
+    build_test_app(
+        AssetPlugin { file_path: file_path.to_string(), ..default() },
+        config_path,
+        project_root,
+    )
+}
+
+/// Runs frames until the app leaves `AppState::LoadingProject` or `max_secs` of wall clock pass (a bounded wait for
+/// the real async load, never a fixed frame count). Returns the state it stopped in.
+pub fn wait_while_loading_project(app: &mut App, max_secs: f32) -> ironhold_core::schema::AppState {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f32(max_secs);
+    loop {
+        app.update();
+        let state = app.world().resource::<State<ironhold_core::schema::AppState>>().get().clone();
+        if state != ironhold_core::schema::AppState::LoadingProject || std::time::Instant::now() >= deadline {
+            return state;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// Puts the app in `state` right now (the `State` resource) and drops any pending transition. Use this, not a bare
+/// `insert_resource(State::new(..))`: `setup_test_app`'s project does not exist, so its config load fails at a
+/// varying frame and queues `NextState(LoadFailed)`, which would otherwise apply on the next `update()` and silently
+/// move a test out of the state it forced (see `tests/CLAUDE.md`).
+pub fn force_app_state(app: &mut App, state: ironhold_core::schema::AppState) {
+    app.world_mut().insert_resource(State::new(state));
+    app.world_mut().insert_resource(NextState::<ironhold_core::schema::AppState>::Unchanged);
+}
+
+fn build_test_app(asset_plugin: AssetPlugin, config_path: &str, project_root: &str) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
        .add_plugins(bevy::state::app::StatesPlugin)
        .add_plugins(bevy::transform::TransformPlugin)
-       .add_plugins(AssetPlugin::default())
+       .add_plugins(asset_plugin)
        .add_plugins(bevy::scene::ScenePlugin)
        .add_message::<bevy::input::mouse::MouseMotion>()
        .add_message::<bevy::input::mouse::MouseWheel>()
@@ -46,8 +85,8 @@ pub fn setup_test_app() -> App {
         .init_asset::<ironhold_core::schema::player::AnimationPolicy>()
         .init_asset::<ironhold_core::schema::project::StateMachineAsset>()
         .init_asset::<bevy::audio::AudioSource>()
-       .insert_resource(ProjectConfigPath("projects/integration_tests/integration_tests.project.ron".to_string()))
-       .insert_resource(ProjectRoot("projects/integration_tests".to_string()))
+       .insert_resource(ProjectConfigPath(config_path.to_string()))
+       .insert_resource(ProjectRoot(project_root.to_string()))
        // Gamepad connection/event processing — turns simulated RawGamepadEvent/
        // GamepadConnectionEvent messages (see connect_test_gamepad/press_gamepad_button/
        // set_gamepad_axis below) into a real `Gamepad` component's digital/analog state, the

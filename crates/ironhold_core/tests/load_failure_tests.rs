@@ -1,0 +1,221 @@
+//! S1b-0: the fatal load-failure screen. These tests load real fixture files through the asset server
+//! (`tests/fixtures/load_failure/<case>/<case>.project.ron`, via `setup_test_app_at`), so they wait for the async load
+//! with a bounded wall-clock loop, never a fixed frame count.
+
+mod support;
+use support::{setup_test_app, setup_test_app_at, wait_while_loading_project};
+
+use bevy::prelude::*;
+use ironhold_core::debug_state_json;
+use ironhold_core::DebugState;
+use ironhold_core::runtime::SceneEvent;
+use ironhold_core::runtime::scene_manager::load_failure::{
+    panel_lines, still_loading_entry, LoadFailure, LoadFailureEntry, FailureKind,
+};
+use ironhold_core::runtime::scene_manager::{report_load_failure, SceneHandleV2};
+use ironhold_core::schema::AppState;
+
+const FIXTURES: &str = "tests/fixtures/load_failure";
+const WAIT_SECS: f32 = 5.0;
+
+fn app_for(case: &str) -> App {
+    setup_test_app_at(FIXTURES, &format!("{case}/{case}.project.ron"), case)
+}
+
+/// Boots the fixture and waits until it leaves `LoadingProject`; returns the app and the state it stopped in.
+fn boot(case: &str) -> (App, AppState) {
+    let mut app = app_for(case);
+    let state = wait_while_loading_project(&mut app, WAIT_SECS);
+    (app, state)
+}
+
+fn failure_of(case: &str) -> (App, LoadFailure) {
+    let (mut app, state) = boot(case);
+    assert_eq!(state, AppState::LoadFailed, "{case}: a failing file must end in LoadFailed, not hang in LoadingProject");
+    app.update(); // OnEnter ran at the transition; one more frame to publish DebugState
+    let failure = app.world().resource::<LoadFailure>().clone();
+    (app, failure)
+}
+
+fn panel_texts(app: &mut App) -> Vec<String> {
+    let mut q = app.world_mut().query::<&Text>();
+    q.iter(app.world()).map(|t| t.0.clone()).collect()
+}
+
+#[test]
+fn unknown_field_in_the_project_file_enters_load_failed() {
+    let (mut app, failure) = failure_of("parse_error");
+    assert_eq!(failure.entries.len(), 1);
+    let e = &failure.entries[0];
+    assert_eq!(e.kind, FailureKind::Parse);
+    assert_eq!(e.path, "assets/parse_error/parse_error.project.ron");
+    assert_eq!(e.field, "", "the project file is not named by a field");
+    let (line, col) = e.line_col.expect("a parse error has a line and column");
+    assert_eq!(line, 4, "rules_path is on line 4 of the fixture");
+    assert!(col >= 1);
+    // The message is the parser code only: no "line:col:" prefix (the panel shows line and column itself) and no wrapper text.
+    assert!(!e.message.starts_with(&format!("{line}:")), "message must not repeat the position: {}", e.message);
+    assert!(!e.message.contains("RON parse error"), "message must be the code text only: {}", e.message);
+    assert!(e.message.contains("rules_path"), "the parser names the field: {}", e.message);
+    let hint = e.hint.as_deref().expect("a leftover rules_path has a hint");
+    assert!(hint.contains("state_machine_path"), "{hint}");
+
+    let texts = panel_texts(&mut app);
+    assert!(texts.iter().any(|t| t == "assets/parse_error/parse_error.project.ron"), "the panel names the path: {texts:?}");
+    assert!(texts.iter().any(|t| t.starts_with(&format!("line {line}, col {col}: "))), "{texts:?}");
+    assert!(app.world().resource::<DebugState>().load_error.contains("parse_error.project.ron"));
+    assert_eq!(app.world().resource::<DebugState>().app_state, "LoadFailed");
+}
+
+#[test]
+fn a_missing_catalog_file_is_not_found_and_names_the_field() {
+    let (mut app, failure) = failure_of("missing_catalog");
+    let e = &failure.entries[0];
+    assert_eq!(e.kind, FailureKind::NotFound);
+    assert_eq!(e.field, "state_machine_path");
+    assert_eq!(e.what, "state machine");
+    assert_eq!(e.path, "assets/missing_catalog/logic/does_not_exist.ron");
+    assert!(e.hint.as_deref().unwrap().contains("state_machine_path in missing_catalog.project.ron"));
+    let texts = panel_texts(&mut app);
+    assert!(texts.iter().any(|t| t == "file not found"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "named by state_machine_path"), "{texts:?}");
+}
+
+#[test]
+fn a_catalog_that_fails_to_parse_is_fatal_not_an_empty_catalog() {
+    // Before S1b-0 this logged an error and ran the game with no logic.
+    let (_app, failure) = failure_of("bad_state_machine");
+    assert_eq!(failure.entries.len(), 1);
+    let e = &failure.entries[0];
+    assert_eq!(e.kind, FailureKind::Parse);
+    assert_eq!(e.what, "state machine");
+    assert_eq!(e.field, "state_machine_path");
+    assert_eq!(e.path, "assets/bad_state_machine/logic/state_machine.ron");
+    assert_eq!(e.line_col.map(|(l, _)| l), Some(3));
+    assert!(e.message.contains("global_onn"), "{}", e.message);
+}
+
+#[test]
+fn two_failing_catalogs_are_both_listed() {
+    let (mut app, failure) = failure_of("two_bad");
+    let fields: Vec<&str> = failure.entries.iter().map(|e| e.field).collect();
+    assert!(fields.contains(&"state_machine_path") && fields.contains(&"prefab_catalog"), "{fields:?}");
+    let texts = panel_texts(&mut app);
+    assert!(texts.iter().any(|t| t == "assets/two_bad/logic/state_machine.ron"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "assets/two_bad/prefabs/prefabs.ron"), "{texts:?}");
+}
+
+#[test]
+fn a_valid_project_and_a_project_with_no_catalogs_still_load_the_scene() {
+    for case in ["valid", "no_catalogs"] {
+        let (app, state) = boot(case);
+        assert_eq!(state, AppState::LoadingScene, "{case}: loading must go on to the start scene");
+        assert!(app.world().get_resource::<LoadFailure>().is_none(), "{case}");
+        assert!(app.world().get_resource::<SceneHandleV2>().is_some(), "{case}: the start scene was requested");
+    }
+}
+
+#[test]
+fn load_failed_never_requests_a_scene_and_the_loader_stops() {
+    let (mut app, _failure) = failure_of("parse_error");
+    app.world_mut().resource_mut::<Messages<SceneEvent>>().clear();
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(app.world().get_resource::<SceneHandleV2>().is_none(), "no scene handle in LoadFailed");
+    let requested = app
+        .world()
+        .resource::<Messages<SceneEvent>>()
+        .iter_current_update_messages()
+        .any(|m| matches!(m, SceneEvent::Requested(_)));
+    assert!(!requested, "no SceneEvent::Requested in LoadFailed");
+    assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::LoadFailed, "LoadFailed is terminal");
+}
+
+#[test]
+fn a_failure_is_reported_once_per_frame() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = setup_test_app();
+    let entry = || still_loading_entry("state machine", "state_machine_path", "p/x.ron");
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
+            report_load_failure(&mut commands, &mut next, vec![entry()]);
+            report_load_failure(&mut commands, &mut next, vec![entry(), entry()]); // a second call in the same frame
+        })
+        .unwrap();
+    let failure = app.world().resource::<LoadFailure>();
+    assert_eq!(failure.entries.len(), 1, "the second call must not add or replace entries");
+}
+
+#[test]
+fn leaving_load_failed_despawns_the_panel_and_removes_the_failure() {
+    let (mut app, _failure) = failure_of("parse_error");
+    let panels = |app: &mut App| {
+        let mut q = app.world_mut().query::<&Name>();
+        q.iter(app.world()).filter(|n| n.as_str() == "LoadFailurePanel").count()
+    };
+    assert_eq!(panels(&mut app), 1);
+    // Not LoadingProject: the failed project handle would fail again there and re-enter LoadFailed.
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Bootstrap);
+    app.update();
+    app.update();
+    assert_eq!(panels(&mut app), 0, "the panel is DespawnOnExit(LoadFailed)");
+    assert!(app.world().get_resource::<LoadFailure>().is_none(), "LoadFailure is removed OnExit");
+}
+
+#[test]
+fn debug_state_json_carries_load_error_escaped() {
+    let debug = DebugState { load_error: "a \"quoted\"\nline".to_string(), ..Default::default() };
+    let json: serde_json::Value = serde_json::from_str(&debug_state_json(&debug)).expect("valid JSON");
+    assert_eq!(json["load_error"], "a \"quoted\"\nline");
+    let none: serde_json::Value = serde_json::from_str(&debug_state_json(&DebugState::default())).unwrap();
+    assert_eq!(none["load_error"], "");
+}
+
+#[test]
+fn panel_text_is_ascii_even_for_author_text() {
+    let entry = LoadFailureEntry {
+        what: "state machine",
+        field: "state_machine_path",
+        path: "assets/p/gr\u{fc}\u{df}e.ron".to_string(),
+        kind: FailureKind::Parse,
+        line_col: Some((3, 5)),
+        message: format!("unexpected \u{2014} \u{e9}{}", "x".repeat(400)),
+        hint: None,
+    };
+    let lines = panel_lines(&LoadFailure { entries: vec![entry, still_loading_entry("asset catalog", "asset_catalog", "p/a.ron")] });
+    for (_, text) in &lines {
+        assert!(text.is_ascii(), "panel line is not ASCII: {text}");
+    }
+    let all: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert!(all.iter().any(|t| t.contains("gr??e.ron")), "non-ASCII is replaced by ?: {all:?}");
+    let detail = all.iter().find(|t| t.starts_with("line 3, col 5: ")).unwrap();
+    assert!(detail.ends_with("..."), "a long message is cut on the panel");
+    assert!(detail.len() < 260);
+    assert!(all.iter().any(|t| *t == "still loading"), "a sibling that had not settled is listed: {all:?}");
+    // The fix-and-reload instruction comes right after the title, before any path.
+    assert!(all[1].starts_with("Fix the file"), "{all:?}");
+}
+
+#[test]
+fn the_panel_lists_three_in_full_then_short_lines_then_a_count() {
+    let entries: Vec<LoadFailureEntry> = (0..8)
+        .map(|i| LoadFailureEntry {
+            what: "asset catalog",
+            field: "asset_catalog",
+            path: format!("assets/p/f{i}.ron"),
+            kind: FailureKind::NotFound,
+            line_col: None,
+            message: "file not found".to_string(),
+            hint: None,
+        })
+        .collect();
+    let lines = panel_lines(&LoadFailure { entries });
+    let texts: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(texts.iter().filter(|t| **t == "file not found").count(), 3, "three entries in full");
+    for i in 0..6 {
+        assert!(texts.contains(&format!("assets/p/f{i}.ron").as_str()), "f{i} is listed");
+    }
+    assert!(!texts.contains(&"assets/p/f6.ron"));
+    assert!(texts.contains(&"+2 more, see the browser console"), "{texts:?}");
+}
