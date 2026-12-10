@@ -113,9 +113,11 @@ Recipe (UX review): copy `assets/projects/quick_scene/` to `assets/projects/load
 4. A wrong `state_machine_path` (a missing file): "file not found", "named by state_machine_path".
 5. Recovery: fix the file, reload: the start scene appears and the panel is gone (`serve.py` sends no-cache headers).
 6. Phone width (a 360x640 DPR-1 emulated device, see `docs/dev/browser_tests.md`): the "fix and reload" line is visible, the long message is cut with "...".
-7. Normal projects (`local_coop_demo`, `3rd_person_game_demo`, `quick_scene` unbroken) load as before.
+7. Phone width with a project `ui_scale` (UX review): copy `assets/projects/ui_demo/` to `assets/projects/load_fail_ui/` (rename the project file to `load_fail_ui.project.ron`), break its `state_machine.ron`, open `play.html?project=load_fail_ui` at 360x640: the text must stay readable (about 16 px, not about 8 px) and the footer must say `ironhold validate assets/projects/load_fail_ui`, not a subfolder.
+8. A missing project file: open `play.html?project=does_not_exist`: the panel says the file was not found and that the folder name, file name and `?project=` must match.
+9. Normal projects (`local_coop_demo`, `3rd_person_game_demo`, `quick_scene` unbroken) load as before.
 
-Delete the `load_fail_test` copy afterwards and never commit it. Also confirm what the old hang looked like on `integration`'s `pkg` if cheap (a blank canvas expected).
+Delete the `load_fail_test` and `load_fail_ui` copies afterwards and never commit it. Also confirm what the old hang looked like on `integration`'s `pkg` if cheap (a blank canvas expected).
 
 ## Acceptance criteria
 
