@@ -176,6 +176,9 @@ async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TI
                 state = json.loads(raw)
                 if predicate(state):
                     return state
+                if state.get("app_state") == "LoadFailed":
+                    # The engine's error screen is up and terminal: fail now with its text instead of timing out.
+                    raise TestFailure(f"Project load failed (app_state LoadFailed): {state.get('load_error', '')}")
             except json.JSONDecodeError:
                 pass
         await asyncio.sleep(0.3)

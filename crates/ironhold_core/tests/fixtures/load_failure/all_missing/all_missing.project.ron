@@ -1,0 +1,10 @@
+(
+    schema_version: 2,
+    initial_scene: "scenes/main.scene.ron",
+    model_fixes_path: "missing/model_fixes.ron",
+    state_machine_path: "missing/state_machine.ron",
+    asset_catalog: "missing/assets.ron",
+    prefab_catalog: "missing/prefabs.ron",
+    stats_path: "missing/stats.ron",
+    items_path: "missing/items.ron",
+)

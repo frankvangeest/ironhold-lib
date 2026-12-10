@@ -40,13 +40,30 @@ pub fn wait_while_loading_project(app: &mut App, max_secs: f32) -> ironhold_core
     }
 }
 
-/// Puts the app in `state` right now (the `State` resource) and drops any pending transition. Use this, not a bare
-/// `insert_resource(State::new(..))`: `setup_test_app`'s project does not exist, so its config load fails at a
-/// varying frame and queues `NextState(LoadFailed)`, which would otherwise apply on the next `update()` and silently
-/// move a test out of the state it forced (see `tests/CLAUDE.md`).
+/// Puts the app in `state` right now (the `State` resource) and drops everything a failed load left behind. Use this, not a
+/// bare `insert_resource(State::new(..))`: `setup_test_app`'s project does not exist, so its config load fails at a varying
+/// frame and queues `NextState(LoadFailed)`, which would otherwise apply on the next `update()` and silently move a test out
+/// of the state it forced. So it also clears that pending transition, despawns the `DespawnOnExit<AppState>` entities (the
+/// `LoadFailurePanel`), removes the `LoadFailure` resource and clears `DebugState.load_error` (see `tests/CLAUDE.md`).
 pub fn force_app_state(app: &mut App, state: ironhold_core::schema::AppState) {
-    app.world_mut().insert_resource(State::new(state));
-    app.world_mut().insert_resource(NextState::<ironhold_core::schema::AppState>::Unchanged);
+    use bevy::state::state_scoped::DespawnOnExit;
+    use ironhold_core::schema::AppState;
+    let world = app.world_mut();
+    world.insert_resource(State::new(state));
+    world.insert_resource(NextState::<AppState>::Unchanged);
+    let scoped: Vec<Entity> = world
+        .query_filtered::<Entity, With<DespawnOnExit<AppState>>>()
+        .iter(world)
+        .collect();
+    for e in scoped {
+        if let Ok(entity) = world.get_entity_mut(e) {
+            entity.despawn();
+        }
+    }
+    world.remove_resource::<ironhold_core::runtime::scene_manager::LoadFailure>();
+    if let Some(mut debug) = world.get_resource_mut::<ironhold_core::DebugState>() {
+        debug.load_error.clear();
+    }
 }
 
 fn build_test_app(asset_plugin: AssetPlugin, config_path: &str, project_root: &str) -> App {

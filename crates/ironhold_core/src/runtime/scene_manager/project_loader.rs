@@ -15,7 +15,9 @@ use super::{
     LoadedAssetCatalog, LoadedPrefabCatalog, PendingProjectLoads, SceneHandleV2,
     LogicState, AudioState, resolve_project_path,
 };
-use super::load_failure::{classify_failure, still_loading_entry, report_load_failure, settle_decision, Settle};
+use super::load_failure::{
+    classify_failure, report_load_failure, evaluate_pass, FileCheck, FileState, LoadFailure, PassOutcome, ProjectContext,
+};
 
 /// Bundled `SystemParam` for the pending-catalog-asset `LoadState` checks in
 /// `check_project_loaded` — grouped here (rather than 7 bare params) to stay within Bevy's
@@ -59,6 +61,8 @@ pub fn check_project_loaded(
     mut time_virtual: ResMut<Time<Virtual>>,
     time_real: Res<Time<Real>>,
     mut first_failure_at: Local<Option<std::time::Duration>>,
+    state: Res<State<AppState>>,
+    mut debug: ResMut<crate::DebugState>,
 ) {
     let Some(config) = configs.get(&config_handle.0) else {
         // The project file itself failed (a parse error, a missing file): without this the app would stay in
@@ -67,8 +71,9 @@ pub fn check_project_loaded(
             let path = asset_server.get_path(&config_handle.0)
                 .map(|p| p.path().to_string_lossy().into_owned())
                 .unwrap_or_else(|| "<unknown>".to_string());
-            let entry = classify_failure("project file", "", &path, &e, &project_root.0);
-            report_load_failure(&mut commands, &mut next_state, vec![entry]);
+            let ctx = ProjectContext::new(&project_root.0, &path);
+            let entry = classify_failure("project file", "", &path, &e, &ctx);
+            report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries: vec![entry], project: ctx });
         }
         return;
     };
@@ -179,7 +184,9 @@ pub fn check_project_loaded(
         // after the first failure (a web fetch has no timeout).
         let Some(pending) = pending else { return; };
 
-        let files: [(&'static str, &'static str, Option<bevy::asset::UntypedAssetId>); 6] = [
+        // GUARD: a catalog added to `.project.ron` (and to `PendingProjectLoads`) must also get a row here, or its
+        // failure silently goes back to "proceed with an empty catalog". The labels must match the field names.
+        let rows: [(&'static str, &'static str, Option<bevy::asset::UntypedAssetId>); 6] = [
             ("model fixes", "model_fixes_path", pending.model_fixes.as_ref().map(|h| h.id().untyped())),
             ("state machine", "state_machine_path", pending.state_machine.as_ref().map(|h| h.id().untyped())),
             ("asset catalog", "asset_catalog", pending.asset_catalog.as_ref().map(|h| h.id().untyped())),
@@ -187,36 +194,36 @@ pub fn check_project_loaded(
             ("stats catalog", "stats_path", pending.stats.as_ref().map(|h| h.id().untyped())),
             ("item catalog", "items_path", pending.items.as_ref().map(|h| h.id().untyped())),
         ];
-        let mut failed = Vec::new();
-        let mut unsettled = Vec::new();
-        for (what, field, id) in files {
-            let Some(id) = id else { continue; };
-            let path = || asset_server.get_path(id)
+        let files: Vec<FileCheck> = rows
+            .into_iter()
+            .filter_map(|(what, field, id)| {
+                let id = id?;
+                let state = match asset_server.load_state(id) {
+                    bevy::asset::LoadState::Loaded => FileState::Loaded,
+                    bevy::asset::LoadState::Failed(e) => FileState::Failed(e),
+                    _ => FileState::Pending,
+                };
+                Some(FileCheck { what, field, id, state })
+            })
+            .collect();
+        let path_of = |id: bevy::asset::UntypedAssetId| {
+            asset_server.get_path(id)
                 .map(|p| p.path().to_string_lossy().into_owned())
-                .unwrap_or_else(|| "<unknown>".to_string());
-            match asset_server.load_state(id) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    failed.push(classify_failure(what, field, &path(), &e, &project_root.0));
-                }
-                _ => unsettled.push(still_loading_entry(what, field, &path())),
-            }
-        }
-        let now = time_real.elapsed();
-        let since_first = (*first_failure_at).map(|t| now.saturating_sub(t).as_secs_f32());
-        match settle_decision(failed.len(), unsettled.len(), since_first) {
-            Settle::NoFailure => {
-                if !unsettled.is_empty() { return; }
-            }
-            Settle::Wait => {
-                first_failure_at.get_or_insert(now);
+                .unwrap_or_else(|| "<unknown>".to_string())
+        };
+        let config_path = asset_server.get_path(&config_handle.0)
+            .map(|p| p.path().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ctx = ProjectContext::new(&project_root.0, &config_path);
+        match evaluate_pass(&files, &mut first_failure_at, time_real.elapsed(), &path_of, &ctx) {
+            PassOutcome::Wait => return,
+            PassOutcome::Report(entries) => {
+                // Reset so a later retry starts clean (the timer is reset by `evaluate_pass`).
+                commands.remove_resource::<PendingProjectLoads>();
+                report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries, project: ctx });
                 return;
             }
-            Settle::Report => {
-                failed.extend(unsettled);
-                report_load_failure(&mut commands, &mut next_state, failed);
-                return;
-            }
+            PassOutcome::Proceed => {}
         }
 
         // Phase 3: merge and store results.

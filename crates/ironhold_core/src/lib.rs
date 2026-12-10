@@ -975,10 +975,8 @@ fn update_debug_state(
     ui_scale: Option<Res<bevy::ui::UiScale>>,
     run_mode: Option<Res<RunMode>>,
     sim_tick: Res<crate::runtime::sim_tick::SimTick>,
-    load_failure: Option<Res<crate::runtime::scene_manager::LoadFailure>>,
 ) {
     debug.frame += 1;
-    debug.load_error = load_failure.map(|f| f.log_text()).unwrap_or_default();
     debug.sim_tick = sim_tick.0;
     debug.run_mode = run_mode.map(|m| m.as_str()).unwrap_or("live");
     debug.app_state = format!("{:?}", state.get());
@@ -1006,6 +1004,9 @@ fn json_f32(v: f32) -> f32 {
 /// character below U+0020 as `\u00XX` (JSON forbids them raw). Everything else, including non-ASCII, is valid as is.
 fn json_escape(s: &str) -> String {
     use std::fmt::Write;
+    if s.is_empty() {
+        return String::new();
+    }
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
         match c {

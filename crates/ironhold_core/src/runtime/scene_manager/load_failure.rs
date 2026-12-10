@@ -5,7 +5,10 @@
 //! fixed colours) so it works with no project loaded. `report_load_failure` is the only way into
 //! `AppState::LoadFailed`. See `planning/features/project_load_failure_screen.md`.
 
-use bevy::asset::{AssetLoadError, io::AssetReaderError};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::asset::{AssetLoadError, UntypedAssetId, io::AssetReaderError};
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::ui::Overflow;
@@ -17,12 +20,15 @@ use crate::schema::ron_loader::RonLoadError;
 /// fetch has no timeout, so waiting for every file could stall the panel forever.
 pub const SETTLE_SECS: f32 = 2.0;
 
-/// Most entries shown in full on the panel; the next few get one short path line each.
+/// Most entries shown in full on the panel; the next few get one short line each.
 pub const PANEL_FULL_ENTRIES: usize = 3;
-/// Most short path lines after the full entries; anything further is counted in "+N more".
+/// Most short lines after the full entries; anything further is counted in "+N more".
 pub const PANEL_SHORT_ENTRIES: usize = 3;
 /// A message longer than this is cut with "..." on the panel only (the log keeps the full text).
 pub const PANEL_MESSAGE_MAX_CHARS: usize = 200;
+
+/// The text of a sibling file that had not settled when the settle timeout hit.
+pub const STILL_LOADING_TEXT: &str = "still loading - not checked, reload to check it";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
@@ -30,9 +36,9 @@ pub enum FailureKind {
     Parse,
     /// The file does not exist.
     NotFound,
-    /// The file could not be fetched (network error, HTTP status).
+    /// The file could not be fetched (an HTTP status, or a network error on the web).
     Download,
-    /// Anything else (loader panic, missing loader, ...); `message` is the error text as is.
+    /// Anything else (loader panic, missing loader, a read error on native, ...); `message` is the error text.
     Other,
     /// Not a failure: a sibling file that had not settled when the settle timeout hit.
     StillLoading,
@@ -50,9 +56,27 @@ pub struct LoadFailureEntry {
     /// 1-based `(line, col)` of a parse error.
     pub line_col: Option<(u32, u32)>,
     /// The parser message only (`ron::Error`'s `Display`; line and column are in `line_col`), the HTTP status for a
-    /// download failure, or the error text for `Other`.
+    /// download failure, or the error text for the other kinds.
     pub message: String,
     pub hint: Option<String>,
+}
+
+/// Where the project lives, for hints and the footer. Both parts may be empty (unknown).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectContext {
+    /// The project folder as the designer sees it (`assets/projects/<name>`); empty when unknown.
+    pub dir: String,
+    /// The project file name (`<name>.project.ron`); empty when unknown.
+    pub file: String,
+}
+
+impl ProjectContext {
+    /// `project_root` is `ProjectRoot.0` (`projects/<name>`), `config_asset_path` the asset path of the project file.
+    pub fn new(project_root: &str, config_asset_path: &str) -> Self {
+        let dir = if project_root.is_empty() { String::new() } else { designer_path(project_root) };
+        let file = config_asset_path.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+        Self { dir, file }
+    }
 }
 
 /// Every file that failed in this load, set by `report_load_failure` just before entering `AppState::LoadFailed` and
@@ -60,6 +84,7 @@ pub struct LoadFailureEntry {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct LoadFailure {
     pub entries: Vec<LoadFailureEntry>,
+    pub project: ProjectContext,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -68,19 +93,21 @@ pub struct LoadFailure {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HintCase {
-    /// A parse error naming a field that was removed or renamed (`rules_path`, `rules`).
-    RemovedRulesField,
+    /// `rules_path` / `rules` in the project file (renamed to `state_machine_path`).
+    RulesFieldInProjectFile,
+    /// A `rules:` body pasted into `state_machine.ron` (`rules.ron` was removed; rules became `global_on`).
+    RulesBodyInStateMachine,
     /// A catalog file that does not exist.
     NotFoundCatalog,
     /// The `.project.ron` itself does not exist.
     NotFoundProject,
-    /// A fetch failed.
+    /// A fetch failed (web only).
     Download,
 }
 
 pub struct Hint {
     pub case: HintCase,
-    /// ASCII only (tested). `{field}` and `{name}` are replaced.
+    /// ASCII only (tested). `{field}` and `{project_file}` are replaced.
     pub text: &'static str,
     /// Where the designer reads more; appended to the panel hint.
     pub docs: &'static str,
@@ -89,30 +116,42 @@ pub struct Hint {
 /// The known hints, one const table keyed by case. Every entry points at a docs section and is ASCII (a test checks it).
 pub const HINTS: &[Hint] = &[
     Hint {
-        case: HintCase::RemovedRulesField,
-        text: "rules_path was renamed to state_machine_path",
+        case: HintCase::RulesFieldInProjectFile,
+        text: "rules_path / rules were removed: point state_machine_path at a state_machine.ron",
+        docs: "docs/20_data_formats.md, Removed: rules.ron",
+    },
+    Hint {
+        case: HintCase::RulesBodyInStateMachine,
+        text: "rules.ron was removed: put the rules under global_on in state_machine.ron",
         docs: "docs/20_data_formats.md, Removed: rules.ron",
     },
     Hint {
         case: HintCase::NotFoundCatalog,
-        text: "check {field} in {name}.project.ron; paths are relative to the project folder and upper/lower case matters on the web",
+        text: "check {field} in {project_file}; paths are relative to the project folder and upper/lower case matters on the web",
         docs: "docs/20_data_formats.md, .project.ron",
     },
     Hint {
         case: HintCase::NotFoundProject,
-        text: "the folder name and the file name {name}.project.ron must match the ?project= name in the address",
-        docs: "docs/15_authoring_tools.md, section 7",
+        text: "the folder name and the file name {project_file} must match the ?project= name in the address",
+        docs: "docs/20_data_formats.md, .project.ron",
     },
     Hint {
         case: HintCase::Download,
         text: "check your connection, then reload this page",
-        docs: "docs/15_authoring_tools.md, section 7",
+        docs: "docs/15_authoring_tools.md, The error screen",
     },
 ];
 
-fn hint_for(case: HintCase, field: &str, name: &str) -> String {
+pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
     let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
-    let text = hint.text.replace("{field}", field).replace("{name}", name);
+    let project_file = if !ctx.file.is_empty() {
+        ctx.file.clone()
+    } else if case == HintCase::NotFoundProject {
+        "<name>.project.ron".to_string()
+    } else {
+        "the .project.ron file".to_string()
+    };
+    let text = hint.text.replace("{field}", field).replace("{project_file}", &project_file);
     format!("{} (see {})", text, hint.docs)
 }
 
@@ -120,86 +159,122 @@ fn hint_for(case: HintCase, field: &str, name: &str) -> String {
 // Classification
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The project name of `path` for a hint: the file name without `.project.ron` (or without its extension for a
-/// catalog), `""` when there is none.
-fn project_name_of(path: &str) -> String {
-    let file = path.rsplit('/').next().unwrap_or(path);
-    file.strip_suffix(".project.ron")
-        .or_else(|| file.rsplit_once('.').map(|(stem, _)| stem))
-        .unwrap_or(file)
-        .to_string()
-}
-
 /// The designer-visible path of an asset path: `"assets/"` + the path, forward slashes.
 pub fn designer_path(asset_path: &str) -> String {
     format!("assets/{}", asset_path.replace('\\', "/").trim_start_matches('/'))
 }
 
+/// What a classifier found out about one error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Classified {
+    pub kind: FailureKind,
+    pub line_col: Option<(u32, u32)>,
+    pub message: String,
+    pub hint: Option<String>,
+}
+
+/// Classifies an error from our RON loader. `field` is empty for the project file.
+pub fn classify_ron_error(error: &RonLoadError, field: &str, ctx: &ProjectContext) -> Classified {
+    match error {
+        RonLoadError::Ron(spanned) => {
+            let mut hint = None;
+            if let ron::Error::NoSuchStructField { found, .. } = &spanned.code {
+                // Keyed by file kind: `rules_path` / `rules` mean a stale project file; a `rules` field in the state
+                // machine means a pasted `rules.ron` body.
+                if field.is_empty() && (found == "rules_path" || found == "rules") {
+                    hint = Some(hint_for(HintCase::RulesFieldInProjectFile, field, ctx));
+                } else if field == "state_machine_path" && found == "rules" {
+                    hint = Some(hint_for(HintCase::RulesBodyInStateMachine, field, ctx));
+                }
+            }
+            Classified {
+                kind: FailureKind::Parse,
+                line_col: Some((spanned.span.start.line as u32, spanned.span.start.col as u32)),
+                // `SpannedError`'s own `Display` prints "L:C: msg"; keep the code's text only.
+                message: spanned.code.to_string(),
+                hint,
+            }
+        }
+        RonLoadError::Io(io) => Classified {
+            kind: FailureKind::Other,
+            line_col: None,
+            message: format!("could not be read ({})", io),
+            hint: None,
+        },
+    }
+}
+
+/// Classifies an error from the asset reader (file or HTTP). `field` is empty for the project file.
+pub fn classify_reader_error(error: &AssetReaderError, field: &str, ctx: &ProjectContext) -> Classified {
+    let web = cfg!(target_arch = "wasm32");
+    match error {
+        AssetReaderError::NotFound(_) => {
+            let case = if field.is_empty() { HintCase::NotFoundProject } else { HintCase::NotFoundCatalog };
+            Classified {
+                kind: FailureKind::NotFound,
+                line_col: None,
+                message: "file not found".to_string(),
+                hint: Some(hint_for(case, field, ctx)),
+            }
+        }
+        AssetReaderError::HttpError(status) => Classified {
+            kind: FailureKind::Download,
+            line_col: None,
+            message: status.to_string(),
+            hint: web.then(|| hint_for(HintCase::Download, field, ctx)),
+        },
+        AssetReaderError::Io(io) => {
+            if web {
+                Classified {
+                    kind: FailureKind::Download,
+                    line_col: None,
+                    message: io.to_string(),
+                    hint: Some(hint_for(HintCase::Download, field, ctx)),
+                }
+            } else {
+                Classified {
+                    kind: FailureKind::Other,
+                    line_col: None,
+                    message: format!("could not be read ({})", io),
+                    hint: None,
+                }
+            }
+        }
+    }
+}
+
 /// Builds the entry for one failed asset load. `asset_path` is the asset path without the `assets/` prefix;
-/// `field` is empty for the project file. Pure: the only input is the asset server's error.
+/// `field` is empty for the project file.
 pub fn classify_failure(
     what: &'static str,
     field: &'static str,
     asset_path: &str,
     error: &AssetLoadError,
-    project_name: &str,
+    ctx: &ProjectContext,
 ) -> LoadFailureEntry {
-    let path = designer_path(asset_path);
-    let is_project_file = field.is_empty();
-    // `project_name` is the project root folder (e.g. "projects/quick_scene"); its last segment is the project name.
-    let name = if is_project_file {
-        project_name_of(asset_path)
-    } else {
-        project_name.rsplit('/').next().unwrap_or(project_name).to_string()
-    };
-    let mut entry = LoadFailureEntry {
-        what,
-        field,
-        path,
+    let classified = match error {
+        AssetLoadError::AssetLoaderError(loader_error) => loader_error
+            .error()
+            .downcast_ref::<RonLoadError>()
+            .map(|e| classify_ron_error(e, field, ctx)),
+        AssetLoadError::AssetReaderError(e) => Some(classify_reader_error(e, field, ctx)),
+        _ => None,
+    }
+    .unwrap_or_else(|| Classified {
         kind: FailureKind::Other,
         line_col: None,
         message: error.to_string(),
         hint: None,
-    };
-    match error {
-        AssetLoadError::AssetLoaderError(loader_error) => {
-            match loader_error.error().downcast_ref::<RonLoadError>() {
-                Some(RonLoadError::Ron(spanned)) => {
-                    entry.kind = FailureKind::Parse;
-                    entry.line_col = Some((spanned.span.start.line as u32, spanned.span.start.col as u32));
-                    // `SpannedError`'s own `Display` prints "L:C: msg"; keep the code's text only.
-                    entry.message = spanned.code.to_string();
-                    if let ron::Error::NoSuchStructField { found, .. } = &spanned.code {
-                        if found == "rules_path" || found == "rules" {
-                            entry.hint = Some(hint_for(HintCase::RemovedRulesField, field, &name));
-                        }
-                    }
-                }
-                Some(RonLoadError::Io(io)) => {
-                    entry.message = io.to_string();
-                }
-                None => {}
-            }
-        }
-        AssetLoadError::AssetReaderError(AssetReaderError::NotFound(_)) => {
-            entry.kind = FailureKind::NotFound;
-            entry.message = "file not found".to_string();
-            let case = if is_project_file { HintCase::NotFoundProject } else { HintCase::NotFoundCatalog };
-            entry.hint = Some(hint_for(case, field, &name));
-        }
-        AssetLoadError::AssetReaderError(AssetReaderError::HttpError(status)) => {
-            entry.kind = FailureKind::Download;
-            entry.message = status.to_string();
-            entry.hint = Some(hint_for(HintCase::Download, field, &name));
-        }
-        AssetLoadError::AssetReaderError(AssetReaderError::Io(_)) => {
-            entry.kind = FailureKind::Download;
-            entry.message = "network error".to_string();
-            entry.hint = Some(hint_for(HintCase::Download, field, &name));
-        }
-        _ => {}
+    });
+    LoadFailureEntry {
+        what,
+        field,
+        path: designer_path(asset_path),
+        kind: classified.kind,
+        line_col: classified.line_col,
+        message: classified.message,
+        hint: classified.hint,
     }
-    entry
 }
 
 /// The entry for a sibling file that had not settled when the settle timeout hit.
@@ -210,7 +285,7 @@ pub fn still_loading_entry(what: &'static str, field: &'static str, asset_path: 
         path: designer_path(asset_path),
         kind: FailureKind::StillLoading,
         line_col: None,
-        message: "still loading".to_string(),
+        message: STILL_LOADING_TEXT.to_string(),
         hint: None,
     }
 }
@@ -236,6 +311,74 @@ pub fn settle_decision(failed: usize, still_pending: usize, since_first_failure:
         Settle::Report
     } else {
         Settle::Wait
+    }
+}
+
+/// How one pending catalog file stands this frame.
+#[derive(Clone, Debug)]
+pub enum FileState {
+    Loaded,
+    Failed(Arc<AssetLoadError>),
+    Pending,
+}
+
+/// One file `check_project_loaded` waits for. `what` and `field` label it; they must match the `.project.ron` field that
+/// named it (a test fixture per field checks that).
+#[derive(Clone, Debug)]
+pub struct FileCheck {
+    pub what: &'static str,
+    pub field: &'static str,
+    pub id: UntypedAssetId,
+    pub state: FileState,
+}
+
+#[derive(Debug)]
+pub enum PassOutcome {
+    /// Every file loaded: go on to Phase 3.
+    Proceed,
+    /// Something is still loading (or a failure is waiting out the settle time): look again next frame.
+    Wait,
+    /// Enter `LoadFailed` with these entries.
+    Report(Vec<LoadFailureEntry>),
+}
+
+/// One Phase-2 pass over the pending files. `first_failure_at` is the clock reading when the first failure was seen
+/// (kept by the caller between frames); `now` the current reading. Entries (paths, classification, "still loading") are
+/// built only when the result is `Report`, not on the frames spent waiting. Resets `first_failure_at` when it reports.
+pub fn evaluate_pass(
+    files: &[FileCheck],
+    first_failure_at: &mut Option<Duration>,
+    now: Duration,
+    path_of: &dyn Fn(UntypedAssetId) -> String,
+    ctx: &ProjectContext,
+) -> PassOutcome {
+    let failed = files.iter().filter(|f| matches!(f.state, FileState::Failed(_))).count();
+    let pending = files.iter().filter(|f| matches!(f.state, FileState::Pending)).count();
+    let since_first = first_failure_at.map(|t| now.saturating_sub(t).as_secs_f32());
+    match settle_decision(failed, pending, since_first) {
+        Settle::NoFailure => {
+            if pending > 0 { PassOutcome::Wait } else { PassOutcome::Proceed }
+        }
+        Settle::Wait => {
+            first_failure_at.get_or_insert(now);
+            PassOutcome::Wait
+        }
+        Settle::Report => {
+            *first_failure_at = None;
+            let mut entries = Vec::new();
+            let mut unsettled = Vec::new();
+            for f in files {
+                match &f.state {
+                    FileState::Loaded => {}
+                    FileState::Failed(e) => {
+                        entries.push(classify_failure(f.what, f.field, &path_of(f.id), e, ctx));
+                    }
+                    FileState::Pending => unsettled.push(still_loading_entry(f.what, f.field, &path_of(f.id))),
+                }
+            }
+            entries.extend(unsettled);
+            PassOutcome::Report(entries)
+        }
     }
 }
 
@@ -266,6 +409,17 @@ impl LoadFailureEntry {
             (FailureKind::Parse, Some((line, col))) => format!("line {}, col {}: {}", line, col, self.message),
             (FailureKind::Download, _) => format!("could not be downloaded ({})", self.message),
             _ => self.message.clone(),
+        }
+    }
+
+    /// A few words for the short panel lines (entries beyond the first three).
+    pub fn short_reason(&self) -> String {
+        match (self.kind, self.line_col) {
+            (FailureKind::Parse, Some((line, col))) => format!("line {}, col {}", line, col),
+            (FailureKind::NotFound, _) => "file not found".to_string(),
+            (FailureKind::Download, _) => "download failed".to_string(),
+            (FailureKind::StillLoading, _) => "still loading".to_string(),
+            _ => "error".to_string(),
         }
     }
 
@@ -308,14 +462,10 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
         (PanelLineKind::Instruction, "Fix the file, save it, then reload this page.".to_string()),
         (PanelLineKind::Instruction, "(If the error stays after your fix, do a hard reload.)".to_string()),
     ];
-    let mut project_dir = None;
     for (i, e) in failure.entries.iter().enumerate() {
-        if project_dir.is_none() {
-            project_dir = e.path.rsplit_once('/').map(|(dir, _)| dir.to_string());
-        }
         if i < PANEL_FULL_ENTRIES {
             lines.push((PanelLineKind::Path, panel_text(&e.path, PANEL_MESSAGE_MAX_CHARS)));
-            if !e.field.is_empty() {
+            if !e.field.is_empty() && e.kind != FailureKind::StillLoading {
                 lines.push((PanelLineKind::Detail, format!("named by {}", panel_text(e.field, 60))));
             }
             lines.push((PanelLineKind::Detail, panel_text(&e.detail_line(), PANEL_MESSAGE_MAX_CHARS)));
@@ -323,7 +473,8 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
                 lines.push((PanelLineKind::Hint, panel_text(h, PANEL_MESSAGE_MAX_CHARS)));
             }
         } else if i < PANEL_FULL_ENTRIES + PANEL_SHORT_ENTRIES {
-            lines.push((PanelLineKind::Path, panel_text(&e.path, PANEL_MESSAGE_MAX_CHARS)));
+            let short = format!("{} ({})", e.path, e.short_reason());
+            lines.push((PanelLineKind::Path, panel_text(&short, PANEL_MESSAGE_MAX_CHARS)));
         }
     }
     let shown = PANEL_FULL_ENTRIES + PANEL_SHORT_ENTRIES;
@@ -333,10 +484,10 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
             format!("+{} more, see the browser console", failure.entries.len() - shown),
         ));
     }
-    if let Some(dir) = project_dir {
+    if !failure.project.dir.is_empty() {
         lines.push((
             PanelLineKind::Footer,
-            format!("Optional: ironhold validate {} checks every file at once.", panel_text(&dir, 120)),
+            format!("Optional: ironhold validate {} checks every file at once.", panel_text(&failure.project.dir, 120)),
         ));
     }
     lines
@@ -346,33 +497,48 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
 // Systems
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The only way into `AppState::LoadFailed`: logs each entry once, stores them and sets the next state. Idempotent: a
-/// second call while the transition is still pending (the same frame) changes nothing.
+/// The only way into `AppState::LoadFailed`: logs each entry once, stores the failure, writes `DebugState.load_error` and
+/// sets the next state. Idempotent: a call while the app is already in `LoadFailed`, or while that transition is pending
+/// (the same frame), changes nothing.
 pub fn report_load_failure(
     commands: &mut Commands,
     next_state: &mut NextState<AppState>,
-    entries: Vec<LoadFailureEntry>,
+    state: &State<AppState>,
+    debug: &mut crate::DebugState,
+    failure: LoadFailure,
 ) {
-    if matches!(*next_state, NextState::Pending(AppState::LoadFailed)) || entries.is_empty() {
+    if *state.get() == AppState::LoadFailed
+        || matches!(*next_state, NextState::Pending(AppState::LoadFailed))
+        || failure.entries.is_empty()
+    {
         return;
     }
-    for e in &entries {
+    for e in &failure.entries {
         error!("{}", e.log_text());
     }
-    commands.insert_resource(LoadFailure { entries });
+    debug.load_error = failure.log_text();
+    commands.insert_resource(failure);
     next_state.set(AppState::LoadFailed);
 }
 
 const PANEL_BG: Color = Color::srgb(0.10, 0.03, 0.03);
 const PANEL_TEXT: Color = Color::srgb(0.95, 0.92, 0.90);
 const PANEL_TITLE: Color = Color::srgb(1.0, 0.55, 0.45);
+const PANEL_PATH: Color = Color::srgb(0.60, 0.80, 1.0);
 const PANEL_HINT: Color = Color::srgb(0.95, 0.85, 0.45);
 const PANEL_FONT_SIZE: f32 = 16.0;
 
 /// `OnEnter(AppState::LoadFailed)`: the full-screen error panel. Engine defaults only (built-in font, fixed colours,
-/// percent sizes, no project data), opaque so it covers whatever the overlay camera draws over.
-pub fn spawn_load_failure_panel(mut commands: Commands, failure: Option<Res<LoadFailure>>) {
+/// percent sizes, no project data), opaque so it covers whatever the overlay camera draws over. A catalog failure happens
+/// after the project's `UiScale` is applied, so the font size is divided by it to stay about 16 px on screen.
+pub fn spawn_load_failure_panel(
+    mut commands: Commands,
+    failure: Option<Res<LoadFailure>>,
+    ui_scale: Option<Res<bevy::ui::UiScale>>,
+) {
     let Some(failure) = failure else { return; };
+    let scale = ui_scale.map(|s| s.0).filter(|s| *s > 0.0).unwrap_or(1.0);
+    let font_size = PANEL_FONT_SIZE / scale;
     commands
         .spawn((
             Name::new("LoadFailurePanel"),
@@ -408,16 +574,20 @@ pub fn spawn_load_failure_panel(mut commands: Commands, failure: Option<Res<Load
                 for (kind, text) in panel_lines(&failure) {
                     let color = match kind {
                         PanelLineKind::Title => PANEL_TITLE,
+                        PanelLineKind::Path => PANEL_PATH,
                         PanelLineKind::Hint => PANEL_HINT,
                         _ => PANEL_TEXT,
                     };
                     // A path has no spaces to wrap at: break it by character; prose wraps at words.
                     let linebreak = if kind == PanelLineKind::Path { LineBreak::AnyCharacter } else { LineBreak::WordOrCharacter };
+                    // A gap above each entry's path line (and the footer) so entries do not run together.
+                    let top = if matches!(kind, PanelLineKind::Path | PanelLineKind::Footer) { Val::Percent(3.0) } else { Val::Px(0.0) };
                     col.spawn((
                         Text::new(text),
-                        TextFont { font_size: PANEL_FONT_SIZE, ..default() },
+                        TextFont { font_size, ..default() },
                         TextColor(color),
                         TextLayout::new_with_linebreak(linebreak),
+                        Node { margin: UiRect::top(top), ..default() },
                     ));
                 }
             });
@@ -425,21 +595,55 @@ pub fn spawn_load_failure_panel(mut commands: Commands, failure: Option<Res<Load
 }
 
 /// `OnExit(AppState::LoadFailed)`: the failure list belongs to the screen (a later retry would leave the state).
-pub fn clear_load_failure(mut commands: Commands) {
+pub fn clear_load_failure(mut commands: Commands, mut debug: ResMut<crate::DebugState>) {
     commands.remove_resource::<LoadFailure>();
+    debug.load_error.clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    fn ctx() -> ProjectContext {
+        ProjectContext::new("projects/demo", "projects/demo/demo.project.ron")
+    }
+
+    fn id(n: u128) -> UntypedAssetId {
+        UntypedAssetId::Uuid { type_id: std::any::TypeId::of::<u8>(), uuid: bevy::asset::uuid::Uuid::from_u128(n) }
+    }
+
+    fn not_found() -> FileState {
+        FileState::Failed(Arc::new(AssetLoadError::AssetReaderError(AssetReaderError::NotFound(PathBuf::from("x")))))
+    }
+
+    fn file(what: &'static str, field: &'static str, n: u128, state: FileState) -> FileCheck {
+        FileCheck { what, field, id: id(n), state }
+    }
+
+    fn path_of(i: UntypedAssetId) -> String {
+        format!("projects/demo/{:?}.ron", i).chars().filter(|c| !c.is_whitespace()).collect::<String>()
+    }
 
     #[test]
-    fn hint_table_is_ascii_and_complete() {
-        for case in [HintCase::RemovedRulesField, HintCase::NotFoundCatalog, HintCase::NotFoundProject, HintCase::Download] {
+    fn hint_table_is_ascii_complete_and_points_at_docs() {
+        for case in [
+            HintCase::RulesFieldInProjectFile,
+            HintCase::RulesBodyInStateMachine,
+            HintCase::NotFoundCatalog,
+            HintCase::NotFoundProject,
+            HintCase::Download,
+        ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
             assert!(h.docs.is_ascii() && h.docs.starts_with("docs/"), "hint needs an ASCII docs pointer: {}", h.docs);
+            let full = hint_for(case, "stats_path", &ctx());
+            assert!(full.ends_with(&format!("(see {})", h.docs)), "the docs pointer is appended: {full}");
+            assert!(!full.contains("\u{7b}"), "every placeholder is replaced: {full}");
         }
+        // The pointers name headings that exist.
+        assert!(hint_for(HintCase::Download, "", &ctx()).contains("The error screen"));
+        assert!(!hint_for(HintCase::Download, "", &ctx()).contains("section 7"));
     }
 
     #[test]
@@ -448,6 +652,141 @@ mod tests {
         assert_eq!(settle_decision(1, 0, None), Settle::Report);
         assert_eq!(settle_decision(1, 1, Some(0.5)), Settle::Wait);
         assert_eq!(settle_decision(1, 1, Some(SETTLE_SECS)), Settle::Report);
+    }
+
+    #[test]
+    fn a_failure_with_a_never_settling_sibling_reports_after_the_timeout_listing_it_as_still_loading() {
+        let files = [
+            file("state machine", "state_machine_path", 1, not_found()),
+            file("asset catalog", "asset_catalog", 2, FileState::Pending),
+            file("prefab catalog", "prefab_catalog", 3, FileState::Loaded),
+        ];
+        let mut first = None;
+        let t0 = Duration::from_secs(10);
+        // The first pass sees the failure and waits; it remembers when.
+        assert!(matches!(evaluate_pass(&files, &mut first, t0, &path_of, &ctx()), PassOutcome::Wait));
+        assert_eq!(first, Some(t0), "the first failure's time is kept");
+        // Still inside the settle time: keeps waiting and keeps the original time.
+        let mid = t0 + Duration::from_secs_f32(SETTLE_SECS - 0.5);
+        assert!(matches!(evaluate_pass(&files, &mut first, mid, &path_of, &ctx()), PassOutcome::Wait));
+        assert_eq!(first, Some(t0));
+        // Past the settle time: reports the failure and the sibling, and resets the clock.
+        let late = t0 + Duration::from_secs_f32(SETTLE_SECS);
+        let PassOutcome::Report(entries) = evaluate_pass(&files, &mut first, late, &path_of, &ctx()) else {
+            panic!("must report after the settle time");
+        };
+        assert_eq!(entries.len(), 2, "the failure and the unsettled sibling (the loaded one is not listed)");
+        assert_eq!(entries[0].kind, FailureKind::NotFound);
+        assert_eq!(entries[0].field, "state_machine_path");
+        assert_eq!(entries[1].kind, FailureKind::StillLoading);
+        assert_eq!(entries[1].field, "asset_catalog");
+        assert_eq!(entries[1].message, STILL_LOADING_TEXT);
+        assert_eq!(first, None, "the timer is reset when it reports");
+    }
+
+    #[test]
+    fn everything_settled_reports_at_once_and_all_loaded_proceeds() {
+        let mut first = None;
+        let now = Duration::from_secs(1);
+        let both = [file("a", "asset_catalog", 1, not_found()), file("b", "prefab_catalog", 2, not_found())];
+        let PassOutcome::Report(entries) = evaluate_pass(&both, &mut first, now, &path_of, &ctx()) else { panic!() };
+        assert_eq!(entries.len(), 2);
+        let ok = [file("a", "asset_catalog", 1, FileState::Loaded)];
+        assert!(matches!(evaluate_pass(&ok, &mut first, now, &path_of, &ctx()), PassOutcome::Proceed));
+        let waiting = [file("a", "asset_catalog", 1, FileState::Pending)];
+        assert!(matches!(evaluate_pass(&waiting, &mut first, now, &path_of, &ctx()), PassOutcome::Wait));
+        assert_eq!(first, None, "no failure, no timer");
+    }
+
+    #[test]
+    fn reader_errors_keep_their_real_text() {
+        let http = classify_reader_error(&AssetReaderError::HttpError(500), "asset_catalog", &ctx());
+        assert_eq!(http.kind, FailureKind::Download);
+        assert_eq!(http.message, "500");
+        let io = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied by test");
+        let c = classify_reader_error(&AssetReaderError::Io(Arc::new(io)), "asset_catalog", &ctx());
+        assert!(c.message.contains("denied by test"), "the real io error text is kept: {}", c.message);
+        if cfg!(target_arch = "wasm32") {
+            assert_eq!(c.kind, FailureKind::Download);
+            assert!(c.hint.is_some());
+        } else {
+            assert_eq!(c.kind, FailureKind::Other);
+            assert!(c.message.starts_with("could not be read ("), "{}", c.message);
+            assert!(c.hint.is_none(), "no 'check your connection' on native");
+        }
+        let ron_io = classify_ron_error(&RonLoadError::Io(std::io::Error::other("disk gone")), "stats_path", &ctx());
+        assert_eq!(ron_io.kind, FailureKind::Other);
+        assert!(ron_io.message.contains("disk gone"), "{}", ron_io.message);
+        assert!(ron_io.hint.is_none());
+    }
+
+    #[test]
+    fn the_rules_hint_depends_on_the_file_kind() {
+        let found = |name: &str| {
+            RonLoadError::Ron(ron::error::SpannedError {
+                code: ron::Error::NoSuchStructField { expected: &["a"], found: name.to_string(), outer: None },
+                span: ron::error::Span {
+                    start: ron::error::Position { line: 4, col: 5 },
+                    end: ron::error::Position { line: 4, col: 5 },
+                },
+            })
+        };
+        let in_project = |name: &str| classify_ron_error(&found(name), "", &ctx()).hint;
+        let in_machine = |name: &str| classify_ron_error(&found(name), "state_machine_path", &ctx()).hint;
+        assert!(in_project("rules_path").unwrap().contains("state_machine_path at a state_machine.ron"));
+        assert!(in_project("rules").unwrap().contains("rules_path / rules were removed"));
+        assert!(in_machine("rules").unwrap().contains("global_on"));
+        assert!(in_machine("rules_path").is_none(), "rules_path is a project-file field, not a state-machine one");
+        assert!(in_project("other").is_none());
+        assert!(classify_ron_error(&found("rules"), "asset_catalog", &ctx()).hint.is_none());
+        let c = classify_ron_error(&found("rules_path"), "", &ctx());
+        assert_eq!(c.line_col, Some((4, 5)));
+    }
+
+    #[test]
+    fn a_missing_project_file_names_the_expected_file_name() {
+        let ctx = ProjectContext::new("projects/demo", "projects/demo/demo.project.ron");
+        assert_eq!(ctx.file, "demo.project.ron");
+        assert_eq!(ctx.dir, "assets/projects/demo");
+        let e = classify_failure(
+            "project file",
+            "",
+            "projects/demo/demo.project.ron",
+            &AssetLoadError::AssetReaderError(AssetReaderError::NotFound(PathBuf::from("x"))),
+            &ctx,
+        );
+        let hint = e.hint.unwrap();
+        assert!(hint.contains("the file name demo.project.ron must match the ?project= name"), "{hint}");
+        // An unknown project (no root, no file) never prints "in .project.ron" or a bare name.
+        let unknown = ProjectContext::new("", "");
+        let c = hint_for(HintCase::NotFoundCatalog, "stats_path", &unknown);
+        assert!(c.contains("check stats_path in the .project.ron file"), "{c}");
+        assert!(unknown.dir.is_empty());
+    }
+
+    #[test]
+    fn the_footer_names_the_project_folder_not_the_failing_files_folder() {
+        let entry = |path: &str| LoadFailureEntry {
+            what: "state machine",
+            field: "state_machine_path",
+            path: path.to_string(),
+            kind: FailureKind::NotFound,
+            line_col: None,
+            message: "file not found".to_string(),
+            hint: None,
+        };
+        let failure = LoadFailure {
+            entries: vec![entry("assets/projects/demo/logic/state_machine.ron")],
+            project: ProjectContext::new("projects/demo", "projects/demo/demo.project.ron"),
+        };
+        let footer: Vec<String> = panel_lines(&failure)
+            .into_iter()
+            .filter(|(k, _)| *k == PanelLineKind::Footer)
+            .map(|(_, t)| t)
+            .collect();
+        assert_eq!(footer, vec!["Optional: ironhold validate assets/projects/demo checks every file at once."]);
+        let unknown = LoadFailure { entries: vec![entry("x")], project: ProjectContext::default() };
+        assert!(panel_lines(&unknown).iter().all(|(k, _)| *k != PanelLineKind::Footer), "no footer for an unknown folder");
     }
 
     #[test]

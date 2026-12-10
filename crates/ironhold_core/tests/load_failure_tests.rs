@@ -10,7 +10,7 @@ use ironhold_core::debug_state_json;
 use ironhold_core::DebugState;
 use ironhold_core::runtime::SceneEvent;
 use ironhold_core::runtime::scene_manager::load_failure::{
-    panel_lines, still_loading_entry, LoadFailure, LoadFailureEntry, FailureKind,
+    panel_lines, still_loading_entry, LoadFailure, LoadFailureEntry, FailureKind, ProjectContext, STILL_LOADING_TEXT,
 };
 use ironhold_core::runtime::scene_manager::{report_load_failure, SceneHandleV2};
 use ironhold_core::schema::AppState;
@@ -63,6 +63,11 @@ fn unknown_field_in_the_project_file_enters_load_failed() {
     let texts = panel_texts(&mut app);
     assert!(texts.iter().any(|t| t == "assets/parse_error/parse_error.project.ron"), "the panel names the path: {texts:?}");
     assert!(texts.iter().any(|t| t.starts_with(&format!("line {line}, col {col}: "))), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("named by")),
+        "the project file is not named by a field, so there is no named-by line: {texts:?}"
+    );
+    assert!(texts.iter().any(|t| t == "Optional: ironhold validate assets/parse_error checks every file at once."), "{texts:?}");
     assert!(app.world().resource::<DebugState>().load_error.contains("parse_error.project.ron"));
     assert_eq!(app.world().resource::<DebugState>().app_state, "LoadFailed");
 }
@@ -84,7 +89,14 @@ fn a_missing_catalog_file_is_not_found_and_names_the_field() {
 #[test]
 fn a_catalog_that_fails_to_parse_is_fatal_not_an_empty_catalog() {
     // Before S1b-0 this logged an error and ran the game with no logic.
-    let (_app, failure) = failure_of("bad_state_machine");
+    let (mut app, failure) = failure_of("bad_state_machine");
+    // The footer names the project folder, not the folder of the failing file (.../logic).
+    let texts = panel_texts(&mut app);
+    assert!(
+        texts.iter().any(|t| t == "Optional: ironhold validate assets/bad_state_machine checks every file at once."),
+        "{texts:?}"
+    );
+    assert_eq!(failure.project.dir, "assets/bad_state_machine");
     assert_eq!(failure.entries.len(), 1);
     let e = &failure.entries[0];
     assert_eq!(e.kind, FailureKind::Parse);
@@ -136,15 +148,29 @@ fn load_failed_never_requests_a_scene_and_the_loader_stops() {
 fn a_failure_is_reported_once_per_frame() {
     use bevy::ecs::system::RunSystemOnce;
     let mut app = setup_test_app();
-    let entry = || still_loading_entry("state machine", "state_machine_path", "p/x.ron");
+    let make = |n: usize| LoadFailure {
+        entries: (0..n).map(|_| still_loading_entry("state machine", "state_machine_path", "p/x.ron")).collect(),
+        project: ProjectContext::default(),
+    };
     app.world_mut()
-        .run_system_once(move |mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
-            report_load_failure(&mut commands, &mut next, vec![entry()]);
-            report_load_failure(&mut commands, &mut next, vec![entry(), entry()]); // a second call in the same frame
+        .run_system_once(move |mut commands: Commands, mut next: ResMut<NextState<AppState>>, state: Res<State<AppState>>, mut debug: ResMut<DebugState>| {
+            report_load_failure(&mut commands, &mut next, &state, &mut debug, make(1));
+            report_load_failure(&mut commands, &mut next, &state, &mut debug, make(2)); // a second call in the same frame
         })
         .unwrap();
     let failure = app.world().resource::<LoadFailure>();
     assert_eq!(failure.entries.len(), 1, "the second call must not add or replace entries");
+    assert!(!app.world().resource::<DebugState>().load_error.is_empty());
+
+    // Already in LoadFailed (no transition pending): a late report changes nothing either.
+    let mut app = setup_test_app();
+    support::force_app_state(&mut app, AppState::LoadFailed);
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, mut next: ResMut<NextState<AppState>>, state: Res<State<AppState>>, mut debug: ResMut<DebugState>| {
+            report_load_failure(&mut commands, &mut next, &state, &mut debug, make(1));
+        })
+        .unwrap();
+    assert!(app.world().get_resource::<LoadFailure>().is_none(), "a report while in LoadFailed is refused");
 }
 
 #[test]
@@ -161,6 +187,60 @@ fn leaving_load_failed_despawns_the_panel_and_removes_the_failure() {
     app.update();
     assert_eq!(panels(&mut app), 0, "the panel is DespawnOnExit(LoadFailed)");
     assert!(app.world().get_resource::<LoadFailure>().is_none(), "LoadFailure is removed OnExit");
+    assert!(app.world().resource::<DebugState>().load_error.is_empty(), "load_error is cleared OnExit");
+}
+
+#[test]
+fn force_app_state_drops_the_panel_and_the_failure() {
+    let (mut app, _failure) = failure_of("parse_error");
+    assert!(!app.world().resource::<DebugState>().load_error.is_empty());
+    support::force_app_state(&mut app, AppState::InGame);
+    assert!(panel_texts(&mut app).is_empty(), "the panel entities are gone");
+    assert!(app.world().get_resource::<LoadFailure>().is_none());
+    assert!(app.world().resource::<DebugState>().load_error.is_empty());
+    app.update();
+    assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::InGame);
+}
+
+#[test]
+fn a_missing_project_file_is_not_found_and_says_what_the_name_must_match() {
+    let (mut app, failure) = failure_of("missing_project");
+    let e = &failure.entries[0];
+    assert_eq!(e.kind, FailureKind::NotFound);
+    assert_eq!(e.field, "");
+    assert_eq!(e.path, "assets/missing_project/missing_project.project.ron");
+    let hint = e.hint.as_deref().unwrap();
+    assert!(
+        hint.contains("the folder name and the file name missing_project.project.ron must match the ?project= name in the address"),
+        "{hint}"
+    );
+    assert!(hint.ends_with("(see docs/20_data_formats.md, .project.ron)"), "{hint}");
+    let texts = panel_texts(&mut app);
+    assert!(texts.iter().any(|t| t == "file not found"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t.starts_with("named by")), "{texts:?}");
+}
+
+#[test]
+fn every_catalog_field_is_labelled_with_its_own_name_and_path() {
+    // One fixture names all six catalogs and none exists: each entry's field, label and path must agree. Swapping two labels
+    // in check_project_loaded (stats and items, say) makes this fail.
+    let (_app, failure) = failure_of("all_missing");
+    let want = [
+        ("model_fixes_path", "model fixes", "assets/all_missing/missing/model_fixes.ron"),
+        ("state_machine_path", "state machine", "assets/all_missing/missing/state_machine.ron"),
+        ("asset_catalog", "asset catalog", "assets/all_missing/missing/assets.ron"),
+        ("prefab_catalog", "prefab catalog", "assets/all_missing/missing/prefabs.ron"),
+        ("stats_path", "stats catalog", "assets/all_missing/missing/stats.ron"),
+        ("items_path", "item catalog", "assets/all_missing/missing/items.ron"),
+    ];
+    assert_eq!(failure.entries.len(), 6, "{:?}", failure.entries);
+    for (field, what, path) in want {
+        let e = failure.entries.iter().find(|e| e.field == field).unwrap_or_else(|| panic!("no entry for {field}"));
+        assert_eq!(e.what, what, "{field}");
+        assert_eq!(e.path, path, "{field}");
+        assert_eq!(e.kind, FailureKind::NotFound, "{field}");
+        assert!(e.hint.as_deref().unwrap().contains(&format!("check {field} in all_missing.project.ron")), "{field}");
+    }
 }
 
 #[test]
@@ -183,7 +263,10 @@ fn panel_text_is_ascii_even_for_author_text() {
         message: format!("unexpected \u{2014} \u{e9}{}", "x".repeat(400)),
         hint: None,
     };
-    let lines = panel_lines(&LoadFailure { entries: vec![entry, still_loading_entry("asset catalog", "asset_catalog", "p/a.ron")] });
+    let lines = panel_lines(&LoadFailure {
+        entries: vec![entry, still_loading_entry("asset catalog", "asset_catalog", "p/a.ron")],
+        project: ProjectContext::new("projects/p", "projects/p/p.project.ron"),
+    });
     for (_, text) in &lines {
         assert!(text.is_ascii(), "panel line is not ASCII: {text}");
     }
@@ -192,7 +275,8 @@ fn panel_text_is_ascii_even_for_author_text() {
     let detail = all.iter().find(|t| t.starts_with("line 3, col 5: ")).unwrap();
     assert!(detail.ends_with("..."), "a long message is cut on the panel");
     assert!(detail.len() < 260);
-    assert!(all.iter().any(|t| *t == "still loading"), "a sibling that had not settled is listed: {all:?}");
+    assert!(all.iter().any(|t| *t == STILL_LOADING_TEXT), "a sibling that had not settled is listed: {all:?}");
+    assert_eq!(all.iter().filter(|t| t.starts_with("named by")).count(), 1, "a still-loading entry is not named by a field: {all:?}");
     // The fix-and-reload instruction comes right after the title, before any path.
     assert!(all[1].starts_with("Fix the file"), "{all:?}");
 }
@@ -210,12 +294,15 @@ fn the_panel_lists_three_in_full_then_short_lines_then_a_count() {
             hint: None,
         })
         .collect();
-    let lines = panel_lines(&LoadFailure { entries });
+    let lines = panel_lines(&LoadFailure { entries, project: ProjectContext::default() });
     let texts: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
     assert_eq!(texts.iter().filter(|t| **t == "file not found").count(), 3, "three entries in full");
-    for i in 0..6 {
-        assert!(texts.contains(&format!("assets/p/f{i}.ron").as_str()), "f{i} is listed");
+    for i in 0..3 {
+        assert!(texts.contains(&format!("assets/p/f{i}.ron").as_str()), "f{i} is listed in full");
     }
-    assert!(!texts.contains(&"assets/p/f6.ron"));
+    for i in 3..6 {
+        assert!(texts.contains(&format!("assets/p/f{i}.ron (file not found)").as_str()), "f{i} is a short line with its reason");
+    }
+    assert!(!texts.iter().any(|t| t.contains("f6.ron")));
     assert!(texts.contains(&"+2 more, see the browser console"), "{texts:?}");
 }
