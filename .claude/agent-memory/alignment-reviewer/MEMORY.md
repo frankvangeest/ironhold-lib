@@ -68,3 +68,4 @@
 - [SpawnId tie-break (D4)](spawnid_tiebreak_pattern.md) — cmp_id/cmp_dist_then_id; RON id is the only knob; new engine-generated id formats must join docs/30 tie list
 - [GameplayHidden (R1/R1b)](interact_nearest_gameplay_hidden_pattern.md) — sim-owned hidden marker via SetEntityVisible; tick reads marker, capture also Visibility; NPC/doc wording traps
 - [Sim digest (Beta 0.5 P2)](sim_digest_engine_pattern.md) — opt-in, no RON surface; container-order checklist; golden test doesn't cover `{:?}`-hashed types
+- [Load-failure screen (S1b-0)](load_failure_screen_pattern.md) — LoadFailed + hardcoded panel accepted; HINTS table; footer-dir-from-first-entry + any-file rules hint traps; new catalog = new `files` row

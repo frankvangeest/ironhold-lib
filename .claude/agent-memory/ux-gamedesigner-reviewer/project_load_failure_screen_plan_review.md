@@ -1,18 +1,23 @@
 ---
 name: project-load-failure-screen-plan-review
-description: S1b-0 fatal load-failure panel plan review (2026-12-10) - missed doc spots, not-found case, phone overflow, playtest copy rules
+description: S1b-0 fatal load-failure panel plan + impl review (2026-12-10) - validate footer path bug, UiScale shrinks panel font, still-loading wording, docs pointers
 metadata:
   type: project
 ---
 
-Plan `planning/features/project_load_failure_screen.md` (draft r1) reviewed 2026-12-10. Verdict: Needs more design work (small).
+Plan `planning/features/project_load_failure_screen.md` reviewed r1 (Needs small work) then impl reviewed 2026-12-10 on feature/project_load_failure_screen.
 
-Findings to re-check at implementation review:
-- Doc spot the plan's grep list misses: docs/20 ~3996-4006 "Typos in action fields are now hard errors ... every binding stops firing ... open the browser console" - stale for state_machine.ron and prefabs.ron once they are fatal; still true for .behavior/.dialogue/scene files. Also docs/15 parse_error table row (~l.70) "the file is ignored or the asset fails to load".
-- Panel template assumed a parse error; a missing file (404, wrong path, folder renamed but `<name>.project.ron` not) has no line/col. Web runner builds `projects/{name}/{name}.project.ron` from `?project=` (ironhold_web lib.rs ~58), so folder and file name must match.
-- Reload/validate lines placed LAST in the panel get cut first on a phone; long unbroken paths do not word-wrap.
-- backend.ron is a 7th project-named file that deliberately degrades to offline - the "configured and fails is fatal" rule must name the six, not "every file".
-- Playtest copy must live under assets/projects/ (serve.py serves repo root, path built from ?project=), renamed file, never committed; quick_scene covers 4 of 6 catalogs (no stats/items).
-- play.html hides its overlay at first frame -> old symptom is a black canvas, so docs saying "loading screen never finishes" were already wrong.
+Impl review open items (check they were fixed or logged):
+- Footer "Optional: ironhold validate <dir>" takes <dir> from the FIRST entry's parent folder (load_failure.rs panel_lines) -> for state_machine (logic/) or prefabs (prefabs/) it names a subfolder, a wrong command. Untested.
+- Panel font is fixed 16 px but a catalog failure runs after the project's ui_scale applies: ui_demo/backend_demo* (reference 1280x720, min_scale 0.5) at 360x640 -> ~8 px text. The playtest uses quick_scene (no ui_scale) so it cannot catch this.
+- Entries are not visually separated (same colour as details, uniform row_gap); "still loading" entries look like failures under the "missing or has an error" title.
+- "+N more" is unreachable today (max 6 catalog entries = 3 full + 3 short); short lines carry no reason.
+- Hints point at "docs/15 section 7"; folder=file=?project= rule is not stated anywhere except the hint itself (docs/20 ~67 is the natural home).
+- docs/20 ~4012 says "the error screen and the console" show the console-format block; panel format differs.
 
-Related: [[ron-parse-failure-diagnostics]], [[em-dash-font-glyph-gap]], [[player-seat-redesign-s1-plan-review]].
+Still-valid lessons from the plan review:
+- backend.ron deliberately degrades to offline; the fatal rule names six files only.
+- play.html hides its overlay at first frame -> old symptom was a black canvas; a ?scene= typo still is one (backlog item 1).
+- Phone math: Bevy default font is Fira Mono subset, ~9.6 px/char at 16 px -> ~33 chars in a 90% box at 360 px.
+
+Related: [[ron-parse-failure-diagnostics]], [[em-dash-font-glyph-gap]], [[player-seat-redesign-s1-plan-review]], [[responsive-ui-plan-review]].

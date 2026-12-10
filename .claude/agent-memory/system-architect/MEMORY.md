@@ -92,4 +92,5 @@
 - [Item system facts](item_system_facts.md) — one-sided item move class; S1-S6 + container paging review findings
 - [Logging pipeline facts](logging_pipeline_facts.md) — DEFAULT_FILTER has symphonia/calloop too; RUST_LOG wins wholesale; tracing-wasm perf.mark per line
 - [Web AudioContext facts](web_audio_context_facts.md) — AudioContext capture, cpal suspend chain, main-thread budget, seam review traps, iOS/Safari states
+- [Load-failure screen facts](load_failure_screen_facts.md) — S1b-0: harness enters LoadFailed at varying frame; force_app_state leaks panel; wasm 403/404=NotFound
 - [Replay seam facts](replay_seam_facts.md) — Beta 0.5 replay plan rounds 1-4 + P2 digest code review (single-use DebugIter, LatestDigest overwrite, P5 gaps)
