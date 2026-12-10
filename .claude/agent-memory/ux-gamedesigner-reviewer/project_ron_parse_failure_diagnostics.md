@@ -28,6 +28,17 @@ phase 2, ~lines 153-225):
 - Still silent on-screen: a `.project.ron` parse failure (e.g. leftover `rules_path:`) hangs the
   loading screen forever, console-only error (backlog Bugs, found 2026-09-28).
 
+**S1b-0 fail-loud consult (2026-12-09):** I recommended A (engine-built error panel for a
+`.project.ron` failure) built as a general "fatal load error" mechanism, plus the six project
+catalogs in `check_project_loaded` in the same step (a catalog named in `.project.ron` is not
+optional; an empty-catalog run causes misleading follow-on warnings). End state = C: every named
+file that fails to parse stops on one panel that lists all failures; non-fatal problems get a
+separate dev warning banner. Panel traps: ASCII only (no em-dash, the existing error! strings use
+`—`), must not depend on project config (ui_scale/fonts), show the `assets/...` path + "line N,
+col M" like the CLI, tell the designer to reload the page (no hot reload), CLI hint is optional.
+play.html hides its own overlay at the engine's first frame, so the "hang" is probably a blank
+canvas, not the spinner (unverified). Docs to update: docs/15 l.9-11 + §7, docs/20 ~4399-4404.
+
 **Blast radius is always the entire file**, never the one bad line. One typo in
 `logic/state_machine.ron` = every binding in the project stops firing. Any doc note about strict
 parsing MUST say this — the designer's symptom is "all my logic died", not "one action

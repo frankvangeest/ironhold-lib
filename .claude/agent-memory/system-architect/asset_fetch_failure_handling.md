@@ -61,4 +61,18 @@ over one TCP connection, so the entire connection-count/accept-queue failure cla
 absent there. When triaging a browser-only asset error, first establish whether the mechanism is
 TCP-layer (dev-server-only) or HTTP/network-layer (reproducible in production).
 
+## Fail-loud design (S1b-0 consult, 2026-12-09, at 31159b6)
+
+- `check_project_loaded` returns on `configs.get(..)` = None and never checks LoadState: a bad
+  `.project.ron` hangs `LoadingProject`. play.html's JS overlay hides on the FIRST engine frame
+  (`debug-state` written), so in-browser the user sees a black canvas, not a spinner.
+- A UI panel CAN render in `LoadingProject`: `setup()` spawns the persistent `Camera2d` (order 1000)
+  before loading, and bevy default features include `default_font`. No asset/catalog needed.
+- No exhaustive `match` on `AppState` anywhere (only `==`/`!=` + `in_state`), so adding a variant is
+  cheap; test_web.py only waits on `"InGame"`.
+- Advised: A's scope (project config only) on C's primitive: `AppState::LoadFailed` + a `LoadFailure`
+  resource set via ONE helper; screen spawned `OnEnter(LoadFailed)`; later catalog/scene sites call the
+  same helper. "Configured-but-failed catalog proceeds empty" (esp. state_machine = no logic at all)
+  judged a latent bug: absent=OK, configured+Failed=fatal; Io/HTTP 5xx retry is a separate class.
+
 Related: [[wasm-pitfalls]], [[fragile-modules]].
