@@ -1,6 +1,7 @@
 # Memory Index
 
 - [Player seat S1 plan review r1-r4 + S1a docs](project_player_seat_redesign_s1_plan_review.md) — S1a: gap-skip join made "join stops at gap" docs stale; warning says "slot"; S1b open items
+- [S1b-0 load-failure screen plan review](project_load_failure_screen_plan_review.md) — docs/20 ~3996 missed; 404 case; reload line cut on phone; backend.ron exempt
 - [Item txn S2a plan+impl review](project_item_txn_s2_plan_review.md) — built-in msgs use raw stat key; no generic shop.no_room; transfer is partial; Fill Bag one-way
 - [Item use S3 plan+impl review](project_item_use_s3_plan_review.md) — do_actions:[] in one state kills built-in in ALL states; default not state/pause gated; co-op {self}=P1
 - [Item sell/destroy S4 plan+impl review](project_item_sell_destroy_s4_plan_review.md) — plan honoured; stale docs/20 lines, red No button, gold-max msg, prompt width

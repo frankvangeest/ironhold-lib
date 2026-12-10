@@ -76,3 +76,19 @@ TCP-layer (dev-server-only) or HTTP/network-layer (reproducible in production).
   judged a latent bug: absent=OK, configured+Failed=fatal; Io/HTTP 5xx retry is a separate class.
 
 Related: [[wasm-pitfalls]], [[fragile-modules]].
+
+## S1b-0 plan review (2026-12-10, at 29b7d2c)
+
+- **The headless harness's project ALWAYS fails to load.** `setup_test_app` uses `AssetPlugin::default()`
+  (root = `CARGO_MANIFEST_DIR/assets` = `crates/ironhold_core/assets`, which does not exist) with
+  `ProjectConfigPath("projects/integration_tests/...")` -> `AssetReaderError::NotFound` in all ~37 test files.
+  Today that is a silent `LoadingProject` forever; any fail-loud change makes every harness app enter the
+  failure state at a nondeterministic frame. Tests that "let the project boot" are actually booting nothing.
+  A fixture-project test needs its own harness variant with a real `file_path`.
+- `spawn_scene_v2`'s `can_spawn_state` includes `LoadingProject` (scene_loader ~l.69) - likely there for that
+  stuck harness; do not extend it to a failure state.
+- Line/col extraction is feasible: `LoadState::Failed(Arc<AssetLoadError>)` -> `AssetLoadError::AssetLoaderError`
+  -> `.error()` is `BevyError` -> `downcast_ref::<RonLoadError>()` (our own type in `schema/ron_loader.rs`) ->
+  `Ron(SpannedError{code, span.start.{line,col}})`. `SpannedError`'s Display is already `"L:C: msg"`, so print
+  `code`, not the SpannedError, or line/col appears twice. Hint matching: match `ron::Error::NoSuchStructField`.
+- All 79 catalog paths named by the 22 shipped `.project.ron` files exist (checked 2026-12-10).

@@ -71,7 +71,7 @@
 - [Stakeholder wishlist tracking](stakeholder_wishlist_tracking.md) — 1st/2nd/3rd-edition top-5s; at 929b7d1 (2026-10-13) all 5 of the 2nd-edition items still open
 - [OpenCode toolchain facts](opencode_toolchain_facts.md) — AGENTS.md shadows root CLAUDE.md; `{file:}` single-sourcing; `-deep` paid opt-in
 - [Claude hooks contract](claude_hooks_contract_bug.md) — hooks were no-ops (exit 1 / plain stdout); fixed via `_hook_common.py` block()/emit_context(); new hooks must use it
-- [Asset fetch failure handling](asset_fetch_failure_handling.md) — no retry; failed .scene.ron/.project.ron = hang; S1b-0 advice: AppState::LoadFailed + one helper
+- [Asset fetch failure handling](asset_fetch_failure_handling.md) — no retry; failed .project.ron = hang; harness project always NotFound; ron line/col extraction path
 - [Material sharing & Blend facts](material_sharing_and_blend_facts.md) — GLB/catalog materials shared (clone per instance); deferred override overwrites clones
 - [Rapier query & sync facts](rapier_query_and_sync_facts.md) — stop_at_penetration default true; Writeback writes Transform only; sensors sum into body mass (Density(0) safe)
 - [Render & collider facts (ocean review)](render_and_collider_facts_ocean_review.md) — AmbientLight require(Camera) latent bug; warmup strips ALL NoFrustumCulling
