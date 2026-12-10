@@ -10,9 +10,10 @@ engine**. Elsewhere in these docs it also appears as `ironhold_cli validate …`
 > later as warnings in the browser's DevTools console (F12 → Console). A mistake in the project file or in one of
 > its catalogs (state machine, asset catalog, prefab catalog, stats, items, model fixes) stops the game on an
 > **error screen** that names the file, the line and column and what the parser said (see
-> [section 7](#7-validate-is-clean-but-it-still-breaks)); a typo in a scene, a behavior or a dialogue file is only
+> [The error screen](#the-error-screen-project-file-and-catalogs)); a typo in a scene, a behavior or a dialogue file is only
 > logged in the console and that file is ignored. Before the error screen existed, a broken `.project.ron` left
-> a black canvas: if you still see one, open the console.
+> a black canvas. One known cause is left: a `?scene=` name in the page address that does not exist still leaves a
+> black canvas (the console has the error); if you see one, open the console.
 > Everything the tool checks is also described in [20_data_formats.md](20_data_formats.md).
 
 ## 1. Getting the tool
@@ -299,8 +300,8 @@ Fix the file, save it, then reload this page.
 (If the error stays after your fix, do a hard reload.)
 
 assets/projects/<name>/<name>.project.ron
-line 5, col 5: Unexpected field named `rules_path` ...
-rules_path was renamed to state_machine_path (see docs/20_data_formats.md, Removed: rules.ron)
+line 4, col 5: Unexpected field named `rules_path` in `ProjectConfig`, expected one of `schema_version`, ...
+rules_path / rules were removed: point state_machine_path at a state_machine.ron (see docs/20_data_formats.md, Removed: rules.ron)
 
 Optional: ironhold validate assets/projects/<name> checks every file at once.
 ```
@@ -311,13 +312,14 @@ Optional: ironhold validate assets/projects/<name> checks every file at once.
   `file not found`, or `could not be downloaded (<status>)` (check your connection).
 - **One typo disables the whole file**: RON stops at the first error, so fix it, reload, and read the next one if
   there is one. If two files are broken the panel lists both (the first three in full, then one line each).
-- A file that is still loading when the panel appears is listed as `still loading`; it was not checked.
+- A file that is still loading when the panel appears is listed as `still loading - not checked, reload to check it`.
 - There is no Retry button and no hot reload: after you save the fix, reload the page. If the same error stays, do a
   hard reload (Ctrl+F5) so the browser does not serve the old file.
 - The panel cuts a very long message with `...` and shows `?` for any non-ASCII character in your file; the browser
-  console has the full text, and the page's `#debug-state` JSON has it as `load_error`.
-- Hints the panel knows today: `rules_path` / `rules` (renamed to `state_machine_path`, see "Removed: rules.ron" in
-  [20_data_formats.md](20_data_formats.md)); a catalog that is `file not found` (check the field, paths are relative
+  console has the full text, and the page's `#debug-state` JSON (DevTools, Elements tab) has it as `load_error`.
+- Hints the panel knows today: `rules_path` / `rules` in the project file (`rules_path / rules were removed: point
+  state_machine_path at a state_machine.ron`, see "Removed: rules.ron" in [20_data_formats.md](20_data_formats.md));
+  a `rules:` body pasted into `state_machine.ron` (`rules.ron` was removed: put the rules under `global_on`); a catalog that is `file not found` (check the field, paths are relative
   to the project folder and upper/lower case matters on the web); a project file that is `file not found` (the folder
   name and the file name `<name>.project.ron` must match the `?project=` name in the address); a download failure
   (check your connection, then reload).

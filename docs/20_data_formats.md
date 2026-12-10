@@ -66,7 +66,7 @@ assets/projects/{name}/
 
 The native runner selects a project by name: `cargo run -p ironhold_native -- --project quick_scene`.
 The web runner uses a URL param: `play.html?project=quick_scene`. On the web the game canvas fills the browser window below the page's top bar and follows window resizes (it is no longer a fixed 1280x720 box). UI placed with absolute pixel positions for 1280x720 can clip or crowd in smaller windows; use a [`Group`](#group) with `Percent` sizes for layouts that must adapt (a project-wide reference-resolution scale is planned).
-Both default to `quick_scene` if nothing is specified.
+Both default to `quick_scene` if nothing is specified. The project folder name, the file name `<name>.project.ron` inside it and the name in `?project=` (or `--project`) must all be the same; if the file is not found the error screen says so.
 
 ### File naming conventions
 
@@ -4010,7 +4010,7 @@ the file:
 - a `.dialogue.ron` file or a scene: the file is ignored and the console has the error.
 
 The error screen and the console message name the file, the line, the action, and the fields
-that action actually accepts:
+that action actually accepts. The console prints the whole message:
 
 ```
 Failed to load asset 'projects/my_game/logic/state_machine.ron' with asset loader
@@ -4018,6 +4018,10 @@ Failed to load asset 'projects/my_game/logic/state_machine.ron' with asset loade
 named `start_at_fracton` in `PlayAnimationOn`, expected one of `target`, `clip`,
 `start_at_fraction`, or `freeze` instead
 ```
+
+The error screen shows the same position and parser message as `line 34, col 41: Unexpected field named
+...`, but it cuts a message after 200 characters (`...`), so only the console (or `ironhold validate`) lists
+every accepted field of a long one.
 
 To catch these before you run the game, use `ironhold validate <project_dir>` or
 `ironhold watch <project_dir>` (see `docs/15_authoring_tools.md`) — same message, same line and
