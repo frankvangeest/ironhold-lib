@@ -1,6 +1,6 @@
 # Feature: Fatal load-failure screen for the project file and its catalogs (S1b-0)
 
-_Status: Draft revision 2 (design consult 2026-12-10, Frank accepted Decisions 1-3; plan-review round 1 the same day, both reviewers Needs more design work, all findings applied here; Decision 4 awaits Frank)_
+_Status: Ready (revision 2; plan-review round 1 applied; Frank accepted Decisions 1-4 on 2026-12-10)_
 _Planned at: `31159b6` (2026-12-10)_
 _Part of: `planning/features/player_seat_redesign_s1.md` (phase S1b-0, the prerequisite of S1b; Decision 17). Fixes the backlog Bug "A stale `rules_path:` ... hangs the loading screen forever"._
 
@@ -19,7 +19,7 @@ When a file that the project names fails to load, the game stops on one engine-b
 1. **Scope: `.project.ron` plus the six project catalogs** (model fixes, state machine, asset catalog, prefab catalog, stats, items), all through one mechanism. Scene files (the start scene, `LoadScene`, mid-game loads), `.behavior.ron` and `.dialogue.ron` are a later item.
 2. **Panel wording and docs follow the UX reviewer's rules** (ASCII only, designer-visible path, "line N, col M", the parser message word for word, a specific hint for known cases, "reload the page", docs/15 and docs/20 edits).
 3. **Deferred items are logged** (see "Backlog items to log").
-4. **(awaiting Frank) The headless harness keeps its unreachable project and passes cleanly through `LoadFailed`** (architect, plan-review B1). `tests/support/mod.rs` `setup_test_app` resolves the asset root to `crates/ironhold_core/assets`, which does not exist, so all 37 test files that use it already fail their config load with `NotFound` today (silently: the app just stays in `LoadingProject`). After this change each harness app would log an `error!` and spawn the panel at a varying frame. Options: (a) keep the harness; the panel is `DespawnOnExit(AppState::LoadFailed)`, `LoadFailure` is removed `OnExit`, the whole suite runs twice with the determinism tests checked, `tests/CLAUDE.md` documents it (small; the harness stays unrealistic and every test logs a misleading error; "terminal" becomes "terminal unless something leaves it", which the later Retry item needs anyway); (b) point the harness at the real `assets/` (realistic, but the real catalogs and start scene spawn into every test: large and risky); (c) an explicit "no project" harness mode (cleanest, a redesign candidate, logged). Recommendation: (a) now, (c) logged.
+4. **The headless harness keeps its unreachable project and passes cleanly through `LoadFailed`** (architect, plan-review B1). `tests/support/mod.rs` `setup_test_app` resolves the asset root to `crates/ironhold_core/assets`, which does not exist, so all 37 test files that use it already fail their config load with `NotFound` today (silently: the app just stays in `LoadingProject`). After this change each harness app would log an `error!` and spawn the panel at a varying frame. Options: (a) keep the harness; the panel is `DespawnOnExit(AppState::LoadFailed)`, `LoadFailure` is removed `OnExit`, the whole suite runs twice with the determinism tests checked, `tests/CLAUDE.md` documents it (small; the harness stays unrealistic and every test logs a misleading error; "terminal" becomes "terminal unless something leaves it", which the later Retry item needs anyway); (b) point the harness at the real `assets/` (realistic, but the real catalogs and start scene spawn into every test: large and risky); (c) an explicit "no project" harness mode (cleanest, a redesign candidate, logged). Frank chose (a) now, (c) logged (2026-12-10).
 
 ## Approach
 
@@ -101,7 +101,7 @@ Optional: ironhold validate assets/projects/<name> checks every file at once.
 
 ## Open questions
 
-Decision 4 (harness option a, recommended) awaits Frank. Decisions 1-3 are answered. The old hang is a black canvas (architect and UX confirm from `play.html`), to be eyeballed once in the playtest.
+None open (Decisions 1-4 answered, 2026-12-10). The old hang is a black canvas (architect and UX confirm from `play.html`), to be eyeballed once in the playtest.
 
 ## Playtest (to fill at step 8)
 
