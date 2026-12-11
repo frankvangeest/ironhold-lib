@@ -167,9 +167,10 @@ pub struct CameraConfig {
 // framing; a designer who wants a wider/narrower view now has an explicit dial to reach for it.
 pub(crate) fn default_fov() -> f32 { 45.0 }
 
-/// Local co-op shared-camera zoom behavior; the fields of `ScreenLayoutDef::Shared`.
-#[derive(Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
+/// Local co-op shared-camera zoom behavior: the RUNTIME form of `ScreenLayoutDef::Shared` (built by
+/// `ScreenLayoutDef::party`). Not deserialized: `ScreenLayoutDef` is the authored type, so a field added
+/// here must be added to `Shared` too (a test pins the defaults of both).
+#[derive(Debug, Clone, PartialEq)]
 pub struct PartyZoomDef {
     /// Extra distance added beyond the raw max pairwise distance between players, so they
     /// aren't framed edge-to-edge.
@@ -178,33 +179,30 @@ pub struct PartyZoomDef {
     /// distance-driven value, not a replacement for it). Default: `false` — radius is fully
     /// derived from player separation, matching "camera zooms based on player distance" with
     /// no player-controlled override fighting it.
-    #[serde(default)]
     pub allow_manual_zoom: bool,
 }
 
-/// Local co-op split-screen configuration; the fields of `ScreenLayoutDef::Split`.
-#[derive(Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
+/// Local co-op split-screen configuration: the RUNTIME form of `ScreenLayoutDef::Split` (built by
+/// `ScreenLayoutDef::split`). Not deserialized: `ScreenLayoutDef` is the authored type, so a field added
+/// here must be added to `Split` too (a test pins the defaults of both).
+#[derive(Debug, Clone, PartialEq)]
 pub struct SplitScreenDef {
     /// The fixed split axis when `dynamic` is unset (Stage 3/4 behavior). When `dynamic` IS set,
     /// this instead becomes a rare tie-break hint — used only on the exact frame the two players
     /// are equally separated on both axes — since the live split axis is otherwise chosen
     /// automatically from their actual relative position. Optional because dynamic-mode authors
-    /// usually don't need to think about it; defaults to `Vertical`.
-    #[serde(default)]
+    /// usually don't need to think about it; defaults to `Vertical` (in `ScreenLayoutDef::Split`).
     pub orientation: SplitOrientation,
     /// Local co-op only: when set, the screen starts merged into a single shared camera (framing
     /// both players like `party`) and automatically splits into two independent per-player
     /// cameras once they separate beyond `split_distance`, merging back below `merge_distance`.
     /// See `DynamicSplitDef`.
-    #[serde(default)]
     pub dynamic: Option<DynamicSplitDef>,
     /// When `true`, a player's target-indicator ring is visible only in their own viewport,
     /// instead of every ring being visible in every split viewport (the default). Applies to
     /// `Vertical`/`Horizontal`/`Grid`/`dynamic` split; a party-only scene (no split cameras) has
     /// no per-viewport concept to restrict to, so the field is simply inert there. Rings are
     /// still tinted per-owner by `PLAYER_LABEL_COLORS` regardless of this setting.
-    #[serde(default)]
     pub own_viewport_only: bool,
 }
 
@@ -216,7 +214,8 @@ pub struct SplitScreenDef {
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub enum ScreenLayoutDef {
-    /// One viewport per player. Fields are those of `SplitScreenDef`.
+    /// One viewport per player. The same fields as the runtime type `SplitScreenDef` (keep both in step;
+    /// `split()` converts, and a test pins the defaults).
     Split {
         #[serde(default)]
         orientation: SplitOrientation,
@@ -225,7 +224,8 @@ pub enum ScreenLayoutDef {
         #[serde(default)]
         own_viewport_only: bool,
     },
-    /// One camera follows everyone. Fields are those of `PartyZoomDef`.
+    /// One camera follows everyone. The same fields as the runtime type `PartyZoomDef` (keep both in step;
+    /// `party()` converts, and a test pins the defaults).
     Shared {
         zoom_margin: f32,
         #[serde(default)]

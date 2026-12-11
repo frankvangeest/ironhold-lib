@@ -105,6 +105,8 @@ pub enum HintCase {
     Download,
     /// `split:` / `party:` on a player prefab (moved to the scene's `screen_layout:`).
     SplitPartyMovedToScene,
+    /// `split:` / `party:` written at the top level of a scene (`validate` only).
+    SplitPartyOnScene,
 }
 
 pub struct Hint {
@@ -144,33 +146,39 @@ pub const HINTS: &[Hint] = &[
     },
     Hint {
         case: HintCase::SplitPartyMovedToScene,
-        text: "split / party moved to the scene as screen_layout: write screen_layout: Split(...) or Shared(...) at the top level of every scene that uses this prefab as its first player; run ironhold validate to list every prefab that still has it",
+        text: "split / party moved to the scene: write screen_layout: Split(...) or Shared(...) at the top level of every scene that uses this prefab as its first player",
         docs: "docs/20_data_formats.md, Removed: split/party on the player prefab",
+    },
+    Hint {
+        case: HintCase::SplitPartyOnScene,
+        text: "split / party are not scene fields: write screen_layout: Split(...) or Shared(...) at the top level of the scene instead",
+        docs: "docs/20_data_formats.md, Camera layout (screen_layout)",
     },
 ];
 
-/// The hint for a field that was removed from a prefab catalog struct, or `None` for any other
-/// unknown field. The one source of this text: the error screen (`classify_ron_error`) and the
-/// `ironhold validate` prefab parse-error path both call it, so the two cannot drift.
+/// The hint for a field that was removed from a struct, or `None` for any other unknown field. The one source of
+/// this text: the error screen (`classify_ron_error`) and the `ironhold validate` parse-error path both call it, so the
+/// two cannot drift.
 ///
-/// Matches on all three keys: `field == "prefab_catalog"` (the file kind), `found` in
-/// `{split, party}` and `outer` (the innermost struct RON reports) in
-/// `{PrefabComponents, CameraConfig}`. `camera_mode: Orbit((split: ..))` also reports
-/// `CameraConfig`. Matching on `found` alone would put a wrong hint on any other prefab struct that
-/// gains a same-named field.
-pub fn removed_field_hint(field: &str, found: &str, outer: Option<&str>) -> Option<String> {
-    if field == "prefab_catalog"
-        && matches!(found, "split" | "party")
-        && matches!(outer, Some("PrefabComponents") | Some("CameraConfig"))
-    {
-        let hint = HINTS
-            .iter()
-            .find(|h| h.case == HintCase::SplitPartyMovedToScene)
-            .expect("every HintCase has a table entry");
-        Some(format!("{} (see {})", hint.text, hint.docs))
-    } else {
-        None
+/// Three keys, all required: `file_kind` (what is being parsed: `"prefab_catalog"` is the project field name the error
+/// screen already has, `"scene"` is passed by `validate` only, the error screen does not cover scenes yet), `found` in
+/// `{split, party}` and `outer` (the innermost struct RON reports): `{PrefabComponents, CameraConfig}` for a prefab
+/// catalog (`camera_mode: Orbit((split: ..))` also reports `CameraConfig`), `GameSceneV2` for a scene. Matching on
+/// `found` alone would put a wrong hint on any other struct that gains a same-named field.
+pub fn removed_field_hint(file_kind: &str, found: &str, outer: Option<&str>) -> Option<String> {
+    if !matches!(found, "split" | "party") {
+        return None;
     }
+    let (case, tail) = match (file_kind, outer) {
+        ("prefab_catalog", Some("PrefabComponents") | Some("CameraConfig")) => (
+            HintCase::SplitPartyMovedToScene,
+            ". Only one prefab is reported at a time: search prefabs.ron for split: and party:",
+        ),
+        ("scene", Some("GameSceneV2")) => (HintCase::SplitPartyOnScene, ""),
+        _ => return None,
+    };
+    let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
+    Some(format!("{} (see {}){}", hint.text, hint.docs, tail))
 }
 
 pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
@@ -671,6 +679,7 @@ mod tests {
             HintCase::NotFoundProject,
             HintCase::Download,
             HintCase::SplitPartyMovedToScene,
+            HintCase::SplitPartyOnScene,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -784,12 +793,21 @@ mod tests {
     #[test]
     fn the_removed_field_hint_needs_all_three_keys() {
         let hint = removed_field_hint("prefab_catalog", "split", Some("PrefabComponents")).expect("sibling placement");
-        assert!(hint.contains("split / party moved to the scene as screen_layout"), "{hint}");
-        assert!(hint.ends_with("(see docs/20_data_formats.md, Removed: split/party on the player prefab)"), "{hint}");
+        assert!(hint.contains("split / party moved to the scene: write screen_layout:"), "{hint}");
+        assert!(hint.contains("(see docs/20_data_formats.md, Removed: split/party on the player prefab)"), "{hint}");
+        assert!(hint.ends_with("search prefabs.ron for split: and party:"), "{hint}");
         assert!(hint.is_ascii(), "the hint is ASCII: {hint}");
         assert_eq!(removed_field_hint("prefab_catalog", "party", Some("CameraConfig")).as_deref(), Some(hint.as_str()), "one text for both fields and both structs");
         // Each key on its own is not enough.
         assert!(removed_field_hint("", "split", Some("PrefabComponents")).is_none(), "wrong file kind (project file)");
+        assert!(removed_field_hint("scene", "split", Some("PrefabComponents")).is_none(), "a prefab struct in a scene file");
+        assert!(removed_field_hint("prefab_catalog", "split", Some("GameSceneV2")).is_none(), "a scene struct in a prefab file");
+        // The scene hint: file kind scene, found split/party, outer GameSceneV2 (only `validate` passes "scene").
+        let scene = removed_field_hint("scene", "split", Some("GameSceneV2")).expect("scene-level split");
+        assert!(scene.contains("write screen_layout:") && scene.contains("Camera layout (screen_layout)") && scene.is_ascii(), "{scene}");
+        assert_eq!(removed_field_hint("scene", "party", Some("GameSceneV2")).as_deref(), Some(scene.as_str()));
+        assert!(removed_field_hint("scene", "splitt", Some("GameSceneV2")).is_none());
+        assert!(removed_field_hint("scene", "split", Some("CameraConfig")).is_none(), "a camera_modes entry inside a scene gets no scene hint");
         assert!(removed_field_hint("state_machine_path", "split", Some("PrefabComponents")).is_none(), "wrong file kind (state machine)");
         assert!(removed_field_hint("prefab_catalog", "splitt", Some("PrefabComponents")).is_none(), "wrong field");
         assert!(removed_field_hint("prefab_catalog", "rules", Some("PrefabComponents")).is_none(), "wrong field");

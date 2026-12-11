@@ -124,6 +124,8 @@ fn load_one_player_scene(app: &mut App, camera_modes_ron: &str) {
 
 /// The `screen_layout:` of the scenes the helpers below build: the catalog helpers store the layout the test wants, and
 /// `add_scene` writes it into the scene (the layout is a scene field, never a prefab field).
+/// NOTE: the stored layout persists for the whole test: a second scene added later without its own `screen_layout`
+/// (a reload) inherits it, unlike a real scene file.
 #[derive(Resource, Default)]
 struct TestScreenLayout(Option<ScreenLayoutDef>);
 

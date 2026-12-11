@@ -854,7 +854,7 @@ pub fn spawn_scene_v2(
         let has_flycam = flycam_start.is_some();
         let is_split_screen = !has_flycam
             && player_configs.len() >= 2
-            && camera_layout.split.is_some();
+            && camera_layout.split().is_some();
 
         // Decide every player's slot now, once, in entity order (`PlayerSlots`): the authored `player_index` is only the request, a duplicate gets the
         // next free slot with a warning. Immediate and terrain-deferred players alike reserve here, before any of them spawns.
@@ -961,7 +961,7 @@ pub fn spawn_scene_v2(
                 // a flycam. Without this guard, the warning falsely claims removing the flycam
                 // "restores split-screen" when it would just produce a single-camera fallback.
                 if player_configs.len() >= 2
-                    && (camera_layout.split.is_some() || camera_layout.party.is_some())
+                    && (camera_layout.split().is_some() || camera_layout.party().is_some())
                 {
                     warn!(
                         "Scene has `screen_layout: Split(..)`/`Shared(..)`, but a \

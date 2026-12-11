@@ -238,6 +238,8 @@ fn test_view_box_system_is_noop_when_no_box_configured() {
 /// The `screen_layout:` of the scenes the helpers below build. The catalog helpers
 /// (`two_player_catalogs_with_split` / `n_player_catalogs_with_split`) take the layout the test wants and store it here;
 /// `add_scene` writes it into the scene (the layout is a scene field, never a prefab field).
+/// NOTE: the stored layout persists for the whole test: a second scene added later without its own `screen_layout`
+/// (a reload) inherits it, unlike a real scene file. Set it again, or clear it, before such a reload.
 #[derive(Resource, Default)]
 struct TestScreenLayout(Option<ScreenLayoutDef>);
 
@@ -4968,7 +4970,7 @@ fn pixel_world_stat_bar_def(stat_key: &str) -> WorldStatBarDef {
     }
 }
 
-/// Drives a scene load with 2 players (first player's `camera.split` set iff `split` is
+/// Drives a scene load with 2 players (the scene's `screen_layout` is `Split` iff `split` is
 /// `Some`) plus a third, non-player `test_stat_prop` entity carrying both `stat_label` and
 /// `world_stat_bar` (Ascii). Mirrors `two_player_catalogs_with_split`/`load_two_player_scene`
 /// above but adds the stat-widget prop needed to exercise Phase 4.
@@ -5106,8 +5108,8 @@ fn test_stat_widgets_stay_single_instance_in_non_split_scene() {
     );
 }
 
-/// Regression guard (debug-detective finding during Phase 4 review): a lone player whose
-/// prefab happens to carry a `camera.split` block (e.g. copy-pasted from a co-op prefab) must
+/// Regression guard (debug-detective finding during Phase 4 review): a lone player in a
+/// scene that happens to carry `screen_layout: Split(..)` (e.g. copy-pasted from a co-op scene) must
 /// NOT trigger rank duplication — `spawn_players_and_camera` itself falls back to a single
 /// full-window camera whenever fewer than 2 players are present, regardless of `split`, so the
 /// gate must check `player_configs.len() >= 2` too, not just `split.is_some()`.
@@ -5141,7 +5143,7 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    // Only ONE player entity ("p1"), despite its prefab carrying `camera.split`.
+    // Only ONE player entity ("p1"), despite the scene's `screen_layout: Split(..)`.
     let scene: GameSceneV2 = ron::de::from_str(r#"(
         schema_version: 2,
         entities: [
@@ -5167,7 +5169,7 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
     assert_eq!(
         label_ranks, vec![None],
         "a single-player scene must spawn exactly 1 stat label with no rank duplication, even \
-         though its prefab's camera.split block is set — matching spawn_players_and_camera's own \
+         though the scene's screen_layout is Split — matching spawn_players_and_camera's own \
          `entities.len() < 2` fallback to a single full-window camera"
     );
 }
@@ -8309,7 +8311,7 @@ fn test_terrain_deferred_scene_applies_the_scene_layout_when_the_terrain_is_read
     let pending: Vec<(Option<SplitOrientation>, bool)> = app.world_mut()
         .query::<&ironhold_core::runtime::PendingPlayerConfig>()
         .iter(app.world())
-        .map(|p| (p.1.split.as_ref().map(|s| s.orientation), p.1.split.as_ref().is_some_and(|s| s.own_viewport_only)))
+        .map(|p| (p.1.split().map(|s| s.orientation), p.1.split().is_some_and(|s| s.own_viewport_only)))
         .collect();
     assert_eq!(pending, vec![(Some(SplitOrientation::Horizontal), true)], "the pending component carries the scene's layout");
 

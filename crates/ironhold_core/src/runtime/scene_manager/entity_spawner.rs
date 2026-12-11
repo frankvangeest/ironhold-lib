@@ -420,7 +420,7 @@ pub fn drain_spawn_queue_system(
             if *ring_visibility == super::TargetRingVisibilityMode::OwnViewportOnly {
                 warn!(
                     "Action::Spawn spawned a `tags: [\"player\"]` prefab into a scene with \
-                     `split.own_viewport_only: true`, but this spawn path gets its own \
+                     `screen_layout: Split(own_viewport_only: true)`, but this spawn path gets its own \
                      full-window Orbit-mode camera with no ring-visibility layer — this player will see \
                      NO target rings at all (not even their own) until the scene reloads. Use \
                      hot-join (`Action::JoinPlayer`) to add players into an own_viewport_only \
@@ -772,8 +772,10 @@ pub(crate) fn spawn_players_and_camera(
         return;
     }
 
-    let split = layout.split.as_ref();
-    let party = layout.party.as_ref();
+    let split_def = layout.split();
+    let party_def = layout.party();
+    let split = split_def.as_ref();
+    let party = party_def.as_ref();
 
     if let Some(s) = split {
         if s.orientation == crate::schema::player::SplitOrientation::Grid && s.dynamic.is_some() {
@@ -954,7 +956,7 @@ pub(crate) fn spawn_players_and_camera(
         commands.insert_resource(crate::runtime::scene_manager::ActiveSplitSlotCount(None));
         commands.insert_resource(crate::runtime::scene_manager::TargetRingVisibilityMode::AllViewports);
         // `screen_layout: Single` is the deliberate one-camera form and does not warn.
-        if !layout.explicit {
+        if !layout.is_explicit() {
             warn!(
                 "Scene has {} players but no `screen_layout:` — falling back to a single \
                  Orbit-mode camera targeting only the first player. Add `screen_layout: \

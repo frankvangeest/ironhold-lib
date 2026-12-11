@@ -601,25 +601,31 @@ pub struct EntityFsmState {
 #[derive(Component)]
 pub struct PendingPlayerConfig(pub Vec<PlayerConfig>, pub SceneCameraLayout);
 
-/// The runtime form of the scene's `screen_layout:` (`GameSceneV2::screen_layout`): which local
-/// co-op camera layout `spawn_players_and_camera` builds. Never deserialized (hence not in
-/// `schema/`). `Single` and an omitted field both give `split: None, party: None`; only the
-/// omitted case warns when the scene has 2 or more players (`explicit` tells them apart).
+/// The scene's `screen_layout:` as `spawn_players_and_camera` receives it (`GameSceneV2::screen_layout`).
+/// `None` is an omitted field (warns on 2 or more players); `Some(Single)` is the deliberate, silent
+/// one-camera form. Holding the authored enum means "both split and party set" cannot exist.
 #[derive(Debug, Clone, Default)]
-pub struct SceneCameraLayout {
-    pub split: Option<crate::schema::player::SplitScreenDef>,
-    pub party: Option<crate::schema::player::PartyZoomDef>,
-    /// `true` when the scene wrote a `screen_layout:` (any variant, `Single` included).
-    pub explicit: bool,
-}
+pub struct SceneCameraLayout(pub Option<crate::schema::player::ScreenLayoutDef>);
 
 impl SceneCameraLayout {
     /// Builds the layout from the scene's `screen_layout:` field.
     pub fn from_scene(layout: Option<&crate::schema::player::ScreenLayoutDef>) -> Self {
-        match layout {
-            Some(def) => Self { split: def.split(), party: def.party(), explicit: true },
-            None => Self::default(),
-        }
+        Self(layout.cloned())
+    }
+
+    /// The split configuration; `Some` only for `Split`.
+    pub fn split(&self) -> Option<crate::schema::player::SplitScreenDef> {
+        self.0.as_ref().and_then(|l| l.split())
+    }
+
+    /// The shared-camera configuration; `Some` only for `Shared`.
+    pub fn party(&self) -> Option<crate::schema::player::PartyZoomDef> {
+        self.0.as_ref().and_then(|l| l.party())
+    }
+
+    /// `true` when the scene wrote a `screen_layout:` (any variant, `Single` included).
+    pub fn is_explicit(&self) -> bool {
+        self.0.is_some()
     }
 }
 
@@ -937,7 +943,6 @@ pub(crate) fn generate_cubemap(config: &crate::schema::GeneratedEnvironmentMapLi
     image
 }
 
-
 #[cfg(test)]
 mod scene_camera_layout_tests {
     use super::SceneCameraLayout;
@@ -946,9 +951,9 @@ mod scene_camera_layout_tests {
     #[test]
     fn omitted_and_single_both_give_no_layout_but_only_single_is_explicit() {
         let omitted = SceneCameraLayout::from_scene(None);
-        assert!(omitted.split.is_none() && omitted.party.is_none() && !omitted.explicit, "omitted warns on 2+ players");
+        assert!(omitted.split().is_none() && omitted.party().is_none() && !omitted.is_explicit(), "omitted warns on 2+ players");
         let single = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Single));
-        assert!(single.split.is_none() && single.party.is_none() && single.explicit, "Single is the deliberate, silent form");
+        assert!(single.split().is_none() && single.party().is_none() && single.is_explicit(), "Single is the deliberate, silent form");
     }
 
     #[test]
@@ -956,12 +961,12 @@ mod scene_camera_layout_tests {
         let split = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Split {
             orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: true,
         }));
-        assert!(split.explicit && split.party.is_none());
-        let s = split.split.expect("Split fills `split`");
+        assert!(split.is_explicit() && split.party().is_none());
+        let s = split.split().expect("Split fills `split`");
         assert!(s.orientation == SplitOrientation::Grid && s.own_viewport_only);
         let shared = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Shared { zoom_margin: 6.0, allow_manual_zoom: true }));
-        assert!(shared.explicit && shared.split.is_none());
-        let p = shared.party.expect("Shared fills `party`");
+        assert!(shared.is_explicit() && shared.split().is_none());
+        let p = shared.party().expect("Shared fills `party`");
         assert_eq!((p.zoom_margin, p.allow_manual_zoom), (6.0, true));
     }
 }

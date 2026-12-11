@@ -112,9 +112,13 @@ pub struct ValidateResult {
 
 // ── RON parsing ───────────────────────────────────────────────────────────────
 
+/// `file_kind` names what is being parsed (`"prefab_catalog"`, `"scene"`, or `""` for any other file) and keys the
+/// removed-field hint (`load_failure::removed_field_hint`), so a stray `split:` in a scene gets the scene hint and one in a
+/// prefab catalog the prefab hint, never the other way round.
 fn parse_file<T: serde::de::DeserializeOwned>(
     full_path: &Path,
     rel_path: &str,
+    file_kind: &str,
     results: &mut Vec<FileResult>,
 ) -> Option<T> {
     let content = match std::fs::read_to_string(full_path) {
@@ -134,14 +138,10 @@ fn parse_file<T: serde::de::DeserializeOwned>(
         }
         Err(e) => {
             let mut message = format!("line {}, col {}: {}", e.span.start.line, e.span.start.col, e.code);
-            // The same removed-field hint the error screen prints (`load_failure::removed_field_hint`,
-            // one source so the two texts cannot drift), keyed on the file kind: only a prefab catalog
-            // gets the split/party hint, a scene's `camera_modes:` entry with a stray `split:` does not.
-            let field = if std::any::type_name::<T>().ends_with("PrefabCatalog") { "prefab_catalog" } else { "" };
+            // The same removed-field hint the error screen prints (one source, so the two texts cannot drift).
             if let ron::Error::NoSuchStructField { found, outer, .. } = &e.code {
-                if let Some(hint) = removed_field_hint(field, found, outer.as_deref()) {
-                    message.push_str(&format!("
-  hint: {hint}"));
+                if let Some(hint) = removed_field_hint(file_kind, found, outer.as_deref()) {
+                    message.push_str(&format!("\n  hint: {hint}"));
                 }
             }
             results.push(FileResult { rel_path: rel_path.to_string(), errors: vec![message] });
@@ -153,13 +153,14 @@ fn parse_file<T: serde::de::DeserializeOwned>(
 fn try_parse<T: serde::de::DeserializeOwned>(
     project_dir: &Path,
     rel_path: &str,
+    file_kind: &str,
     results: &mut Vec<FileResult>,
 ) -> Option<T> {
     let full = project_dir.join(rel_path);
     if !full.exists() {
         return None;
     }
-    parse_file(&full, rel_path, results)
+    parse_file(&full, rel_path, file_kind, results)
 }
 
 /// Resolves a project catalog whose path comes from an optional `ProjectConfig` field --
@@ -194,7 +195,7 @@ fn load_configured_catalog<T: serde::de::DeserializeOwned>(
 ) -> Option<T> {
     match field {
         Some(path) => parse_configured_path(project_dir, path, field_name, results),
-        None => try_parse(project_dir, convention_path, results),
+        None => try_parse(project_dir, convention_path, field_name, results),
     }
 }
 
@@ -236,7 +237,7 @@ fn parse_configured_path<T: serde::de::DeserializeOwned>(
             errors: vec![format!("{field_name} {problem}")],
         });
     }
-    try_parse(project_dir, path, results)
+    try_parse(project_dir, path, field_name, results)
 }
 
 /// Checks whether `authored_path` (relative to `project_dir`) resolves to the exact same path a
@@ -739,7 +740,7 @@ fn discover_extra_scenes(
         if path_case_mismatch(project_dir, path).is_some() {
             continue;
         }
-        if let Some(scene) = try_parse::<GameSceneV2>(project_dir, path, file_results) {
+        if let Some(scene) = try_parse::<GameSceneV2>(project_dir, path, "scene", file_results) {
             scenes.push((path.to_string(), scene));
         }
     }
@@ -797,7 +798,7 @@ fn resolve_logic_files(
         // No .project.ron at all -- fall back to state_machine convention path.
         return ResolvedLogicFiles {
             state_machine: try_parse::<StateMachineAsset>(
-                project_dir, "logic/state_machine.ron", file_results,
+                project_dir, "logic/state_machine.ron", "state_machine", file_results,
             ),
             state_machine_source: "logic/state_machine.ron".to_string(),
         };
@@ -1483,7 +1484,13 @@ fn set_ui_visible_checks(
 
 /// The number of `tags: ["player"]` entities a scene places and whether it places a
 /// `tags: ["flycam"]` entity: the same tag rule the runtime uses to decide whether a scene
-/// is a co-op scene (`scene_loader.rs`). `join_prefab_keys` entries are not placed players.
+/// is a co-op scene (`scene_loader.rs`). `join_prefab_keys` entries are not placed players. A prefab
+/// tagged both `flycam` and `player` counts as a flycam (the runtime branches on the flycam tag first).
+///
+/// Known small difference from the runtime, deliberately not modelled: the runtime also skips a
+/// primitive-shaped player in a terrain scene and a player whose model key is missing from the asset
+/// catalog (neither spawns), while this counts them as placed players. `validate` reports those
+/// two cases with their own errors.
 fn scene_player_count(scene: &GameSceneV2, catalog: &PrefabCatalog) -> (usize, bool) {
     let mut players = 0;
     let mut has_flycam = false;
@@ -2091,6 +2098,30 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                     .to_string(),
                 error_type: "join_prefab_keys_without_grid",
             });
+        } else if has_join_entry && is_grid {
+            // Grid layout, but the runtime resets the split resources below 2 placed players and
+            // a flycam suppresses every player camera, so `ActiveSplitSlotCount` is never set and
+            // `join_check` refuses every join. Needs the prefab catalog to count placed players.
+            if let Some(catalog) = prefab_catalog {
+                let (players, has_flycam) = scene_player_count(scene, catalog);
+                if players < 2 || has_flycam {
+                    let why = if has_flycam {
+                        "a flycam entity suppresses every player camera"
+                    } else {
+                        "the scene places fewer than 2 players"
+                    };
+                    errors.push(CrossFileError {
+                        source_file: scene_path.clone(),
+                        message: format!(
+                            "join_prefab_keys is set on a Grid split, but {why}, so no player can ever \
+                             join: a hot join needs the scene to start with 2 or more placed players \
+                             (no flycam) in a `Split(orientation: Grid, ..)` layout; place 2 players in \
+                             `entities:` or remove join_prefab_keys"
+                        ),
+                        error_type: "join_prefab_keys_not_joinable",
+                    });
+                }
+            }
         }
         if let Some(ScreenLayoutDef::Split { orientation: SplitOrientation::Grid, dynamic: Some(_), .. }) =
             &scene.screen_layout
@@ -4480,11 +4511,16 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
             // Fewer than 2 placed players: the runtime resets the split resources and spawns one
             // camera (players from `Action::Spawn` get a full-window camera each).
             if players < 2 && !has_flycam {
+                let advice = if scene.join_prefab_keys.iter().any(|k| k.is_some()) {
+                    "join_prefab_keys need 2 placed players in a `Split(orientation: Grid, ..)` layout to ever be used"
+                } else {
+                    "use `Single` or remove the field"
+                };
                 warnings.push(StrictWarning {
                     source_file: scene_path.clone(),
                     message: format!(
                         "scene {:?} has `screen_layout: {name}(..)` but fewer than 2 players -- the \
-                         runtime ignores the layout below 2 players; use `Single` or remove the field",
+                         runtime ignores the layout below 2 players; {advice}",
                         scene.name
                     ),
                     kind: "screen_layout_needs_two_players",
@@ -5055,7 +5091,7 @@ fn do_validate(project_dir: &Path, strict: bool) -> ValidationRun {
     let mut file_results: Vec<FileResult> = Vec::new();
 
     let project_config: Option<ProjectConfig> = find_project_ron(project_dir)
-        .and_then(|name| try_parse(project_dir, &name, &mut file_results));
+        .and_then(|name| try_parse(project_dir, &name, "project", &mut file_results));
 
     // asset_catalog/prefab_catalog/stats_path/items_path are all ProjectConfig-configured paths
     // (see load_configured_catalog's doc comment) -- every shipped project happens to set the
@@ -5107,7 +5143,7 @@ fn do_validate(project_dir: &Path, strict: bool) -> ValidationRun {
     let mut scenes: Vec<(String, GameSceneV2)> = Vec::new();
     for path in glob_dir(project_dir, "scenes", ".scene.ron") {
         let r = rel(project_dir, &path);
-        if let Some(scene) = parse_file::<GameSceneV2>(&path, &r, &mut file_results) {
+        if let Some(scene) = parse_file::<GameSceneV2>(&path, &r, "scene", &mut file_results) {
             scenes.push((r, scene));
         }
     }
@@ -5128,7 +5164,7 @@ fn do_validate(project_dir: &Path, strict: bool) -> ValidationRun {
     let mut behaviors: Vec<(String, StateMachineAsset)> = Vec::new();
     for path in glob_dir(project_dir, "behaviors", ".behavior.ron") {
         let r = rel(project_dir, &path);
-        if let Some(b) = parse_file::<StateMachineAsset>(&path, &r, &mut file_results) {
+        if let Some(b) = parse_file::<StateMachineAsset>(&path, &r, "state_machine", &mut file_results) {
             // Validate each behavior file
             if let Err(e) = b.validate() {
                 file_results.push(FileResult {
@@ -5143,7 +5179,7 @@ fn do_validate(project_dir: &Path, strict: bool) -> ValidationRun {
     let mut dialogues: Vec<(String, DialogueDef)> = Vec::new();
     for path in glob_dir(project_dir, "dialogues", ".dialogue.ron") {
         let r = rel(project_dir, &path);
-        if let Some(d) = parse_file::<DialogueDef>(&path, &r, &mut file_results) {
+        if let Some(d) = parse_file::<DialogueDef>(&path, &r, "dialogue", &mut file_results) {
             dialogues.push((r, d));
         }
     }
