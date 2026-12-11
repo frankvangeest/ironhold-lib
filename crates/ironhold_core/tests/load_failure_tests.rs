@@ -306,3 +306,64 @@ fn the_panel_lists_three_in_full_then_short_lines_then_a_count() {
     assert!(!texts.iter().any(|t| t.contains("f6.ron")));
     assert!(texts.contains(&"+2 more, see the browser console"), "{texts:?}");
 }
+
+#[test]
+fn every_panel_line_reaches_the_spawned_ui_including_the_footer() {
+    // panel_lines() only produces the list; this checks what OnEnter(LoadFailed) really spawns under the panel: the footer,
+    // a hint, a "named by" line, a still-loading entry and the "+N more" line must all be Text entities in the hierarchy.
+    let mut app = setup_test_app();
+    let entry = |i: usize, kind: FailureKind| LoadFailureEntry {
+        what: "asset catalog",
+        field: "asset_catalog",
+        path: format!("assets/projects/demo/f{i}.ron"),
+        kind,
+        line_col: None,
+        message: if kind == FailureKind::StillLoading { STILL_LOADING_TEXT.to_string() } else { "file not found".to_string() },
+        hint: (kind == FailureKind::NotFound).then(|| "a hint (see docs/x)".to_string()),
+    };
+    let mut entries: Vec<LoadFailureEntry> = (0..6).map(|i| entry(i, FailureKind::NotFound)).collect();
+    entries.push(entry(6, FailureKind::StillLoading));
+    entries.push(entry(7, FailureKind::StillLoading));
+    let failure = LoadFailure { entries, project: ProjectContext::new("projects/demo", "projects/demo/demo.project.ron") };
+    let expected: Vec<String> = panel_lines(&failure).into_iter().map(|(_, t)| t).collect();
+    assert!(expected.iter().any(|t| t == "Optional: ironhold validate assets/projects/demo checks every file at once."));
+    assert!(expected.iter().any(|t| t.starts_with("+2 more")));
+    assert!(expected.iter().any(|t| t.starts_with("named by")));
+    assert!(expected.iter().any(|t| t.starts_with("a hint")));
+
+    // The harness project does not exist and would report its own failure from LoadingProject: leave that state first.
+    app.update(); // Startup runs and queues LoadingProject
+    support::force_app_state(&mut app, AppState::InGame);
+    app.world_mut().insert_resource(failure);
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadFailed);
+    app.update();
+    app.update();
+
+    // Only Text entities that sit under the LoadFailurePanel root count.
+    let world = app.world_mut();
+    let panel: Vec<Entity> = {
+        let mut q = world.query::<(Entity, &Name)>();
+        q.iter(world).filter(|(_, n)| n.as_str() == "LoadFailurePanel").map(|(e, _)| e).collect()
+    };
+    assert_eq!(panel.len(), 1);
+    let mut q = world.query::<(Entity, &Text)>();
+    let mut spawned: Vec<String> = Vec::new();
+    for (e, t) in q.iter(world) {
+        let mut cur = e;
+        let mut under = false;
+        while let Some(parent) = world.get::<ChildOf>(cur) {
+            cur = parent.parent();
+            if cur == panel[0] {
+                under = true;
+                break;
+            }
+        }
+        if under {
+            spawned.push(t.0.clone());
+        }
+    }
+    let mut want = expected.clone();
+    want.sort();
+    spawned.sort();
+    assert_eq!(spawned, want, "every panel line must be a Text under the panel root, none dropped");
+}

@@ -549,8 +549,11 @@ pub fn spawn_load_failure_panel(
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
+                // Top-aligned, not centred: if the text is ever taller than the screen only the bottom is cut, never the
+                // title and the fix-and-reload line.
+                justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Center,
+                padding: UiRect::top(Val::Vh(4.0)),
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -563,10 +566,11 @@ pub fn spawn_load_failure_panel(
                 Name::new("LoadFailureText"),
                 Node {
                     width: Val::Percent(90.0),
-                    max_height: Val::Percent(96.0),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Percent(1.5),
-                    overflow: Overflow::clip(),
+                    // Viewport units, not percent: a percent margin or gap is resolved against the parent's width and was
+                    // left out of this column's auto height, so the column came out shorter than its content and its own
+                    // `overflow: clip` hid the last line (the footer). No clip and no max height here: the root clips.
+                    row_gap: Val::Vh(1.2),
                     ..default()
                 },
             ))
@@ -581,7 +585,7 @@ pub fn spawn_load_failure_panel(
                     // A path has no spaces to wrap at: break it by character; prose wraps at words.
                     let linebreak = if kind == PanelLineKind::Path { LineBreak::AnyCharacter } else { LineBreak::WordOrCharacter };
                     // A gap above each entry's path line (and the footer) so entries do not run together.
-                    let top = if matches!(kind, PanelLineKind::Path | PanelLineKind::Footer) { Val::Percent(3.0) } else { Val::Px(0.0) };
+                    let top = if matches!(kind, PanelLineKind::Path | PanelLineKind::Footer) { Val::Vh(3.0) } else { Val::Px(0.0) };
                     col.spawn((
                         Text::new(text),
                         TextFont { font_size, ..default() },
