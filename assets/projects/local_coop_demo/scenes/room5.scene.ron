@@ -24,6 +24,23 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // Dynamic split-screen (see below).
+  screen_layout: Split(
+    orientation: Vertical,
+    // Dynamic split: starts merged into one shared camera, splits once the players are further
+    // apart than split_distance, merges again below merge_distance. `orientation` is only a
+    // tie-break hint for the rare frame where the players are equally separated on both axes;
+    // the live split axis follows their actual relative position.
+    dynamic: (
+      split_distance: 12.0,
+      merge_distance: 5.0,
+      merged_zoom_margin: 3.0,
+      merged_allow_manual_zoom: false,
+    ),
+  ),
+
   entities: [
 
     (
@@ -36,8 +53,9 @@
       ),
     ),
 
-    // player_p1_dynamic MUST be first — its `camera.split.dynamic` block is the sole switch for
-    // dynamic split-screen (same "first player wins" rule as `party`/fixed `split` elsewhere).
+    // Dynamic split-screen is the `screen_layout` field above, not this prefab (the `_dynamic`
+    // suffix is a leftover name until the S1b-1 seat collapse; the merged camera's tuning still
+    // comes from player_p1_dynamic, the first player).
     // Players spawn close together (distance 3.0, comfortably below merge_distance 5.0) so the
     // scene unambiguously starts merged — walk apart past split_distance (12.0) to see it split.
     (

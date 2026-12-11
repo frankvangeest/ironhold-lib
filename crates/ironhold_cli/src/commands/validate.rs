@@ -9,12 +9,13 @@ use ironhold_core::schema::catalog::{
 use ironhold_core::schema::backend::BackendConfig;
 use ironhold_core::schema::items::ItemCatalog;
 use ironhold_core::schema::scene_v2::{ui_layout_diagnostics, walk_ui_nodes, GameSceneV2, UiDiagnosticSeverity, UiNodeDef};
-use ironhold_core::schema::player::{CameraConfig, InputMap};
+use ironhold_core::schema::player::{CameraConfig, InputMap, ScreenLayoutDef, SplitOrientation};
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
 use ironhold_core::schema::{Action, ModelFixesAsset, ProjectConfig, StateMachineAsset};
 use ironhold_core::runtime::scene_manager::entity_spawner::default_camera_config;
+use ironhold_core::runtime::scene_manager::load_failure::removed_field_hint;
 
 use super::utils::{find_project_ron, glob_dir, rel, ron_from_str};
 use crate::output::OutputMode;
@@ -132,10 +133,18 @@ fn parse_file<T: serde::de::DeserializeOwned>(
             Some(val)
         }
         Err(e) => {
-            results.push(FileResult {
-                rel_path: rel_path.to_string(),
-                errors: vec![format!("line {}, col {}: {}", e.span.start.line, e.span.start.col, e.code)],
-            });
+            let mut message = format!("line {}, col {}: {}", e.span.start.line, e.span.start.col, e.code);
+            // The same removed-field hint the error screen prints (`load_failure::removed_field_hint`,
+            // one source so the two texts cannot drift), keyed on the file kind: only a prefab catalog
+            // gets the split/party hint, a scene's `camera_modes:` entry with a stray `split:` does not.
+            let field = if std::any::type_name::<T>().ends_with("PrefabCatalog") { "prefab_catalog" } else { "" };
+            if let ron::Error::NoSuchStructField { found, outer, .. } = &e.code {
+                if let Some(hint) = removed_field_hint(field, found, outer.as_deref()) {
+                    message.push_str(&format!("
+  hint: {hint}"));
+                }
+            }
+            results.push(FileResult { rel_path: rel_path.to_string(), errors: vec![message] });
             None
         }
     }
@@ -409,47 +418,6 @@ fn check_texture_key(
     }
 }
 
-/// `split`/`party` authored INSIDE a `camera_mode: Orbit(...)` payload (instead of as siblings of
-/// `camera_mode` under `components:`) parse fine but are never read (`entity_spawner.rs`'s
-/// spawn-time match arm) -- a hard error, since there is no legitimate reason to author them
-/// there and no fallback makes it work anyway. Shared between prefab-authored `camera_mode:` and
-/// a scene's `camera_modes:` registry entries; `registry` selects which remedy is actually
-/// authorable at the call site -- a registry entry has no `components:` block and cannot author
-/// `split`/`party` in any form, so its remedy is "delete them," not "move them."
-///
-/// **Known non-coverage, deliberately not fixed here:** `split`/`party` only exist as fields on
-/// `CameraConfig` (the `Orbit` payload); `Follow`/`FirstPerson`/`Fixed`/`Flycam`'s own payload
-/// structs have no such fields and none of the five carry `#[serde(deny_unknown_fields)]`, so the
-/// identical mistake authored inside any of those four variants is silently dropped by serde
-/// *before* this function -- or any other post-parse check -- ever sees it. Closing that requires
-/// a schema-level decision (adding `deny_unknown_fields` to four more structs, a breaking change
-/// for any project currently relying on the silent drop), not a validate.rs addition; logged to
-/// `planning/claude_suggestions.md` rather than attempted here.
-fn camera_mode_nested_split_party_problem(
-    mode: &CameraModeDef,
-    context: &str,
-    registry: bool,
-) -> Option<(String, &'static str)> {
-    let CameraModeDef::Orbit(cfg) = mode else { return None };
-    if cfg.split.is_none() && cfg.party.is_none() {
-        return None;
-    }
-    let remedy = if registry {
-        "delete them -- `split`/`party` are authored on a player prefab's `components:` block, \
-         never inside a `camera_modes:` registry preset, which has no such concept at all"
-    } else {
-        "they must be siblings of `camera_mode`, e.g. \
-         `components: (camera_mode: Orbit(...), split: (...))`"
-    };
-    Some((
-        format!(
-            "{context}: `split`/`party` authored INSIDE `camera_mode: Orbit(...)` are never read \
-             and have no effect — {remedy}"
-        ),
-        "camera_mode_nested_split_party",
-    ))
-}
-
 /// A `Fixed(...)` camera mode with both `look_at`/`look_at_entity` set, or neither, only warned
 /// at runtime for prefab-authored `camera_mode:` (`entity_spawner.rs`'s spawn-time match arm) --
 /// no `ironhold_cli validate` counterpart at either the prefab or the `camera_modes:` registry
@@ -491,7 +459,7 @@ fn camera_mode_fixed_look_at_problem(mode: &CameraModeDef, context: &str) -> Opt
 
 /// Unrecognized string-vocabulary/key fields inside a `CameraModeDef` payload -- shared between
 /// prefab-authored `camera_mode:` and a scene's `camera_modes:` registry entries, same pattern as
-/// `camera_mode_nested_split_party_problem`/`camera_mode_fixed_look_at_problem` above. Two
+/// `camera_mode_fixed_look_at_problem` above. Two
 /// payload types have fields whose runtime parser only ever `warn!`s and silently substitutes a
 /// default on an unrecognized value, with no `ironhold_cli validate` counterpart until now:
 /// `Orbit(CameraConfig)`'s `orbit_button`/`character_rotate_button` (`parse_orbit_button`, valid:
@@ -1513,6 +1481,23 @@ fn set_ui_visible_checks(
 
 // ── Cross-file checks ─────────────────────────────────────────────────────────
 
+/// The number of `tags: ["player"]` entities a scene places and whether it places a
+/// `tags: ["flycam"]` entity: the same tag rule the runtime uses to decide whether a scene
+/// is a co-op scene (`scene_loader.rs`). `join_prefab_keys` entries are not placed players.
+fn scene_player_count(scene: &GameSceneV2, catalog: &PrefabCatalog) -> (usize, bool) {
+    let mut players = 0;
+    let mut has_flycam = false;
+    for entity in &scene.entities {
+        let Some(prefab) = catalog.prefabs.get(&entity.prefab) else { continue };
+        if prefab.is_flycam() {
+            has_flycam = true;
+        } else if prefab.is_player() {
+            players += 1;
+        }
+    }
+    (players, has_flycam)
+}
+
 fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     let LoadedProject {
         project_dir, project_config, asset_catalog, prefab_catalog, stat_catalog, item_catalog,
@@ -2059,6 +2044,65 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                     });
                 }
             }
+        }
+    }
+
+    // The scene's `screen_layout:` (S1b-2): the co-op camera layout moved from the first player's
+    // prefab to the scene. Three checks that need the scene alone plus the player count:
+    //  * `missing_screen_layout`: 2 or more players and no layout. The runtime falls back to ONE
+    //    camera on the first player with a warning; that is never what a co-op scene wants, and
+    //    `screen_layout: Single` is the deliberate form. A flycam scene is exempt (spectator mode
+    //    suppresses every player camera), and `join_prefab_keys` entries do not count as players.
+    //  * `join_prefab_keys_without_grid`: a hot join only ever happens on a `Split(orientation:
+    //    Grid)` scene (`join_check` keys on `ActiveSplitSlotCount`), so entries on any other
+    //    layout can never be used.
+    //  * `grid_with_dynamic`: dynamic split is always 2-way; with `Grid` the runtime ignores the
+    //    grid and warns.
+    if let Some(catalog) = prefab_catalog {
+        for (scene_path, scene) in scenes {
+            let (players, has_flycam) = scene_player_count(scene, catalog);
+            if players >= 2 && !has_flycam && scene.screen_layout.is_none() {
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "scene {:?} has {} players but no screen_layout; write screen_layout: \
+                         Split(orientation: Vertical) (one viewport each), Shared(zoom_margin: \
+                         6.0) (one shared camera) or Single (one camera on purpose)",
+                        scene.name, players
+                    ),
+                    error_type: "missing_screen_layout",
+                });
+            }
+        }
+    }
+    for (scene_path, scene) in scenes {
+        let has_join_entry = scene.join_prefab_keys.iter().any(|k| k.is_some());
+        let is_grid = matches!(
+            &scene.screen_layout,
+            Some(ScreenLayoutDef::Split { orientation: SplitOrientation::Grid, .. })
+        );
+        if has_join_entry && !is_grid {
+            errors.push(CrossFileError {
+                source_file: scene_path.clone(),
+                message: "join_prefab_keys is set, but the scene has no `screen_layout: \
+                          Split(orientation: Grid, ..)` -- a hot join only ever happens on a \
+                          Grid split, so no player can ever join; add the Grid layout or remove \
+                          join_prefab_keys"
+                    .to_string(),
+                error_type: "join_prefab_keys_without_grid",
+            });
+        }
+        if let Some(ScreenLayoutDef::Split { orientation: SplitOrientation::Grid, dynamic: Some(_), .. }) =
+            &scene.screen_layout
+        {
+            errors.push(CrossFileError {
+                source_file: scene_path.clone(),
+                message: "screen_layout: Split(orientation: Grid, dynamic: ..) -- dynamic split is \
+                          always a 2-way merge/split, so the runtime ignores the grid; remove \
+                          `dynamic` for a static Grid, or use orientation: Vertical/Horizontal"
+                    .to_string(),
+                error_type: "grid_with_dynamic",
+            });
         }
     }
 
@@ -2854,17 +2898,6 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
             // mistake worded for its own failure mode, not this one).
             if def.is_player() {
                 if let Some(mode) = &def.components.camera_mode {
-                    if let Some((message, error_type)) = camera_mode_nested_split_party_problem(
-                        mode,
-                        &format!("prefab {key:?}: camera_mode"),
-                        false,
-                    ) {
-                        errors.push(CrossFileError {
-                            source_file: "prefabs/prefabs.ron".to_string(),
-                            message,
-                            error_type,
-                        });
-                    }
                     // `Party(_)` authored directly on a player prefab has no meaning for a single
                     // player -- `entity_spawner.rs`'s `resolve_orbit_config_for_multiplayer` warns
                     // and silently falls back to Orbit at runtime. The `camera_modes:` registry
@@ -2877,8 +2910,8 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                                 "prefab {key:?}: camera_mode: Party(...) has no meaning on a \
                                  single player prefab -- the runtime silently falls back to Orbit \
                                  at spawn time. Use camera_mode: Orbit(...) directly, or author \
-                                 Party framing via the scene's own party:/split.dynamic fields \
-                                 instead"
+                                 Party framing via the scene's screen_layout: Shared(..) / \
+                                 Split(dynamic: ..) instead"
                             ),
                             error_type: "unsupported_prefab_camera_mode",
                         });
@@ -3103,13 +3136,6 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                         });
                     }
                 }
-            }
-            if let Some((message, error_type)) = camera_mode_nested_split_party_problem(
-                mode,
-                &format!("camera_modes: preset {key:?}"),
-                true,
-            ) {
-                errors.push(CrossFileError { source_file: scene_path.clone(), message, error_type });
             }
             for (message, error_type) in camera_mode_vocab_problems(
                 mode, &format!("camera_modes: preset {key:?}"),
@@ -4403,9 +4429,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     // A `Fixed(...)` camera_mode with both look_at/look_at_entity set, or neither, is working
     // (not broken) either way -- see `camera_mode_fixed_look_at_problem`'s doc comment -- so this
-    // is `--strict` advisory, unlike the always-on `camera_mode_nested_split_party` check in
-    // `cross_file_checks`. Same player-tagged gate as that check, for the same reason (the
-    // runtime never reads `camera_mode` on an untagged or flycam-tagged prefab).
+    // is `--strict` advisory. Player-tagged gate, because the runtime never reads `camera_mode` on
+    // an untagged or flycam-tagged prefab.
     if let Some(catalog) = prefab_catalog {
         let mut keys: Vec<&String> = catalog.prefabs.keys().collect();
         keys.sort();
@@ -4435,6 +4460,35 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                 camera_mode_fixed_look_at_problem(mode, &format!("camera_modes: preset {key:?}"))
             {
                 warnings.push(StrictWarning { source_file: scene_path.clone(), message, kind });
+            }
+        }
+    }
+
+    // A `Split` or `Shared` screen layout on a scene with fewer than 2 players does nothing: the
+    // runtime resets the split resources and spawns one camera when it places fewer than 2
+    // players, silently. `--strict` advisory; `Single` is fine on any scene. Skipped for a flycam
+    // scene and for a scene with no prefab catalog to count players against.
+    if let Some(catalog) = prefab_catalog {
+        for (scene_path, scene) in scenes {
+            let Some(layout) = &scene.screen_layout else { continue };
+            let name = match layout {
+                ScreenLayoutDef::Split { .. } => "Split",
+                ScreenLayoutDef::Shared { .. } => "Shared",
+                ScreenLayoutDef::Single => continue,
+            };
+            let (players, has_flycam) = scene_player_count(scene, catalog);
+            // Fewer than 2 placed players: the runtime resets the split resources and spawns one
+            // camera (players from `Action::Spawn` get a full-window camera each).
+            if players < 2 && !has_flycam {
+                warnings.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "scene {:?} has `screen_layout: {name}(..)` but fewer than 2 players -- the \
+                         runtime ignores the layout below 2 players; use `Single` or remove the field",
+                        scene.name
+                    ),
+                    kind: "screen_layout_needs_two_players",
+                });
             }
         }
     }

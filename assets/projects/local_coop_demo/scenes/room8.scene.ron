@@ -55,6 +55,11 @@
     "South": "join",
   },
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // Grid split-screen; Grid is also what lets Action::JoinPlayer add P3 and P4 live (join_prefab_keys above).
+  screen_layout: Split(orientation: Grid),
+
   entities: [
 
     (
@@ -67,8 +72,8 @@
       ),
     ),
 
-    // player_p1_grid MUST be first — its `camera.split` block (orientation: Grid) is the sole
-    // switch for split-screen (same "first player wins" rule as room6/room7). Only 2 players are
+    // Split-screen is the `screen_layout` field above (orientation: Grid, same as room6), not
+    // this prefab; Grid is also what makes the hot join below possible. Only 2 players are
     // scene-authored; slots 2/3 are filled live by Action::JoinPlayer.
     (
       id: "player_01",

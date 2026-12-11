@@ -60,6 +60,11 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // Vertical split-screen: one viewport (left / right) per player.
+  screen_layout: Split(orientation: Vertical),
+
   entities: [
 
     (
@@ -72,9 +77,8 @@
       ),
     ),
 
-    // player_p1_split MUST be first — its `camera.split` block is the sole switch for
-    // vertical split-screen (same "first player wins" rule as `party` in the other rooms).
-    // Unlike `party` scenes, BOTH players' own `camera` blocks matter here — each gets a real,
+    // Vertical split-screen is the `screen_layout` field above, not this prefab. Unlike a
+    // `Shared` scene, BOTH players' own `camera` blocks matter here — each gets a real,
     // independent OrbitCamera from their own config, not just the first player's.
     (
       id: "player_01",

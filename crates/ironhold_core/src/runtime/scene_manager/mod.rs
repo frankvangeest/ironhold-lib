@@ -208,8 +208,8 @@ pub struct LoadedTargetHud(pub Option<crate::schema::scene_v2::TargetHudDef>);
 #[derive(Resource, Default)]
 pub struct ActiveViewBox(pub Option<(f32, f32, f32, f32)>);
 
-/// Active local co-op split-screen orientation for the current scene, resolved from the first
-/// player's `CameraConfig.split`. `None` means no split-screen — `split_screen_viewport_system`
+/// Active local co-op split-screen orientation for the current scene, resolved from the scene's
+/// `screen_layout: Split(..)`. `None` means no split-screen — `split_screen_viewport_system`
 /// early-exits silently. Populated by `spawn_players_and_camera` (the same function that decides
 /// party vs. split vs. single-camera fallback, so that decision lives in exactly one place);
 /// cleared on full `LoadScene` as a safety net for scenes with 0-1 players that never call it.
@@ -219,8 +219,8 @@ pub struct ActiveViewBox(pub Option<(f32, f32, f32, f32)>);
 #[derive(Resource, Default)]
 pub struct ActiveSplitScreen(pub Option<crate::schema::player::SplitOrientation>);
 
-/// Active local co-op dynamic-split tuning for the current scene, resolved from the first
-/// player's `CameraConfig.split.dynamic`. `None` means dynamic split is off (Stage 3/4 fixed
+/// Active local co-op dynamic-split tuning for the current scene, resolved from the scene's
+/// `screen_layout: Split(dynamic: ..)`. `None` means dynamic split is off (Stage 3/4 fixed
 /// orientation, or no split at all) — `dynamic_split_screen_system` early-exits silently.
 /// Populated by `spawn_players_and_camera`, same as `ActiveSplitScreen`; cleared on full
 /// `LoadScene`. Unlike `ActiveSplitScreen`, this is never rewritten after scene load — it's the
@@ -239,8 +239,8 @@ pub struct DynamicSplitConfig(pub Option<crate::schema::player::DynamicSplitDef>
 pub struct ActiveSplitSlotCount(pub Option<u32>);
 
 /// Whether target-indicator rings are visible in every split viewport (today's default) or only
-/// in their owning player's own viewport, resolved from the first player's
-/// `CameraConfig.split.own_viewport_only`. Populated by `spawn_players_and_camera` alongside
+/// in their owning player's own viewport, resolved from the scene's
+/// `screen_layout: Split(own_viewport_only: ..)`. Populated by `spawn_players_and_camera` alongside
 /// `ActiveSplitScreen`, for every scene (including single-player/party-only, so
 /// `target_indicator_system` never hits a missing-resource panic); cleared to `AllViewports` on
 /// full `LoadScene`. Read by `target_indicator_system` to decide whether a newly-spawned ring
@@ -594,9 +594,34 @@ pub struct EntityFsmState {
 
 /// Holds all `tags: ["player"]` GLB player configs for a scene whose player spawn is delayed
 /// until terrain generation completes. A `Vec` (not a single `PlayerConfig`) so local co-op
-/// scenes (2+ players) work the same whether or not the scene has terrain.
+/// scenes (2+ players) work the same whether or not the scene has terrain. The second field is
+/// the scene's camera layout, parked here (a `LevelEntity` component, never a resource) so a
+/// second `LoadScene` issued before the terrain is ready tears it down with the scene instead of
+/// leaking it into the next one.
 #[derive(Component)]
-pub struct PendingPlayerConfig(pub Vec<PlayerConfig>);
+pub struct PendingPlayerConfig(pub Vec<PlayerConfig>, pub SceneCameraLayout);
+
+/// The runtime form of the scene's `screen_layout:` (`GameSceneV2::screen_layout`): which local
+/// co-op camera layout `spawn_players_and_camera` builds. Never deserialized (hence not in
+/// `schema/`). `Single` and an omitted field both give `split: None, party: None`; only the
+/// omitted case warns when the scene has 2 or more players (`explicit` tells them apart).
+#[derive(Debug, Clone, Default)]
+pub struct SceneCameraLayout {
+    pub split: Option<crate::schema::player::SplitScreenDef>,
+    pub party: Option<crate::schema::player::PartyZoomDef>,
+    /// `true` when the scene wrote a `screen_layout:` (any variant, `Single` included).
+    pub explicit: bool,
+}
+
+impl SceneCameraLayout {
+    /// Builds the layout from the scene's `screen_layout:` field.
+    pub fn from_scene(layout: Option<&crate::schema::player::ScreenLayoutDef>) -> Self {
+        match layout {
+            Some(def) => Self { split: def.split(), party: def.party(), explicit: true },
+            None => Self::default(),
+        }
+    }
+}
 
 /// Stores the scene's tonemapping alongside `PendingPlayerConfig` for the terrain-delayed
 /// player spawn path. `spawn_player_when_terrain_ready` reads this to apply the correct
@@ -910,4 +935,33 @@ pub(crate) fn generate_cubemap(config: &crate::schema::GeneratedEnvironmentMapLi
     });
 
     image
+}
+
+
+#[cfg(test)]
+mod scene_camera_layout_tests {
+    use super::SceneCameraLayout;
+    use crate::schema::player::{ScreenLayoutDef, SplitOrientation};
+
+    #[test]
+    fn omitted_and_single_both_give_no_layout_but_only_single_is_explicit() {
+        let omitted = SceneCameraLayout::from_scene(None);
+        assert!(omitted.split.is_none() && omitted.party.is_none() && !omitted.explicit, "omitted warns on 2+ players");
+        let single = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Single));
+        assert!(single.split.is_none() && single.party.is_none() && single.explicit, "Single is the deliberate, silent form");
+    }
+
+    #[test]
+    fn split_and_shared_fill_exactly_one_side() {
+        let split = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Split {
+            orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: true,
+        }));
+        assert!(split.explicit && split.party.is_none());
+        let s = split.split.expect("Split fills `split`");
+        assert!(s.orientation == SplitOrientation::Grid && s.own_viewport_only);
+        let shared = SceneCameraLayout::from_scene(Some(&ScreenLayoutDef::Shared { zoom_margin: 6.0, allow_manual_zoom: true }));
+        assert!(shared.explicit && shared.split.is_none());
+        let p = shared.party.expect("Shared fills `party`");
+        assert_eq!((p.zoom_margin, p.allow_manual_zoom), (6.0, true));
+    }
 }

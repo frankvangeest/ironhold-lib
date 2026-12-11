@@ -25,6 +25,12 @@
   // Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // One shared camera frames both players; the radius follows their distance (zoom_margin is the
+  // extra room beyond the raw separation).
+  screen_layout: Shared(zoom_margin: 6.0),
+
   entities: [
 
     (
@@ -37,8 +43,9 @@
       ),
     ),
 
-    // player_p1 MUST be first among the two `tags: ["player"]` entities below —
-    // its `camera.party` block is what local co-op reads for the shared camera.
+    // player_p1 stays first among the two `tags: ["player"]` entities below: the shared camera's
+    // tuning (offset, radii, zoom speed) comes from the first player's prefab until the S1b-1
+    // seat collapse. The layout itself is the `screen_layout` field above.
     (
       id: "player_01",
       prefab: "player_p1",

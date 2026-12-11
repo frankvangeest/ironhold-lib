@@ -1,0 +1,25 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "p1": (
+            kind: Primitive,
+            shape: Cuboid,
+            components: ( tags: ["player"] ),
+            primitive: ( radius: 0.4, height: 1.8 ),
+        ),
+        "p2": (
+            kind: Primitive,
+            shape: Cuboid,
+            player_index: 1,
+            components: ( tags: ["player"] ),
+            primitive: ( radius: 0.4, height: 1.8 ),
+        ),
+        "p3": (
+            kind: Primitive,
+            shape: Cuboid,
+            player_index: 2,
+            components: ( tags: ["player"] ),
+            primitive: ( radius: 0.4, height: 1.8 ),
+        ),
+    },
+)

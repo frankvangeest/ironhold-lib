@@ -1746,7 +1746,7 @@ impl JoinRefusal {
     /// The text for the warning.
     pub fn text(self) -> String {
         match self {
-            JoinRefusal::NotGrid => "the current scene is not Grid-split: party, dynamic, Vertical/Horizontal split and single-camera scenes don't support hot-join in v1".to_string(),
+            JoinRefusal::NotGrid => "the current scene is not Grid-split: Shared, dynamic, Vertical/Horizontal split and single-camera scenes don't support hot-join in v1".to_string(),
             JoinRefusal::ViewportCap => format!("the viewport cap (MAX_SPLIT_PLAYERS {MAX_SPLIT_PLAYERS}) is reached"),
             JoinRefusal::NoFreeEntry => "no free player slot has a join_prefab_keys entry (add an entry for a free slot to enable joining)".to_string(),
         }

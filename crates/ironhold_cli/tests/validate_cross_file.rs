@@ -1077,29 +1077,31 @@ fn camera_mode_valid_registry_and_reference_exits_0() {
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
 }
 
+const REMOVED_HINT: &str = "split / party moved to the scene as screen_layout";
+const REMOVED_HINT_DOCS: &str = "docs/20_data_formats.md, Removed: split/party on the player prefab";
+
 #[test]
 fn camera_mode_nested_split_in_prefab_exits_1() {
-    // `split:` authored INSIDE `camera_mode: Orbit(...)` (instead of as a sibling of camera_mode
-    // under `components:`) parses fine but is never read — only a runtime warn! before this check.
+    // `split:` authored INSIDE `camera_mode: Orbit(...)`: `CameraConfig` rejects unknown fields, so this is a prefab-catalog
+    // parse error, with the same removed-field hint the error screen prints (`removed_field_hint`).
     let (code, stdout) = validate("camera_mode_nested_split_in_prefab");
     assert_eq!(code, 1, "expected exit 1, got {code}");
-    assert!(
-        stdout.contains("never read and have no effect") && stdout.contains("bad_split_player"),
-        "expected the nested split/party message in output:\n{stdout}"
-    );
+    assert!(stdout.contains("prefabs/prefabs.ron"), "names the prefab file:\n{stdout}");
+    assert!(stdout.contains("Unexpected field named `split`"), "the real parse error is kept:\n{stdout}");
+    assert!(stdout.contains(REMOVED_HINT) && stdout.contains(REMOVED_HINT_DOCS), "expected the removed-field hint:\n{stdout}");
 }
 
 #[test]
 fn camera_mode_nested_party_in_registry_exits_1() {
-    // Same authoring mistake as the prefab case above, but inside a scene's `camera_modes:`
-    // registry entry -- proves the shared helper fires from both call sites, and that `party:`
-    // (not just `split:`) is caught.
+    // `party:` inside a scene's `camera_modes:` registry entry: the scene no longer parses (`CameraConfig` rejects unknown
+    // fields). The hint is keyed on the file kind and only printed for a prefab catalog, so there is none here.
     let (code, stdout) = validate("camera_mode_nested_party_in_registry");
     assert_eq!(code, 1, "expected exit 1, got {code}");
     assert!(
-        stdout.contains("never read and have no effect") && stdout.contains("\"aerial\""),
-        "expected the nested split/party message in output:\n{stdout}"
+        stdout.contains("scenes/main.scene.ron") && stdout.contains("Unexpected field named `party`"),
+        "expected a scene parse error naming `party`:\n{stdout}"
     );
+    assert!(!stdout.contains(REMOVED_HINT), "a scene gets no prefab hint:\n{stdout}");
 }
 
 #[test]
@@ -1130,8 +1132,8 @@ fn camera_mode_fixed_neither_look_at_in_prefab_strict_exits_1() {
 
 #[test]
 fn camera_mode_valid_prefab_camera_mode_exits_0() {
-    // Positive control: split as a proper sibling of camera_mode, and a Fixed camera with exactly
-    // one of look_at/look_at_entity set -- neither should trip the new prefab-level checks.
+    // Positive control: the layout in the scene (`screen_layout: Split(..)`, two players), and a Fixed camera with
+    // exactly one of look_at/look_at_entity set -- neither should trip the prefab-level checks.
     let (code, stdout) = validate("camera_mode_valid_prefab_camera_mode");
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
     // --strict on this fixture is expected to warn about unrelated pre-existing checks (both
@@ -2967,4 +2969,88 @@ fn sub_step_timers_strict_flags_the_short_delay_and_the_short_cooldown_only() {
     assert!(!stdout.contains("fine.delay"), "a 0.5 s delay must not be flagged:\n{stdout}");
     assert!(!stdout.contains("next.step"), "a 0.0 delay means \"next step\" and must not be flagged:\n{stdout}");
     assert!(!stdout.contains("cooldown_secs 2"), "a 2 s cooldown must not be flagged:\n{stdout}");
+}
+
+// ── screen_layout (camera_layout_to_scene.md, S1b-2) ──────────────────────────
+
+#[test]
+fn removed_split_sibling_in_prefab_shows_the_hint() {
+    let (code, stdout) = validate("removed_split_sibling");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("Unexpected field named `split`"), "{stdout}");
+    assert!(stdout.contains(REMOVED_HINT) && stdout.contains(REMOVED_HINT_DOCS), "{stdout}");
+}
+
+#[test]
+fn removed_party_in_legacy_camera_shows_the_hint() {
+    let (code, stdout) = validate("removed_party_camera_nested");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("Unexpected field named `party`"), "{stdout}");
+    assert!(stdout.contains(REMOVED_HINT), "{stdout}");
+}
+
+#[test]
+fn removed_split_in_camera_mode_orbit_shows_the_hint() {
+    let (code, stdout) = validate("removed_split_in_camera_mode");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains(REMOVED_HINT), "{stdout}");
+}
+
+#[test]
+fn two_players_without_screen_layout_exits_1() {
+    let (code, stdout) = validate("missing_screen_layout");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+        assert!(stdout.contains("has 2 players but no screen_layout"), "{stdout}");
+    assert!(stdout.contains("Single (one camera on purpose)"), "the message names all three forms:\n{stdout}");
+}
+
+#[test]
+fn valid_screen_layouts_exit_0_even_strict() {
+    // Split, Shared, Single on two players, no layout on one player, and a Grid scene with a hot-join entry.
+    let (code, stdout) = validate("screen_layout_valid");
+    assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
+    let (_, strict) = validate_strict("screen_layout_valid");
+    assert!(!strict.contains("screen_layout:") && !strict.contains("players"), "no screen_layout diagnostic expected under --strict:
+{strict}");
+}
+
+#[test]
+fn join_prefab_keys_without_grid_layout_exits_1() {
+    let (code, stdout) = validate("bad_join_prefab_keys_without_grid");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("no `screen_layout: Split(orientation: Grid, ..)`"), "{stdout}");
+}
+
+#[test]
+fn grid_with_dynamic_exits_1() {
+    let (code, stdout) = validate("bad_grid_with_dynamic");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("dynamic split is always a 2-way"), "{stdout}");
+}
+
+#[test]
+fn split_layout_on_one_player_warns_only_under_strict() {
+    let (code, stdout) = validate("screen_layout_one_player_strict");
+    assert_eq!(code, 0, "expected exit 0 without --strict, got {code}:\n{stdout}");
+    let (code, stdout) = validate_strict("screen_layout_one_player_strict");
+    assert_eq!(code, 1, "expected exit 1 with --strict, got {code}:\n{stdout}");
+    assert!(stdout.contains("`screen_layout: Split(..)` but fewer than 2 players"), "{stdout}");
+}
+
+#[test]
+fn screen_layout_typos_are_scene_parse_errors() {
+    // A misspelled field, a newtype-style `Split((..))`, an unknown variant and an unknown `Shared` field all fail the
+    // scene parse; none is silently replaced by a default.
+    let (code, out) = validate("bad_screen_layout_typo");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("orientaton"), "names the typo'd field:\n{out}");
+    assert!(out.contains("orientation"), "lists the valid fields:\n{out}");
+    let (code, out) = validate("bad_screen_layout_newtype");
+    assert_eq!(code, 1, "{out}");
+    let (code, out) = validate("bad_screen_layout_unknown_variant");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("Split") && out.contains("Shared") && out.contains("Single"), "lists the variants:\n{out}");
+    let (code, out) = validate("bad_screen_layout_shared_unknown_field");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("min_radius"), "names the unknown field:\n{out}");
 }

@@ -20,6 +20,12 @@
         "player_start": (0.0, 0.5, 5.0),
     },
 
+    // Local co-op only (needs 2 or more players in `entities`): how the screen is shared. Uncomment ONE line.
+    // One player needs no layout. The camera TUNING (offset, radii, zoom and orbit speed) stays on the player prefab.
+    // screen_layout: Split(orientation: Vertical),   // one viewport per player (Vertical, Horizontal or Grid)
+    // screen_layout: Shared(zoom_margin: 6.0),       // one camera follows everyone
+    // screen_layout: Single,                         // one camera on the first player, on purpose
+
     entities: [
 
         (

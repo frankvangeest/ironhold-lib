@@ -833,14 +833,18 @@ pub fn spawn_scene_v2(
         commands.insert_resource(crate::runtime::scene_manager::ActiveTonemapping(tonemapping));
         commands.insert_resource(crate::runtime::scene_manager::LoadedLabelDepthScale(scene.label_depth_scale.clone()));
 
+        // The scene's co-op camera layout (`screen_layout:`), built once here and handed to
+        // `spawn_players_and_camera` (or parked in `PendingPlayerConfig` for a terrain scene).
+        let camera_layout = super::SceneCameraLayout::from_scene(scene.screen_layout.as_ref());
+
         // Captured before `player_configs` is potentially moved into `PendingPlayerConfig`
         // below (terrain-delayed spawn path) — used later by the stat label / world stat bar
         // spawn loops to gate `WorldLabelRank` duplication on the scene actually being
         // split-screen (see `planning/features/split_screen_camera_followups.md` Phase 4).
         // Mirrors `spawn_players_and_camera`'s own activation check (`entities.len() < 2`
         // short-circuits to a single fallback camera regardless of `split`) — a lone player
-        // whose prefab happens to carry a `camera.split` block (e.g. copy-pasted from a co-op
-        // prefab) must not trigger 4-way rank duplication when the engine only ever renders
+        // in a scene that happens to carry `screen_layout: Split(..)` (e.g. copy-pasted from a
+        // co-op scene) must not trigger 4-way rank duplication when the engine only ever renders
         // one full-window camera for it.
         // A flycam entity elsewhere in this scene takes camera priority over any player-owned
         // camera (spectator mode, `planning/features/flycam_scene_conflicts.md`) — a split-screen
@@ -850,7 +854,7 @@ pub fn spawn_scene_v2(
         let has_flycam = flycam_start.is_some();
         let is_split_screen = !has_flycam
             && player_configs.len() >= 2
-            && player_configs.first().is_some_and(|p| p.split.is_some());
+            && camera_layout.split.is_some();
 
         // Decide every player's slot now, once, in entity order (`PlayerSlots`): the authored `player_index` is only the request, a duplicate gets the
         // next free slot with a warning. Immediate and terrain-deferred players alike reserve here, before any of them spawns.
@@ -950,18 +954,18 @@ pub fn spawn_scene_v2(
                      gets no camera of its own. This is supported (spectator mode) — remove the \
                      flycam entity if you wanted the player's own camera."
                 );
-                // `len() >= 2` guard mirrors `is_split_screen` above: a lone player whose prefab
-                // happens to carry a `camera.split`/`camera.party` block (e.g. copy-pasted from a
-                // co-op prefab) never actually reaches split/party — `spawn_players_and_camera`'s
+                // `len() >= 2` guard mirrors `is_split_screen` above: a lone player in a scene
+                // that carries `screen_layout: Split(..)`/`Shared(..)` (e.g. copy-pasted from a
+                // co-op scene) never actually reaches split/party — `spawn_players_and_camera`'s
                 // own `entities.len() < 2` branch would give it a single Orbit camera regardless of
                 // a flycam. Without this guard, the warning falsely claims removing the flycam
                 // "restores split-screen" when it would just produce a single-camera fallback.
                 if player_configs.len() >= 2
-                    && player_configs.first().is_some_and(|p| p.split.is_some() || p.party.is_some())
+                    && (camera_layout.split.is_some() || camera_layout.party.is_some())
                 {
                     warn!(
-                        "Scene's first player has `camera.split`/`camera.party` set, but a \
-                         `tags: [\"flycam\"]` entity is also present — that config is ignored \
+                        "Scene has `screen_layout: Split(..)`/`Shared(..)`, but a \
+                         `tags: [\"flycam\"]` entity is also present — that layout is ignored \
                          entirely, split-screen is fully suppressed rather than downgraded to a \
                          single camera. Remove the flycam entity to restore split-screen."
                     );
@@ -979,7 +983,7 @@ pub fn spawn_scene_v2(
             if scene.terrain.is_some() {
                 info!("Terrain detected. Delaying player spawn...");
                 commands.spawn((
-                    crate::runtime::scene_manager::PendingPlayerConfig(player_configs),
+                    crate::runtime::scene_manager::PendingPlayerConfig(player_configs, camera_layout),
                     crate::runtime::scene_manager::PendingTonemapping(tonemapping),
                     LevelEntity,
                 ));
@@ -1009,6 +1013,7 @@ pub fn spawn_scene_v2(
                     &merged_fixes.0,
                     &model_spawner,
                     &player_configs,
+                    &camera_layout,
                     &params.project_root.0,
                     tonemapping,
                     &mut spawn_registry,

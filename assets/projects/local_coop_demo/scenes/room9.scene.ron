@@ -3,12 +3,12 @@
   name: "room9",
 
   // per_viewport_target_ring_visibility.md playtest aid: same click-target/Tab-targeting setup as
-  // room3, except player_p1_split_ring's `camera.split.own_viewport_only: true` restricts each
+  // room3, except this scene's `screen_layout: Split(.., own_viewport_only: true)` restricts each
   // player's target ring to their own viewport only — room3 keeps demonstrating the default
   // (every ring visible in every viewport, tinted by PLAYER_LABEL_COLORS) unchanged.
   show_nameplates: true,
   // Tuned to this room's split-screen ORBIT radius range (min_radius 4.5 / max_radius 9.0,
-  // prefabs.ron's player_p1_split_ring/player_p2_split_ring) — see room3's identical block for
+  // prefabs.ron's player_p1_split/player_p2_split) — see room3's identical block for
   // why, and its caveat about orbit radius vs. actual camera-to-widget distance. See
   // docs/20_data_formats.md's "Label depth scaling" section.
   label_depth_scale: (
@@ -49,6 +49,11 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // Vertical split-screen where each target ring is visible only in its owner's viewport (own_viewport_only).
+  screen_layout: Split(orientation: Vertical, own_viewport_only: true),
+
   entities: [
 
     (
@@ -61,11 +66,11 @@
       ),
     ),
 
-    // player_p1_split_ring MUST be first — its `camera.split` block (own_viewport_only: true) is
-    // the sole switch for both vertical split-screen AND the per-viewport ring restriction.
+    // Vertical split-screen AND the per-viewport ring restriction are the `screen_layout` field
+    // above (own_viewport_only: true); the players use the same prefabs as room3.
     (
       id: "player_01",
-      prefab: "player_p1_split_ring",
+      prefab: "player_p1_split",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -75,7 +80,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_split_ring",
+      prefab: "player_p2_split",
       transform: (
         translation: (4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -192,7 +197,7 @@
         (
           key: "KeyG",
           key_hint: "P1",
-          gamepad_key: "RightTrigger",  // pairs with player_p1_split_ring's gamepad_index: 0
+          gamepad_key: "RightTrigger",  // pairs with player_p1_split's gamepad_index: 0
           // (prefabs/prefabs.ron) — same pairing room3's action_bar_p1 uses. Not "South" — that's
           // this player's gamepad_jump default (schema/player.rs).
           cost: (stat: "mana", amount: 20.0),
@@ -213,7 +218,7 @@
         (
           key: "KeyL",
           key_hint: "P2",
-          gamepad_key: "RightTrigger",  // pairs with player_p2_split_ring's gamepad_index: 1
+          gamepad_key: "RightTrigger",  // pairs with player_p2_split's gamepad_index: 1
           // (prefabs/prefabs.ron) — same pairing room3's action_bar_p2 uses.
           cost: (stat: "mana", amount: 20.0),
           do_actions: [

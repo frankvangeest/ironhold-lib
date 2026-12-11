@@ -25,6 +25,11 @@
   // camera/view-box behavior. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // One shared camera frames both players, same as main.
+  screen_layout: Shared(zoom_margin: 6.0),
+
   entities: [
 
     (
@@ -37,8 +42,8 @@
       ),
     ),
 
-    // player_p1 MUST be first — see main.scene.ron's comment; same rule applies in every
-    // local co-op scene.
+    // player_p1 stays first — see main.scene.ron's comment (the first player supplies the
+    // shared camera's tuning); the layout is the `screen_layout` field above.
     (
       id: "player_01",
       prefab: "player_p1",

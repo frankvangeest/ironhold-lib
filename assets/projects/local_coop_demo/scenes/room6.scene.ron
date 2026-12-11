@@ -26,6 +26,11 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // 4-way grid split-screen: one cell per player; the player count is read from the entities below.
+  screen_layout: Split(orientation: Grid),
+
   entities: [
 
     (
@@ -38,9 +43,9 @@
       ),
     ),
 
-    // player_p1_grid MUST be first — its `camera.split` block (orientation: Grid) is the sole
-    // switch for the 4-way split-screen (same "first player wins" rule as `party`/fixed `split`
-    // elsewhere). Entity order also determines quadrant assignment (slot 0-3 = spawn order):
+    // The 4-way split-screen is the `screen_layout` field above (orientation: Grid), not this
+    // prefab (`_grid` is a leftover name until the S1b-1 seat collapse). Entity order also
+    // determines quadrant assignment (slot 0-3 = spawn order):
     // P1 top-left, P2 top-right, P3 bottom-left, P4 bottom-right.
     (
       id: "player_01",

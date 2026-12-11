@@ -46,6 +46,11 @@
     "Digit2": "cam_p1_default",
   },
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // Vertical split-screen: one viewport per player.
+  screen_layout: Split(orientation: Vertical),
+
   entities: [
 
     (
@@ -58,8 +63,8 @@
       ),
     ),
 
-    // player_p1_camera_switch MUST be first — its `split` block is the sole switch for
-    // split-screen (same "first player wins" rule every other room's split/party uses). This is
+    // Split-screen is the `screen_layout` field above, not this prefab. player_p1_camera_switch
+    // stays first. This is
     // the player Action::SetCameraMode(owner_player: 0) retargets.
     (
       id: "player_01",

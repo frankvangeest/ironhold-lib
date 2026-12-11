@@ -1,0 +1,14 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "player_p1": (
+            kind: Primitive,
+            shape: Capsule3d,
+            player_index: 0,
+            components: (
+                tags: ["player"],
+                split: (orientation: Vertical),
+            ),
+        ),
+    },
+)

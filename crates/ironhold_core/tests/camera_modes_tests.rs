@@ -11,7 +11,7 @@ use ironhold_core::capabilities::player::CharacterController;
 use ironhold_core::schema::catalog::StatLabelDef;
 use ironhold_core::schema::{AppState, ProjectConfig, ProjectConfigHandle, GameSceneV2, Action};
 use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog, PrefabDef, PrefabKind, ModelCatalogEntry, PrefabComponents, ChildPrimitiveDef, PrimitiveShapeKind, PrimitiveParams};
-use ironhold_core::schema::player::{CameraConfig, SplitScreenDef, SplitOrientation, DynamicSplitDef, PartyZoomDef, InputMap};
+use ironhold_core::schema::player::{CameraConfig, SplitOrientation, DynamicSplitDef, InputMap, ScreenLayoutDef};
 use ironhold_core::schema::camera::{CameraModeDef, EaseKind};
 use ironhold_core::capabilities::camera::{
     ActiveCameraMode, CameraTargets, AuthoredCameraMode, CameraModeOverride, CameraBlendState,
@@ -51,8 +51,6 @@ fn base_camera_config() -> CameraConfig {
         character_rotate_button: None,
         initial_pitch: 0.5,
         initial_yaw: 0.0,
-        party: None,
-        split: None,
         look_speed: 2.0,
         fov: 60.0,
         transition: None,
@@ -113,7 +111,7 @@ fn load_one_player_scene(app: &mut App, camera_modes_ron: &str) {
         )"#
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -124,6 +122,22 @@ fn load_one_player_scene(app: &mut App, camera_modes_ron: &str) {
     app.update(); // commands flushed
 }
 
+/// The `screen_layout:` of the scenes the helpers below build: the catalog helpers store the layout the test wants, and
+/// `add_scene` writes it into the scene (the layout is a scene field, never a prefab field).
+#[derive(Resource, Default)]
+struct TestScreenLayout(Option<ScreenLayoutDef>);
+
+fn set_test_screen_layout(app: &mut App, layout: ScreenLayoutDef) {
+    app.world_mut().insert_resource(TestScreenLayout(Some(layout)));
+}
+
+fn add_scene(world: &mut World, mut scene: GameSceneV2) -> Handle<GameSceneV2> {
+    if scene.screen_layout.is_none() {
+        scene.screen_layout = world.get_resource::<TestScreenLayout>().and_then(|l| l.0.clone());
+    }
+    world.resource_mut::<Assets<GameSceneV2>>().add(scene)
+}
+
 fn two_player_split_catalogs(app: &mut App) {
     app.world_mut().insert_resource(LoadedAssetCatalog(AssetCatalog {
         models: std::collections::BTreeMap::from([
@@ -132,8 +146,8 @@ fn two_player_split_catalogs(app: &mut App) {
         ]),
         ..Default::default()
     }));
-    let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    set_test_screen_layout(app, ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    let p1_camera = base_camera_config();
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
             ("test_player_1".to_string(), PrefabDef {
@@ -188,7 +202,7 @@ fn load_two_player_split_scene(app: &mut App, camera_modes_ron: &str) {
         )"#
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -212,8 +226,7 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
         ]),
         ..Default::default()
     }));
-    let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef {
+    set_test_screen_layout(app, ScreenLayoutDef::Split {
         orientation: SplitOrientation::Vertical,
         dynamic: Some(DynamicSplitDef {
             split_distance: 20.0,
@@ -223,6 +236,7 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
         }),
         own_viewport_only: false,
     });
+    let p1_camera = base_camera_config();
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
             ("test_player_1".to_string(), PrefabDef {
@@ -261,8 +275,8 @@ fn load_party_scene(app: &mut App) {
         ]),
         ..Default::default()
     }));
-    let mut p1_camera = base_camera_config();
-    p1_camera.party = Some(PartyZoomDef { zoom_margin: 4.0, allow_manual_zoom: false });
+    set_test_screen_layout(app, ScreenLayoutDef::Shared { zoom_margin: 4.0, allow_manual_zoom: false });
+    let p1_camera = base_camera_config();
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
             ("test_player_1".to_string(), PrefabDef {
@@ -310,7 +324,7 @@ fn load_party_scene(app: &mut App) {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -359,7 +373,7 @@ fn load_flycam_only_scene(app: &mut App) {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -895,7 +909,7 @@ fn load_player_and_flycam_scene(app: &mut App, terrain: bool) {
         terrain: {terrain_block},
     )"#);
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -928,7 +942,7 @@ fn test_duplicate_flycam_tags_only_last_one_used() {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -988,7 +1002,7 @@ fn test_flycam_with_model_field_still_spawns_only_camera_no_mesh() {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -1043,7 +1057,7 @@ fn test_flycam_with_children_still_spawns_only_camera_no_mesh() {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -1099,7 +1113,7 @@ fn test_dual_player_flycam_tag_prefab_spawns_no_character_controller() {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -1181,8 +1195,8 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
         ]),
         ..Default::default()
     }));
-    let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    set_test_screen_layout(&mut app, ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    let p1_camera = base_camera_config();
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
             ("test_player_1".to_string(), PrefabDef {
@@ -1240,7 +1254,7 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
