@@ -157,7 +157,10 @@ Sample `watch` output (each save prints the changed file and a result):
 | a `camera_modes:` preset named the reserved key `"default"` | `reserved_camera_mode_key` | `SetCameraMode(mode: "default")` always restores the camera's own starting mode, never your preset | rename the preset |
 | a `Party(...)` entry in the `camera_modes:` registry | `unsupported_registry_camera_mode` | a `SetCameraMode` cannot reach it | use `Orbit(...)` or another single-camera mode |
 | a `Fixed.look_at_entity` that does not exist, or a `SetCameraMode` whose `mode` is in no scene's registry | `missing_reference` | the camera mode never applies | fix the entity id or the registry |
-| `split`/`party` written **inside** a `camera_mode: Orbit(...)` instead of next to it under the prefab's `components:` | `camera_mode_nested_split_party` | silently ignored | move them next to `camera_mode` (in a `camera_modes:` registry entry, delete them) |
+| a scene with 2 or more `tags: ["player"]` entities and no `screen_layout:` (a scene with a flycam entity is exempt) | `missing_screen_layout` | the runtime keeps one camera on the first player and warns | write `screen_layout: Split(orientation: Vertical)`, `Shared(zoom_margin: 6.0)` or `Single` |
+| `join_prefab_keys` on a scene whose `screen_layout` is not `Split(orientation: Grid, ..)` | `join_prefab_keys_without_grid` | a hot join only happens on a Grid split, so nobody can ever join | add the Grid layout or remove `join_prefab_keys` |
+| `screen_layout: Split(orientation: Grid, dynamic: ..)` | `grid_with_dynamic` | dynamic split is always 2-way; the runtime ignores the grid | drop `dynamic`, or use Vertical / Horizontal |
+| `split:` / `party:` still on a player prefab (`components:`, `camera:` or inside `camera_mode: Orbit(..)`) | parse error with a hint | the prefab catalog does not load | move the block to the scene as `screen_layout:` (see "Removed: split/party on the player prefab" in [20_data_formats.md](20_data_formats.md)) |
 | `Party(...)` as a player prefab's own `camera_mode`, or a `flycam`-tagged prefab whose `camera_mode` is not `Flycam(...)` | `unsupported_prefab_camera_mode` | the runtime silently falls back | use `Orbit(...)` / `Flycam(...)` |
 | an unrecognised `orbit_button` / `character_rotate_button` / `look_button` value, or an unrecognised gamepad button name in `global_unclaimed_gamepad_bindings`, `global_claimed_gamepad_bindings` or `scene_unclaimed_gamepad_bindings` | `invalid_binding` | the orbit/look settings fall back to `"Either"`; a bad gamepad button name makes that binding never fire | use a supported value (see [20_data_formats.md](20_data_formats.md)) |
 | an unrecognised flycam movement key (`forward`, `backward`, `left`, `right`, `up`, `down`), an unrecognised action-bar slot `key`, or an unrecognised key name in a prefab's `inputs:` block (`forward`, `left`, `strafe_left`, `jump`, `target_next`, `look_*`, ...) | `invalid_key` | a flycam key silently falls back to its default key, and a player `inputs:` key is silently left unbound, with **no warning at all** at runtime | fix the key name |
@@ -319,10 +322,11 @@ Optional: ironhold validate assets/projects/<name> checks every file at once.
   console has the full text, and the page's `#debug-state` JSON (DevTools, Elements tab) has it as `load_error`.
 - Hints the panel knows today: `rules_path` / `rules` in the project file (`rules_path / rules were removed: point
   state_machine_path at a state_machine.ron`, see "Removed: rules.ron" in [20_data_formats.md](20_data_formats.md));
-  a `rules:` body pasted into `state_machine.ron` (`rules.ron` was removed: put the rules under `global_on`); a catalog that is `file not found` (check the field, paths are relative
+  `split:` / `party:` still on a player prefab in `prefabs.ron` (`split / party moved to the scene as screen_layout: ...`, see "Removed: split/party on the player prefab" in [20_data_formats.md](20_data_formats.md)); a `rules:` body pasted into `state_machine.ron` (`rules.ron` was removed: put the rules under `global_on`); a catalog that is `file not found` (check the field, paths are relative
   to the project folder and upper/lower case matters on the web); a project file that is `file not found` (the folder
   name and the file name `<name>.project.ron` must match the `?project=` name in the address); a download failure
   (check your connection, then reload).
+- **Scene parse errors are still console-only.** A typo in a scene (for example `screen_layout: Split(orientaton: ..)`, an unknown variant, or a stray field inside a `camera_modes:` entry) fails that scene's load without an on-screen panel; `ironhold validate` and the browser console report it.
 - Only a field that is **present** and fails is fatal; an absent field is fine. `backend.ron` is the exception by
   design: a backend that fails to load leaves the game running offline and says why (`backend.last_error`), it does
   not stop the game.

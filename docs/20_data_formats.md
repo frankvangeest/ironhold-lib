@@ -161,7 +161,8 @@ File extension must be `.scene.ron`.
 | `lighting` | `Option<SceneLightingV2>` | Ambient, directional, and point light config. See below. |
 | `terrain` | `Option<TerrainConfigV2>` | Heightmap-based terrain |
 | `spawn_points` | `Map<String, (f32,f32,f32)>` | Named world-space positions |
-| `camera_modes` | `Map<String, CameraModeDef>` | Named, switchable camera presets `Action::SetCameraMode` can jump to at runtime (v2). Does not affect what any camera starts as. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below. |
+| `screen_layout` | `Option<ScreenLayoutDef>` | How the screen is shared between local co-op players (2 or more `tags: ["player"]` entities): `Split(orientation: Vertical\|Horizontal\|Grid, dynamic: .., own_viewport_only: ..)`, `Shared(zoom_margin: .., allow_manual_zoom: ..)` or `Single`. Omit for a one-player scene; 2+ players with no layout is an `ironhold validate` error. See [Camera layout (`screen_layout`)](#camera-layout-screen_layout-). |
+| `camera_modes` | `Map<String, CameraModeDef>` | Named, switchable camera presets `Action::SetCameraMode` can jump to at runtime (v2). Does not affect what any camera starts as, and is not the co-op layout (that is `screen_layout`). See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below. |
 | `entities` | `Vec<SceneEntityDef>` | Prefab instances to spawn |
 | `ui` | `Vec<UiNodeDef>` | UI elements (buttons, labels, rects) to show in this scene |
 | `ui_panel` | `Option<UiPanelDef>` | When set, UI elements are laid out in a centered panel box instead of absolute positioning |
@@ -577,9 +578,9 @@ keeps the usual prefab/category/scene colour precedence exactly as documented ab
 > **Restricting a ring to its owner's viewport only.** By default the tinted ring above is still
 > visible in *every* split viewport, not just its owner's — a P2 ring shows up in P1's half of the
 > screen too. To instead make each player's ring visible only in their own viewport, set
-> `SplitScreenDef.own_viewport_only: true` on the first player's `camera.split` block — see
+> `own_viewport_only: true` in the scene's `screen_layout: Split(..)` — see
 > [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)
-> under [Split-screen camera](#split-screen-camera-splitscreendef-) below. This only changes
+> under [Split-screen camera](#split-screen-camera-screen_layout-split-) below. This only changes
 > *where* a ring renders — it does not change or replace the tinting described above.
 
 **The legacy `target_display`/`target_name`/`target_id` `GameVariables` (see "GameVariables
@@ -2234,11 +2235,11 @@ rig.
 What still works / what doesn't, compared to a normal player scene:
 - ✅ Player movement, stats, targeting, AI reactions, nameplates, HUD — all unaffected.
 - ✅ Free-fly camera controls (WASD + mouse look) on the flycam, independent of the player.
-- ❌ The player gets no camera of its own — nothing follows it. If the scene has 2+ players and the
-  first also authors `camera.split`/`camera.party`, that's ignored too (a second `warn!` names this
-  specifically); split-screen is fully suppressed, not downgraded to a single camera. (`split`/
-  `party` are already "local co-op only" and inert with a single player, flycam or not, so this
-  doesn't change anything for the 1-player case — see the `split`/`party` field rows further below.)
+- ❌ The player gets no camera of its own — nothing follows it. If the scene has 2+ players and
+  also authors `screen_layout: Split(..)`/`Shared(..)`, that's ignored too (a second `warn!` names this
+  specifically); split-screen is fully suppressed, not downgraded to a single camera. (A layout is
+  already "local co-op only" and inert with a single player, flycam or not, so this
+  doesn't change anything for the 1-player case — see [Camera layout](#camera-layout-screen_layout-).)
 - ❌ The flycam entity's own body-defining fields still never render (see **A flycam-tagged
   prefab's body-defining fields never render** above) — a flycam is camera-only, with or without a
   player also present — and now warns at scene load / fails `ironhold_cli validate` either way.
@@ -2462,7 +2463,7 @@ inputs: (
 
 > **Standing keyboard/gamepad parity gap: no gamepad camera yaw.** Right-stick-X already drives character turning; reusing it to *also* orbit the camera (full twin-stick free-look) is a deeper control-feel redesign, not attempted here. A keyboard split-screen player can freely yaw their camera (`look_left`/`look_right`); a gamepad player can only pitch. This is a permanent, deliberate limitation until a twin-stick vs. auto-face-on-move redesign is decided from real playtest feedback — not an oversight.
 
-> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared `party` camera (`CameraConfig.party`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `look_up`/`look_down` already do today. Not a gamepad-specific gap — switch to `split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
+> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared camera (`screen_layout: Shared(..)`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `look_up`/`look_down` already do today. Not a gamepad-specific gap — switch to `Split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
 
 > **Selection is proximity-based, not a pixel-perfect mesh hit.** Left-clicking selects the `click_selectable` entity whose on-screen position is nearest the cursor (within a fixed radius), resolved from the entity's transform — so thin or animated/skinned characters are easy to click and never "fall through" to the geometry behind them. Clicking with nothing nearby clears the current target. For combat-style play, set the player camera's `orbit_button: "Right"` so left-click is free for selection (see `3rd_person_game_demo`).
 
@@ -2536,15 +2537,11 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 | `character_rotate_button` | `Option<String>` | `Some("Right")` | Mouse button that also rotates the character yaw while orbiting; set to `None` to disable. Same accepted values and validation as `orbit_button` above when set. |
 | `initial_pitch` | `f32` | `0.5` | Camera pitch at scene start in radians |
 | `initial_yaw` | `f32` | `0.0` | Camera yaw at scene start in radians |
-| `party` | `Option<PartyZoomDef>` | `None` | **Local co-op only.** Only read from the **first** `"player"`-tagged entity in the scene's `entities` list — `party` on any later player is ignored. When the scene has 2+ players and this is set, the engine spawns one shared camera that frames the midpoint of all players instead of giving each player their own orbit camera. See [Shared party camera](#shared-party-camera-partyzoomdef-) below. Mutually exclusive with `split` — see below. |
-| `split` | `Option<SplitScreenDef>` | `None` | **Local co-op only.** Only read from the **first** `"player"`-tagged entity in the scene's `entities` list. When the scene has 2+ players and this is set, the engine gives every player their own real camera, each locked to its own half of the window, instead of one shared camera. See [Split-screen camera](#split-screen-camera-splitscreendef-) below. Mutually exclusive with `party` — see below. |
 | `look_speed` | `f32` | `2.0` | Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/`look_right`/`look_up`/`look_down`) — roughly a full turn every ~3s at the default. A **separate** dial from `orbit_speed`, which is tuned as a mouse-pixel-delta multiplier and would be far too slow if reused as a keyboard-hold rate. Authored per-player, same as every other `CameraConfig` field. |
 | `fov` | `f32` | `45.0` | Field of view in degrees — matches Bevy's own `PerspectiveProjection` default exactly, so omitting this field reproduces the framing every project had before this field existed. Applied once at spawn (see [Unified camera modes](#unified-camera-modes-camera_mode-) above); a `SetCameraMode` switch (v2) with a `transition:` interpolates it smoothly instead — see [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below. Note `Follow`/`Fixed`'s own `fov` default is `60.0`, not `45.0` — a different struct with its own default, not an inconsistency in this one. |
 | `transition` | `Option<CameraTransition>` | `None` | **v2.** Has **no effect at spawn** — a camera has nothing to blend from on its first frame. Only takes effect later, when `Action::SetCameraMode(mode: "default")` restores this mode and finds a `transition:` authored here to blend with. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below for the field's shape (`duration_secs`, `ease: EaseKind`). |
 
-> **2+ players without a `party` or `split` block:** if a scene has 2+ `"player"`-tagged entities and the first player's `camera.party`/`camera.split` are both unset, the engine logs a warning and falls back to a single orbit camera that follows only the first player. It never silently spawns two competing per-player cameras — you must opt in to a shared or split camera explicitly.
-
-> **`party` and `split` are mutually exclusive.** Both are read only from the first player's `camera` block. If a designer sets both by mistake, the engine logs a warning and `split` wins (treated as the more specific/newer setting) — it does not silently pick one with no signal.
+> **The co-op layout is not on the prefab.** `camera:` is camera **tuning** only. Whether a 2+ player scene gets one viewport per player, one shared camera or one camera on the first player is the scene's `screen_layout:` field — see [Camera layout](#camera-layout-screen_layout-) below. A leftover `split:`/`party:` in a `camera:` block is a load error (see [Removed: split/party on the player prefab](#removed-splitparty-on-the-player-prefab)).
 
 > **`orbit_button: "None"`** — unlike an actually-unrecognized string (which warns and falls back to `"Either"`), `"None"` is a deliberate, silent opt-out: no left-click or right-click binding at all. This exists for local co-op split-screen player cameras, where a single shared mouse would otherwise rotate/zoom every player's camera identically — `camera_orbit_system` has no per-viewport cursor check; it reads the mouse/keyboard state once per frame and applies it identically to every active `Orbit`-mode camera in its query, regardless of which viewport the cursor is actually over (confirmed via a live playtest diagnostic during `camera_modes.md` v1). Split-screen scenes must pair this with **both** `zoom_speed: 0.0` (scroll × 0 has no effect) **and** `character_rotate_button: None` (see below — easy to forget, since it's a separate switch from `orbit_button`) on every player's `camera` block, giving each player a fixed-angle camera with no **mouse** control at all. Each player can still independently turn their own camera via keyboard — see "Keyboard camera look" below.
 >
@@ -2570,7 +2567,7 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 > ),
 > ```
 >
-> Party mode (`camera.party`, one shared party camera for every player) has no per-player
+> A `Shared` scene (`screen_layout: Shared(..)`, one shared camera for every player) has no per-player
 > viewport to attribute a look binding to — `look_left`/etc. are simply not authored there. See
 > `local_coop_demo/prefabs/prefabs.ron`'s `player_p1`/`player_p2` for the reference example.
 
@@ -2604,7 +2601,7 @@ required (see "Backward compatibility" below). New authoring should prefer `came
 | `FirstPerson` | Camera locked to the target's head position; mouse look controls pitch, yaw rotates the character directly | `eye_offset`, `sensitivity`, `min_pitch`, `max_pitch`, `fov`, `look_speed`, `invert_y`, `capture_cursor`, `hide_own_body` (see [`FirstPerson` fields](#firstperson-camera-fields)) | Yes |
 | `Fixed` | Static camera at a world position, looking at a fixed point or a named tracked entity (re-resolved every frame) | `position`, `look_at` or `look_at_entity`, `fov` | Yes — the mode most `camera_modes:` presets will use |
 | `Flycam` | Free-flying, keyboard + mouse look, no target — the same behavior `flycam:` above describes | Reuses `FlyCamDef` (the same struct `flycam:` uses) | Yes |
-| `Party` | Shared camera framing every local-coop target at once — in practice always spawned internally by the `split:`/`party:` sibling-field dispatch below, not authored directly (see note) | `look_at_offset`, `zoom_margin`, `min_radius`, `max_radius`, `orbit_speed`, `zoom_speed`, `orbit_button`, `allow_manual_zoom` | **No** — rejected with a load-time `warn!` and an `ironhold_cli validate` error; no per-camera meaning under a `SetCameraMode` fired at one camera. Authoring it directly on a player prefab's `camera_mode:` is also an `ironhold_cli validate` error for the same reason — the runtime silently falls back to `Orbit`. |
+| `Party` | Shared camera framing every local-coop target at once — in practice always spawned internally by the scene's `screen_layout:` (`Shared`, or the merged state of a `dynamic` split), not authored directly (see note) | `look_at_offset`, `zoom_margin`, `min_radius`, `max_radius`, `orbit_speed`, `zoom_speed`, `orbit_button`, `allow_manual_zoom` | **No** — rejected with a load-time `warn!` and an `ironhold_cli validate` error; no per-camera meaning under a `SetCameraMode` fired at one camera. Authoring it directly on a player prefab's `camera_mode:` is also an `ironhold_cli validate` error for the same reason — the runtime silently falls back to `Orbit`. |
 
 A `tags: ["flycam"]` prefab's `camera_mode:` must be `Flycam(...)` — any other variant is rejected by the flycam-spawn code itself (a runtime `warn!` + fallback to `FlyCamDef::default()`) and is also an `ironhold_cli validate` error, the design-time counterpart to that warn.
 
@@ -2632,18 +2629,17 @@ components: (
 ),
 ```
 
-**Where `split:`/`party:` live under the new syntax:** local-coop viewport assignment is a
-**sibling** of `camera_mode:`, not nested inside its payload — orthogonal to which camera-following
-mode a player uses, same as it always conceptually was. `split:`/`party:` reuse the exact same
-`SplitScreenDef`/`PartyZoomDef` types the legacy `camera.split`/`camera.party` fields already use
-(see [Split-screen camera](#split-screen-camera-splitscreendef-) / [Shared party
-camera](#shared-party-camera-partyzoomdef-) below for their full field tables — those are unchanged
-by this section, only their authoring location moves).
+**Where the co-op layout lives.** The local-coop layout (split-screen, shared camera) is **not** part of
+a player prefab at all, neither nested in `camera_mode:`'s payload nor as a sibling field: it is the scene's
+`screen_layout:` field (see [Camera layout (`screen_layout`)](#camera-layout-screen_layout-)), because it is a
+property of the screen, not of one player. A prefab's `camera_mode:` / `camera:` is only that player's camera
+**tuning**. A leftover `split:`/`party:` on a prefab is a load error with a hint (see
+[Removed: split/party on the player prefab](#removed-splitparty-on-the-player-prefab)).
 
 ```ron
-// Local-coop split-screen player, camera_mode: form (equivalent to the legacy nested
-// camera.split: form — see local_coop_demo/prefabs/prefabs.ron's player_p1_split_h for the
-// live shipped example)
+// Local-coop split-screen player: only the tuning is on the prefab (see
+// local_coop_demo/prefabs/prefabs.ron's player_p1_split_h for the live shipped example);
+// the layout is the scene's `screen_layout: Split(orientation: Horizontal, own_viewport_only: true)`.
 components: (
   tags: ["player"],
   camera_mode: Orbit((
@@ -2651,7 +2647,6 @@ components: (
     zoom_speed: 0.0, orbit_speed: 0.4, min_radius: 4.5, max_radius: 9.0,
     orbit_button: "None",
   )),
-  split: ( orientation: Horizontal, own_viewport_only: true ),  // sibling, not nested
 ),
 ```
 
@@ -2660,9 +2655,8 @@ Applies identically to `kind: "primitive"` players (`local_coop_demo/room10`'s
 isn't limited to `kind: "actor"` players.
 
 **`Party` is not normally authored directly.** In practice, a designer switches on the shared
-party camera via the `party:` sibling field (or `split.dynamic`'s merged state) on the *first*
-player only, exactly as `camera.party`/`camera.split.dynamic` already work today — the engine
-builds the internal `Party`-mode camera from that dispatch. Authoring `camera_mode: Party(...)`
+camera via the scene's `screen_layout: Shared(..)` (or the merged state of `Split(.., dynamic: ..)`) —
+the engine builds the internal `Party`-mode camera from that dispatch. Authoring `camera_mode: Party(...)`
 directly has no wired spawn path for a single player (it will warn and fall back to `Orbit`); it
 exists in the schema for completeness and for a future scene-level `Cinematic`-style direct framing
 use, not as the everyday co-op switch.
@@ -2767,9 +2761,8 @@ the player's own mouse/keyboard visibly perturbing the destination camera mid-tr
 present in *some* scene's `camera_modes` (project-scoped rules vs. scene-scoped registries, so a
 rule that only makes sense while a *different* scene is loaded isn't caught — the dominant real
 mistake, a typo'd key, is), and checks a `Fixed` preset's `look_at_entity` against that same
-scene's `entities:` list. Also checked, on both a player prefab's `camera_mode:` and every
-`camera_modes:` registry entry: `split`/`party` authored INSIDE an `Orbit(...)` payload instead of
-as siblings of `camera_mode` (always a hard error — silently never read either way), and a `Fixed`
+scene's `entities:` list. (`split`/`party` inside an `Orbit(...)` payload are no longer a check of their own: `CameraConfig` rejects unknown fields, so they fail the parse, see [Removed: split/party on the player prefab](#removed-splitparty-on-the-player-prefab).) Also checked, on both a player prefab's `camera_mode:` and every
+`camera_modes:` registry entry: a `Fixed`
 mode with both `look_at`/`look_at_entity` set or neither (`--strict` only — both are a working
 fallback/hold-current-rotation behavior, not broken config).
 
@@ -2779,24 +2772,80 @@ round-trip through a `"birdseye"` `Fixed` preset and back to `"default"`) and
 1's camera via `owner_player: 0`, proving the switch is per-player, not scene-wide, while the
 split viewport layout stays unaffected).
 
-### Shared party camera (`PartyZoomDef`) ✅
+### Camera layout (`screen_layout`) ✅
 
-This is **local, same-machine co-op** — all players share one keyboard/gamepad set on one screen and one camera. It is unrelated to (and does not require) networked multiplayer, which is a separate, planned system (`planning/features/networking_multiplayer.md`) not covered by anything on this page.
+This is **local, same-machine co-op** — all players share one keyboard/gamepad set on one screen. It is unrelated to (and does not require) networked multiplayer, which is a separate, planned system (`planning/features/networking_multiplayer.md`) not covered by anything on this page.
 
-For local co-op scenes with two or more `"player"`-tagged entities, `camera.party` on the **first** player switches from one-orbit-camera-per-player to a single shared camera. The shared camera looks at the midpoint of all players and automatically zooms out as they spread apart: its distance is `clamp(max_pairwise_separation + zoom_margin, min_radius, max_radius)`, using the `min_radius`/`max_radius` already set on that same `camera` block.
+A scene says how its screen is shared between its players with **one top-level scene field**, `screen_layout:`. It only matters when the scene has two or more `tags: ["player"]` entities.
 
-**`PartyZoomDef` fields** (`components.camera.party`, authored on the first player only):
+```ron
+// scenes/room3.scene.ron
+screen_layout: Split(orientation: Vertical),     // one viewport per player
+// screen_layout: Shared(zoom_margin: 6.0),      // one camera follows everyone
+// screen_layout: Single,                        // one camera on the first player, on purpose
+entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab: "player_p2", ..) ],
+```
+
+| Variant | Fields | What it does |
+|---------|--------|--------------|
+| `Split(..)` | `orientation: Vertical \| Horizontal \| Grid` (default `Vertical`), `dynamic: Option<DynamicSplitDef>` (default none), `own_viewport_only: bool` (default `false`) | One real camera per player, each in its own part of the window. See [Split-screen camera](#split-screen-camera-screen_layout-split-) below. |
+| `Shared(..)` | `zoom_margin: f32` (**required**), `allow_manual_zoom: bool` (default `false`) | One camera that frames every player and zooms with their distance. See [Shared camera](#shared-camera-screen_layout-shared-) below. |
+| `Single` | none | One camera on the first player, deliberately. No warning. |
+
+The variants use **single parentheses** (`Split(orientation: Vertical)`, never `Split((orientation: Vertical))`) and reject unknown fields: `Split(orientaton: Horizontal)` or `Shared(min_radius: 4.0)` is a scene load error, not a silently applied default, and an unknown variant name lists the valid ones.
+
+**Where each thing is authored.** The layout lives in the scene; the camera tuning stays on the player prefab:
+
+| In the scene (`screen_layout:`) | On the player prefab (`camera:` / `camera_mode:`) |
+|---|---|
+| The layout: `Split`, `Shared`, `Single` | The camera tuning: `offset`, `look_at_offset`, `min_radius` / `max_radius`, `zoom_speed`, `orbit_speed`, `orbit_button`, `character_rotate_button`, pitch limits, `fov`, `look_speed` |
+| `Split`: `orientation`, `dynamic` (`split_distance`, `merge_distance`, `merged_zoom_margin`, `merged_allow_manual_zoom`), `own_viewport_only` | `Split`: every player's own prefab tuning drives that player's own camera |
+| `Shared`: `zoom_margin`, `allow_manual_zoom` | `Shared` and the merged camera of a `dynamic` split: the **first player's** prefab (until the planned seat redesign, S1b-1) |
+
+**Leaving it out.** A scene with one player needs no layout. A scene with **two or more players and no `screen_layout:`** keeps one orbit camera on the first player and logs a warning naming `screen_layout:`; `ironhold validate` reports it as an error (`missing_screen_layout`; a scene with a flycam entity is exempt). Write `Single` if one camera on the first player is what you want.
+
+**Checks (`ironhold validate`).** `missing_screen_layout` (2+ players, no field; error), `join_prefab_keys_without_grid` (a hot-join list on a scene whose layout is not `Split(orientation: Grid, ..)`; error), `grid_with_dynamic` (`Split(orientation: Grid, dynamic: ..)`; error, dynamic split is always 2-way) and, with `--strict`, `screen_layout_needs_two_players` (a `Split` or `Shared` layout on a scene with fewer than 2 players: the runtime ignores it). A typo inside the field is a scene parse error.
+
+> **Scene parse errors are console-only today.** A typo in `screen_layout:` fails the scene load and is reported by `ironhold validate` and the console, but a scene is not on the on-screen error panel yet (only the project, catalogs and the state machine are; see [docs/15_authoring_tools.md](15_authoring_tools.md#the-error-screen)).
+
+> **The layout is a static scene input.** It is not part of the simulation digest or the replay key.
+
+#### Removed: split/party on the player prefab
+
+Before the `screen_layout:` field, the layout was authored on the **first player's prefab** as `split:` / `party:` (as `components: (split: .., party: ..)` or inside the legacy `camera: (split: .., party: ..)` / `camera_mode: Orbit((.., split: ..))`). Those fields are gone: a prefab that still has one fails to load with a hint that points here, and `ironhold validate` prints the same hint. Move the block to the top level of **every scene that uses this prefab as its first player**:
+
+| Old (on the first player's prefab) | New (in the scene) |
+|---|---|
+| `split: (orientation: Vertical)` | `screen_layout: Split(orientation: Vertical)` |
+| `split: (orientation: Vertical, dynamic: (..), own_viewport_only: true)` | `screen_layout: Split(orientation: Vertical, dynamic: (..), own_viewport_only: true)` |
+| `party: (zoom_margin: 6.0, allow_manual_zoom: true)` | `screen_layout: Shared(zoom_margin: 6.0, allow_manual_zoom: true)` |
+| no `split` / `party` on a 2+ player scene (one camera) | `screen_layout: Single` |
+
+The field names inside the block are unchanged, so the move is a mechanical rewrite. Two things changed on the way: "both `split` and `party` set" can no longer be written (one variant), and a layout on any player but the first is no longer silently ignored (it is an error). The RON loader stops at the first error, so a project with several stale prefabs needs one reload per prefab; run `ironhold validate` to list them all.
+
+### Shared camera (`screen_layout: Shared(..)`) ✅
+
+For local co-op scenes with two or more `"player"`-tagged entities, `screen_layout: Shared(..)` switches from one-orbit-camera-per-player to a single shared camera. The shared camera looks at the midpoint of all players and automatically zooms out as they spread apart: its distance is `clamp(max_pairwise_separation + zoom_margin, min_radius, max_radius)`, using the `min_radius`/`max_radius` of the **first player's** `camera` block.
+
+**`Shared` fields** (`screen_layout: Shared(..)`, in the scene):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `zoom_margin` | `f32` | required | Extra distance (metres) added on top of the players' current maximum separation, so they aren't framed edge-to-edge. Larger values keep more headroom around both players as they split apart. |
 | `allow_manual_zoom` | `bool` | `false` | When `true`, the scroll wheel still nudges the camera distance as an offset on top of the distance-derived radius. When `false` (default), the radius is fully derived from player separation and manual scroll input has no effect — this matches "the camera zooms based on how far apart the players are" with no player fighting that behavior. |
 
-> **Dynamic split-screen (`camera.split.dynamic`) reuses these same two fields** under the names `merged_zoom_margin`/`merged_allow_manual_zoom` — dynamic split spawns its own internal shared camera for its merged state (rather than requiring a separate `party:` block alongside `split:`), tuned identically to `zoom_margin`/`allow_manual_zoom` above. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below.
+> **Dynamic split-screen (`Split(.., dynamic: ..)`) reuses these same two fields** under the names `merged_zoom_margin`/`merged_allow_manual_zoom` — dynamic split spawns its own internal shared camera for its merged state, tuned identically to `zoom_margin`/`allow_manual_zoom` above. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below.
 
-> **Only the first `"player"`-tagged entity's `party` block is read.** If you author `party` on the second (or later) player instead of the first, it is silently ignored — there is no validation error. The engine always reads whichever `"player"`-tagged entity appears first in the scene's `entities` list.
+> **The shared camera's tuning comes from the first player's prefab.** The first `"player"`-tagged entity in the scene's `entities` list supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Put the player whose prefab you tuned first; the layout itself is not affected by entity order.
 
-**Example** — two-player scene where player 1 owns the shared camera:
+**Example** — two-player scene with one shared camera:
+
+```ron
+// scenes/main.scene.ron
+screen_layout: Shared(zoom_margin: 6.0),
+// allow_manual_zoom: true  // add inside Shared(..) to let the scroll wheel nudge the auto-zoom
+entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab: "player_p2", ..) ],
+```
 
 ```ron
 // prefabs/prefabs.ron
@@ -2807,7 +2856,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.part
   player_index: 0,
   components: (
     tags: ["player"],
-    camera: (
+    camera: (   // the shared camera's tuning: radius = clamp(max player separation + zoom_margin, min, max)
       offset:         (0.0, 7.0, 14.0),
       look_at_offset: (0.0, 1.2, 0.0),
       zoom_speed:     8.0,
@@ -2815,10 +2864,6 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.part
       min_radius:     8.0,
       max_radius:     28.0,
       orbit_button:   "Right",
-      // Shared-camera zoom: radius = clamp(max player separation + zoom_margin, min, max).
-      party: (
-        zoom_margin: 6.0,
-      ),
     ),
     inputs: (
       forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
@@ -2827,7 +2872,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.part
   ),
 ),
 
-// player_p2 — no `camera` block at all; with 2+ players only player_p1's camera
+// player_p2 — no `camera` block at all; with a shared camera only player_p1's camera
 // (the first "player"-tagged entity in the scene) is read.
 "player_p2": (
   kind: Actor,
@@ -2844,22 +2889,22 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.part
 ),
 ```
 
-A full working example lives in `assets/projects/local_coop_demo/`.
+A full working example lives in `assets/projects/local_coop_demo/` (`scenes/main.scene.ron`, `scenes/room2.scene.ron`).
 
-### Split-screen camera (`SplitScreenDef`) ✅
+### Split-screen camera (`screen_layout: Split(..)`) ✅
 
-This is **local, same-machine co-op** — same scope note as the shared party camera above: unrelated to (and does not require) networked multiplayer.
+This is **local, same-machine co-op** — same scope note as the layout section above: unrelated to (and does not require) networked multiplayer.
 
-For local co-op scenes with two or more `"player"`-tagged entities, `camera.split` on the **first** player switches from "one shared camera framing everyone" to **one real camera per player**, each locked to its own rectangle of the window. Unlike `party`, split-screen does not derive a shared midpoint/zoom — every player gets a fully independent `OrbitCamera` built from their **own** `camera` block, so `offset`, `zoom_speed`, `orbit_button`, etc. need to be authored correctly on **every** player's prefab, not just player 1's. Only the `split` switch field itself is read exclusively from the first player.
+For local co-op scenes with two or more `"player"`-tagged entities, `screen_layout: Split(..)` switches from "one shared camera framing everyone" to **one real camera per player**, each locked to its own rectangle of the window. Unlike `Shared`, split-screen does not derive a shared midpoint/zoom — every player gets a fully independent `OrbitCamera` built from their **own** `camera` block, so `offset`, `zoom_speed`, `orbit_button`, etc. need to be authored correctly on **every** player's prefab, not just player 1's.
 
 > **What each player sees in a split-screen scene.** These appear in **every** viewport that can see the entity: portal room-name labels (`world_labels:`), per-entity `label:`, `stat_label`, all four `world_stat_bar` styles, `ShowDamagePopup` and `ShowFloatingText`. **Nameplates are the one exception:** a nameplate shows in only one viewport, the first one in which the entity is on screen, checking the views in the order the players are listed under `entities:` in the scene (the first player's view first), so the second player will often not see a nameplate on an enemy both players are looking at. For a readout every player must see, use a `world_stat_bar` or `stat_label` on the prefab. Target rings appear in every viewport by default (see [`own_viewport_only`](#per-viewport-target-ring-visibility-own_viewport_only)).
 
-**`SplitScreenDef` fields** (`components.camera.split`, authored on the first player only):
+**`Split` fields** (`screen_layout: Split(..)`, in the scene):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `orientation` | `SplitOrientation` | `Vertical` | **Dual meaning, depending on `dynamic`.** When `dynamic` is **unset**, this is the fixed split axis used for the whole scene (`Vertical`/`Horizontal`/`Grid`). When `dynamic` **is** set (`Vertical`/`Horizontal` only — `dynamic` does not support `Grid`), the live split axis is instead chosen automatically every time the view splits, from the players' actual relative position — `orientation` becomes only a rare tie-break hint, used on the exact frame the two players are equally separated on both axes. Optional either way — omit it to get `Vertical`. |
-| `dynamic` | `Option<DynamicSplitDef>` | `None` | When set, the view starts **merged** into one shared camera (like `party`) and automatically switches to a two-camera split once the players separate far enough, merging back when they come close again. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below. |
+| `orientation` | `SplitOrientation` | `Vertical` | **Dual meaning, depending on `dynamic`.** When `dynamic` is **unset**, this is the fixed split axis used for the whole scene (`Vertical`/`Horizontal`/`Grid`). When `dynamic` **is** set (`Vertical`/`Horizontal` only — `dynamic` does not support `Grid`; combining them is an `ironhold validate` error), the live split axis is instead chosen automatically every time the view splits, from the players' actual relative position — `orientation` becomes only a rare tie-break hint, used on the exact frame the two players are equally separated on both axes. Optional either way — omit it to get `Vertical`. |
+| `dynamic` | `Option<DynamicSplitDef>` | `None` | When set, the view starts **merged** into one shared camera (like `Shared`) and automatically switches to a two-camera split once the players separate far enough, merging back when they come close again. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below. |
 | `own_viewport_only` | `bool` | `false` | When `true`, each player's target-indicator ring (see [Target indicator](#target-indicator-targetindicatordef) above) is visible only in **that player's own** split viewport, instead of every ring being visible in every viewport (today's default). See [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only) below. |
 
 **`SplitOrientation` variants:**
@@ -2868,15 +2913,17 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.spli
 - `Grid` — N-way split for 2 to `MAX_SPLIT_PLAYERS` (4) players, laid out in a grid computed from the actual player count. Static only (no `dynamic` support). See [Grid split-screen](#grid-split-screen--n-way-splitorientationgrid-) below.
 - All three variants recompute every frame from the window's actual size, so they stay correct across resizes and on HiDPI displays.
 
-> **Only the first `"player"`-tagged entity's `split` block is read.** Same rule as `party` — if you author `split` on the second (or later) player instead of the first, it is silently ignored. The engine always reads whichever `"player"`-tagged entity appears first in the scene's `entities` list.
-
-> **`split` and `party` are mutually exclusive.** If both are set on the first player's `camera` block by mistake, the engine logs a warning and `split` wins.
-
-> **Every player's own `camera` block matters here — not just the first player's.** With `party`, only player 1's `camera` fields (besides `party` itself) are used, because there is only one shared camera. With `split`, each player gets their own real `OrbitCamera` built from their own config, so `offset`, `look_at_offset`, `zoom_speed`, `min_radius`/`max_radius`, `orbit_button`, etc. must be set on **every** player's `camera` block. Only `split` (and `party`) themselves stay first-player-only.
+> **Every player's own `camera` block matters here — not just the first player's.** With `Shared`, only player 1's `camera` fields are used, because there is only one shared camera. With `Split`, each player gets their own real `OrbitCamera` built from their own config, so `offset`, `look_at_offset`, `zoom_speed`, `min_radius`/`max_radius`, `orbit_button`, etc. must be set on **every** player's `camera` block.
 
 > **Disabling manual mouse camera control.** A single shared mouse would otherwise orbit/zoom every split-screen player's camera identically, which looks wrong. Split-screen scenes should set `orbit_button: "None"` (see the `CameraConfig` table above), `zoom_speed: 0.0` and `character_rotate_button: None` on **every** player's `camera` block, giving each player a fixed-angle camera at their configured offset with no mouse control — each player can still independently turn their own camera via keyboard (`InputMap.look_left`/etc.), see the "Keyboard camera look" note above.
 
 **Example** — two-player scene with a vertical split, both cameras fixed (no manual mouse control):
+
+```ron
+// scenes/room3.scene.ron
+screen_layout: Split(orientation: Vertical),
+entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", prefab: "player_p2_split", ..) ],
+```
 
 ```ron
 // prefabs/prefabs.ron
@@ -2895,10 +2942,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.spli
       min_radius:     4.5,
       max_radius:     9.0,
       orbit_button:   "None",
-      // Sole switch for split-screen — read only from this (the first) player.
-      split: (
-        orientation: Vertical,
-      ),
+      character_rotate_button: None,
     ),
     inputs: (
       forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
@@ -2908,9 +2952,8 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.spli
   ),
 ),
 
-// player_p2_split — no `split`/`party` here (only the first player's is read for those),
-// but its OWN camera block still fully matters: split-screen spawns one real camera per
-// player from their own config, unlike `party`'s single shared camera.
+// player_p2_split — its OWN camera block fully matters: split-screen spawns one real camera
+// per player from their own config, unlike `Shared`'s single camera.
 "player_p2_split": (
   kind: Actor,
   model: "character_female",
@@ -2926,6 +2969,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `camera.spli
       min_radius:     4.5,
       max_radius:     9.0,
       orbit_button:   "None",
+      character_rotate_button: None,
     ),
     inputs: (
       forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
@@ -2948,14 +2992,13 @@ targeting](#per-player-split-screen-targeting) above), so whose ring is whose is
 distinguishable — `own_viewport_only` is a separate, additional restriction on top of that tinting,
 not a replacement for it.
 
-Setting `own_viewport_only: true` on the **first** player's `camera.split` block (same
-first-player-only convention as `orientation`/`dynamic` above) changes this: each player's ring
-becomes visible only in their own viewport. Applies to `Vertical`/`Horizontal`/`Grid`/`dynamic`
-split — anything with real per-player cameras. Since the field lives under `split:`, a genuinely
-`party`-only scene has no `split:` block to author it on at all. The reachable inert case is a
-scene that authors a `split:` block (with `own_viewport_only: true`) but ends up with fewer than 2
-`"player"`-tagged entities at load — the same copy-pasted-split-block trap as any other `split:`
-field: it's simply never read, no warning is logged, and this is a documented no-op, not a bug.
+Setting `own_viewport_only: true` in the scene's `screen_layout: Split(..)` changes this: each
+player's ring becomes visible only in their own viewport. Applies to `Vertical`/`Horizontal`/`Grid`/`dynamic`
+split — anything with real per-player cameras. The field only exists on `Split`, so a `Shared`
+scene has nothing to restrict (there is one camera). The reachable inert case is a scene whose
+`Split` layout (with `own_viewport_only: true`) ends up with fewer than 2
+`"player"`-tagged entities at load (`ironhold validate --strict` warns about that): it's simply never
+read, no warning is logged at runtime, and this is a documented no-op, not a bug.
 
 > **With `dynamic` split, the restriction only applies while the view is actually split.** In the
 > merged state (one shared camera, players close together) every player's ring is visible in that
@@ -2984,45 +3027,19 @@ field: it's simply never read, no warning is logged, and this is a documented no
 > (`Action::JoinPlayer`), so a join prefab's own authored `player_index` is never actually used
 > and checking `join_prefab_keys` here would false-positive on reusing one prefab across slots.
 
-**Example** — same two-player vertical split as above, with rings restricted to each player's own viewport:
+**Example** — same two-player vertical split as above, with rings restricted to each player's own viewport. Only the scene changes; the prefabs are the same `player_p1_split`/`player_p2_split` as above:
 
 ```ron
-// prefabs/prefabs.ron
-"player_p1_split_ring": (
-  kind: Actor,
-  model: "character_male",
-  display_name: "Player 1",
-  player_index: 0,
-  components: (
-    tags: ["player"],
-    camera: (
-      offset:         (0.0, 4.5, 9.0),
-      look_at_offset: (0.0, 1.2, 0.0),
-      zoom_speed:     0.0,
-      orbit_speed:    0.4,
-      min_radius:     4.5,
-      max_radius:     9.0,
-      orbit_button:   "None",
-      split: (
-        orientation: Vertical,
-        own_viewport_only: true,  // P1 no longer sees P2's ring, and vice versa
-      ),
-    ),
-    inputs: (
-      forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
-      jump: "Space", run: "ShiftLeft",
-      strafe_mouse_button: None,
-    ),
-  ),
+// scenes/room9.scene.ron
+screen_layout: Split(
+  orientation: Vertical,
+  own_viewport_only: true,  // P1 no longer sees P2's ring, and vice versa
 ),
-
-// player_p2_split_ring — no `split` here (only the first player's is read for the switch);
-// its ring visibility follows the first player's `own_viewport_only` automatically.
-"player_p2_split_ring": ( /* identical shape to player_p2_split above */ ),
+entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", prefab: "player_p2_split", ..) ],
 ```
 
-A full working example lives in `assets/projects/local_coop_demo/` — see `prefabs/prefabs.ron`
-(`player_p1_split_ring`/`player_p2_split_ring`) and `scenes/room9.scene.ron`. For the same
+A full working example lives in `assets/projects/local_coop_demo/` — see `scenes/room9.scene.ron`
+(it is room3 plus the `own_viewport_only` line). For the same
 `own_viewport_only` setup with a primitive-bodied P2 instead, see `scenes/room10.scene.ron` and
 its `player_p2_primitive_split_ring` prefab.
 
@@ -3030,29 +3047,43 @@ its `player_p2_primitive_split_ring` prefab.
 
 This is **local, same-machine co-op** — same scope note as the two sections above: unrelated to (and does not require) networked multiplayer.
 
-`camera.split.dynamic` on the **first** player makes the view start **merged** — one shared camera framing both players, just like `party` — and automatically **split** into two independent per-player cameras once the players separate beyond `split_distance`. It automatically **merges back** once they come within `merge_distance` of each other. The two thresholds are deliberately different (hysteresis) so the view doesn't flicker back and forth for players hovering right at one boundary.
+`screen_layout: Split(.., dynamic: ..)` makes the view start **merged** — one shared camera framing both players, just like `Shared` — and automatically **split** into two independent per-player cameras once the players separate beyond `split_distance`. It automatically **merges back** once they come within `merge_distance` of each other. The two thresholds are deliberately different (hysteresis) so the view doesn't flicker back and forth for players hovering right at one boundary.
 
-Dynamic mode is self-contained: it does **not** require also authoring a `party:` block. Internally it spawns its own shared camera for the merged state, tuned by `merged_zoom_margin`/`merged_allow_manual_zoom` — these mirror `PartyZoomDef.zoom_margin`/`PartyZoomDef.allow_manual_zoom` exactly (see [Shared party camera](#shared-party-camera-partyzoomdef-) above). This keeps `party` and `split` mutually exclusive as a simple either/or switch, even when `split` itself internally behaves like `party` part of the time.
+Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `Shared`. Internally it spawns its own shared camera for the merged state, tuned by `merged_zoom_margin`/`merged_allow_manual_zoom` — these mirror `Shared`'s `zoom_margin`/`allow_manual_zoom` exactly (see [Shared camera](#shared-camera-screen_layout-shared-) above). The merged camera's tuning (offset, radii) comes from the first player's prefab.
 
-**`DynamicSplitDef` fields** (`components.camera.split.dynamic`, authored on the first player only):
+**`DynamicSplitDef` fields** (`screen_layout: Split(.., dynamic: (..))`, in the scene):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `split_distance` | `f32` | required | Distance (metres) between the two players beyond which the merged view splits into two independent cameras. No built-in default — the right value depends on room size and player `walk_speed`, so it must be tuned per scene. |
 | `merge_distance` | `f32` | required | Distance (metres) below which a split view merges back into the single shared camera. Must be smaller than `split_distance` — the gap between the two is what prevents flicker right at the boundary. If authored backwards, a warning is logged and the value is clamped just below `split_distance`. |
-| `merged_zoom_margin` | `f32` | required | Extra distance (metres) added beyond the players' current separation while merged, so they aren't framed edge-to-edge. Same meaning as `PartyZoomDef.zoom_margin`. |
-| `merged_allow_manual_zoom` | `bool` | `false` | When `true`, the scroll wheel still nudges the merged camera's distance as an offset on top of the distance-derived radius. When `false` (default), the radius is fully derived from player separation while merged. Same meaning as `PartyZoomDef.allow_manual_zoom`. |
+| `merged_zoom_margin` | `f32` | required | Extra distance (metres) added beyond the players' current separation while merged, so they aren't framed edge-to-edge. Same meaning as `Shared`'s `zoom_margin`. |
+| `merged_allow_manual_zoom` | `bool` | `false` | When `true`, the scroll wheel still nudges the merged camera's distance as an offset on top of the distance-derived radius. When `false` (default), the radius is fully derived from player separation while merged. Same meaning as `Shared`'s `allow_manual_zoom`. |
 
-> **The split axis is chosen automatically, not authored.** Unlike fixed-orientation `split` (where you set `orientation: Vertical` or `orientation: Horizontal` up front), dynamic mode picks the axis itself every time the view transitions from merged to split, based on whether the players are further apart left-right or front-back at that moment. It then holds that axis fixed for the rest of the split period — it will not flip mid-split even if the players' relative position changes. `orientation` on `SplitScreenDef` is only consulted as a tie-break on the rare frame where the separation is exactly equal on both axes.
+> **The split axis is chosen automatically, not authored.** Unlike fixed-orientation `Split` (where you set `orientation: Vertical` or `orientation: Horizontal` up front), dynamic mode picks the axis itself every time the view transitions from merged to split, based on whether the players are further apart left-right or front-back at that moment. It then holds that axis fixed for the rest of the split period — it will not flip mid-split even if the players' relative position changes. `orientation` on `Split` is only consulted as a tie-break on the rare frame where the separation is exactly equal on both axes.
 
 > **All three cameras exist for the whole scene.** Dynamic mode does not spawn or despawn cameras as the view merges/splits — the shared camera and both per-player cameras are created once, up front, and the engine simply toggles which ones are active. This avoids any pop or snap when switching: the inactive cameras keep tracking their targets in the background the entire time.
 
-> **Every player's own `camera` block still matters**, same as fixed-orientation `split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). Only `split.dynamic` itself is read exclusively from the first player.
+> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the first player's prefab.
 
 **Example** — two-player scene that starts merged and splits once the players are more than 10 m apart, merging back under 6 m:
 
 ```ron
-// prefabs/prefabs.ron
+// scenes/room5.scene.ron
+screen_layout: Split(
+  orientation: Vertical,   // only a tie-break hint, see above
+  dynamic: (
+    split_distance:           10.0,
+    merge_distance:           6.0,
+    merged_zoom_margin:       6.0,
+    merged_allow_manual_zoom: false,
+  ),
+),
+entities: [ (id: "player_01", prefab: "player_p1_dynamic", ..), (id: "player_02", prefab: "player_p2_dynamic", ..) ],
+```
+
+```ron
+// prefabs/prefabs.ron  (player_p2_dynamic is the same shape with the arrow-key inputs)
 "player_p1_dynamic": (
   kind: Actor,
   model: "character_male",
@@ -3066,47 +3097,13 @@ Dynamic mode is self-contained: it does **not** require also authoring a `party:
       zoom_speed:     0.0,
       orbit_speed:    0.4,
       min_radius:     4.5,
-      max_radius:     18.0,
+      max_radius:     18.0,   // the merged camera zooms within min_radius..max_radius
       orbit_button:   "None",
-      // Sole switch for dynamic split — read only from this (the first) player.
-      split: (
-        dynamic: (
-          split_distance:           10.0,
-          merge_distance:           6.0,
-          merged_zoom_margin:       6.0,
-          merged_allow_manual_zoom: false,
-        ),
-      ),
+      character_rotate_button: None,
     ),
     inputs: (
       forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
       jump: "Space", run: "ShiftLeft",
-      strafe_mouse_button: None,
-    ),
-  ),
-),
-
-// player_p2_dynamic — no `split` here (only the first player's is read for the switch), but
-// its OWN camera block still matters once the view splits — same rule as fixed-orientation split.
-"player_p2_dynamic": (
-  kind: Actor,
-  model: "character_female",
-  display_name: "Player 2",
-  player_index: 1,
-  components: (
-    tags: ["player"],
-    camera: (
-      offset:         (0.0, 4.5, 9.0),
-      look_at_offset: (0.0, 1.2, 0.0),
-      zoom_speed:     0.0,
-      orbit_speed:    0.4,
-      min_radius:     4.5,
-      max_radius:     18.0,
-      orbit_button:   "None",
-    ),
-    inputs: (
-      forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-      jump: "Enter", run: "ShiftRight",
       strafe_mouse_button: None,
     ),
   ),
@@ -3117,17 +3114,23 @@ Dynamic mode is self-contained: it does **not** require also authoring a `party:
 
 This is **local, same-machine co-op** — same scope note as the sections above: unrelated to (and does not require) networked multiplayer.
 
-`orientation: Grid` generalizes fixed-orientation `split` (`Vertical`/`Horizontal`, always exactly 2-way) to any player count from 2 up to `MAX_SPLIT_PLAYERS` (4). Quadrant/cell layout is computed automatically from however many `"player"`-tagged entities the scene has: `cols = ceil(sqrt(count))`, `rows = ceil(count / cols)`. For `count == 4` this produces a clean 2×2 quadrant grid — the only player count this engine's example content actually ships. **Static only** — `Grid` does not support `dynamic` (no merge/split-by-distance for 3+ players).
+`screen_layout: Split(orientation: Grid)` generalizes fixed-orientation `Split` (`Vertical`/`Horizontal`, always exactly 2-way) to any player count from 2 up to `MAX_SPLIT_PLAYERS` (4). Quadrant/cell layout is computed automatically from however many `"player"`-tagged entities the scene has: `cols = ceil(sqrt(count))`, `rows = ceil(count / cols)`. For `count == 4` this produces a clean 2×2 quadrant grid — the only player count this engine's example content actually ships. **Static only** — `Grid` does not support `dynamic` (no merge/split-by-distance for 3+ players).
 
-**Quadrant assignment is entity order, not an authored field.** Slot `0` is the first `"player"`-tagged entity in the scene's `entities` list, slot `1` the second, and so on — same "first player wins for the switch field" rule as `party`/`Vertical`/`Horizontal`, extended here to determine every player's on-screen position too. Cells fill row-major: for a 4-player grid, slot `0` = top-left, `1` = top-right, `2` = bottom-left, `3` = bottom-right.
+**Quadrant assignment is entity order, not an authored field.** Slot `0` is the first `"player"`-tagged entity in the scene's `entities` list, slot `1` the second, and so on — entity order also determines every player's on-screen position. Cells fill row-major: for a 4-player grid, slot `0` = top-left, `1` = top-right, `2` = bottom-left, `3` = bottom-right.
 
 > **`count == 3` leaves one grid cell empty.** There is no special-cased 3-way layout (e.g. one wide top pane + two bottom panes) — a 3-player `Grid` scene still computes a 2×2 grid and simply never assigns a camera to the 4th cell, which renders as the window's clear color.
 
 > **More than `MAX_SPLIT_PLAYERS` (4) players spawn cameraless.** Consistent with the existing (pre-`Grid`) behavior when a 3rd player exists in a `Vertical`/`Horizontal` scene — extra players beyond the cap simply don't get a `SplitViewportSlot` camera, they still spawn and can still move, just without their own rendered view.
 
-> **Every player's own `camera` block matters**, same as fixed-orientation `split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (`InputMap.look_left`/etc., see "Keyboard camera look" above). Only `split` itself is read exclusively from the first player.
+> **Every player's own `camera` block matters**, same as fixed-orientation `Split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (`InputMap.look_left`/etc., see "Keyboard camera look" above).
 
 **Example** — 4-player scene with a grid split, all 4 cameras fixed (no manual mouse control):
+
+```ron
+// scenes/room6.scene.ron
+screen_layout: Split(orientation: Grid),   // the player count is read from the entities, not authored here
+entities: [ (id: "player_01", prefab: "player_p1_grid", ..), /* ... player_02 .. player_04 */ ],
+```
 
 ```ron
 // prefabs/prefabs.ron
@@ -3147,11 +3150,6 @@ This is **local, same-machine co-op** — same scope note as the sections above:
       min_radius:     4.5,
       max_radius:     9.0,
       orbit_button:   "None",
-      // Sole switch for split-screen — read only from this (the first) player. Player count
-      // is read from the scene's entity count at load, not authored here.
-      split: (
-        orientation: Grid,
-      ),
     ),
     inputs: (
       forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
@@ -3162,8 +3160,8 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 ),
 
 // player_p3_grid — a THIRD keyboard scheme (IJKL) sharing the same physical keyboard as
-// player_p1_grid's WASD and player_p2_grid's arrow keys. No `split` here — only the first
-// player's is read for the switch — but this player's own `camera` block still matters.
+// player_p1_grid's WASD and player_p2_grid's arrow keys. This player's own `camera` block
+// still matters: split-screen spawns one real camera per player from their own config.
 "player_p3_grid": (
   kind: Actor,
   model: "character_male",
@@ -3227,10 +3225,11 @@ and the existing players' cameras/state are completely untouched. Growing *into*
 from a single-player scene, or hot-**leaving**, are not supported in v1 — see
 `planning/features/local_coop_hot_join_leave.md`.
 
-**Only `Grid`-split scenes support hot-join.** `party`, `dynamic` split, fixed `Vertical`/
+**Only `Grid`-split scenes support hot-join.** `Shared`, `dynamic` split, fixed `Vertical`/
 `Horizontal` split, and ordinary single-camera scenes all no-op (with a `warn!`) on
-`Action::JoinPlayer` — the same "first player's `camera.split`" convention that gates every other
-split-screen feature also gates this one.
+`Action::JoinPlayer` — the scene's `screen_layout: Split(orientation: Grid)` is what enables it.
+`ironhold validate` reports a `join_prefab_keys` list on a scene without that layout as an error
+(`join_prefab_keys_without_grid`), because no player could ever join.
 
 **`join_prefab_keys: Vec<Option<String>>`** (scene-level field, see the fields table above) maps
 each **`player_index`** (0-based; the player's seat, P1 = `0`)
@@ -4711,7 +4710,7 @@ Texture dimensions for `icon_sheet` do **not** need to be power-of-2 — that wa
 
 > **Pixel/Icon/Textured bar depth scaling:** these three styles render at a fixed screen-pixel size regardless of camera distance. Depth-based scaling is not yet implemented for any of them (only `Ascii`/`stat_label` support it).
 
-> **Split-screen visibility:** `stat_label` and all four `world_stat_bar` styles (`Ascii`, `Pixel`, `Icon`, `Textured`) correctly duplicate across simultaneously-visible split viewports (local co-op scenes with `camera.split` configured) — each active viewport gets its own correctly-positioned copy, same as portal room-name labels. `ShowDamagePopup` and `ShowFloatingText` popups duplicate too (in split-screen scenes they appear in every viewport that can see the entity). **This applies to co-op players too**: any `world_stat_bar` style works correctly on a split-screen player prefab — pick whichever look you want, duplication is not a factor in that choice. **Nameplates are the exception:** an entity's nameplate shows in only one viewport (see [Split-screen camera](#split-screen-camera-splitscreendef-)).
+> **Split-screen visibility:** `stat_label` and all four `world_stat_bar` styles (`Ascii`, `Pixel`, `Icon`, `Textured`) correctly duplicate across simultaneously-visible split viewports (local co-op scenes with a `screen_layout: Split(..)`) — each active viewport gets its own correctly-positioned copy, same as portal room-name labels. `ShowDamagePopup` and `ShowFloatingText` popups duplicate too (in split-screen scenes they appear in every viewport that can see the entity). **This applies to co-op players too**: any `world_stat_bar` style works correctly on a split-screen player prefab — pick whichever look you want, duplication is not a factor in that choice. **Nameplates are the exception:** an entity's nameplate shows in only one viewport (see [Split-screen camera](#split-screen-camera-splitscreendef-)).
 >
 > **`Ascii` is a prototyping/debug style; `Pixel`, `Icon`, and `Textured` are the production-quality choices.** `Ascii` is the silent default when `style` is omitted, so a `world_stat_bar` that doesn't set `style` explicitly is using the prototyping look by default — set `style: Pixel(...)` for a solid-fill bar, `style: Icon(...)` for a discrete pip/heart display, or `style: Textured(...)` for an art-directed continuous bar with rounded caps/borders. `Ascii` may be retired in a future version; existing bars with no `style` set will keep working until then.
 

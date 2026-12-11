@@ -231,8 +231,10 @@ sharing a button name are correctly not flagged.
 ## Local co-op camera rules (`entity_spawner.rs`)
 
 **Never spawn one `ActiveCameraMode::Orbit` per player without split viewports**: the cameras would fight over the full-window
-viewport with no RON-visible symptom (with neither `party` nor `split` set, warn and fall back to one Orbit camera for the first
-player). `ActiveSplitSlotCount` is written explicitly (`spawn_players_and_camera` at scene load, and +1 in
+viewport with no RON-visible symptom (with no `screen_layout:` on a 2+ player scene, warn and fall back to one Orbit camera for the first
+player; `screen_layout: Single` is the silent, deliberate form). The layout is the scene's: `spawn_scene_v2` builds a
+`SceneCameraLayout` from `GameSceneV2.screen_layout` and passes it to `spawn_players_and_camera`; the terrain-deferred path carries
+it inside the `PendingPlayerConfig` component (a `LevelEntity`), never a resource, so a second `LoadScene` cannot leak it. `ActiveSplitSlotCount` is written explicitly (`spawn_players_and_camera` at scene load, and +1 in
 `drain_spawn_queue_system`'s hot-join branch) and **never derived live** from a camera query, which would reflow the grid on
 mid-transition entity churn. `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
 
