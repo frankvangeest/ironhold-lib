@@ -1148,7 +1148,7 @@ LOAD_FAILURE_CASES = [
             "named by prefab_catalog",
             "line 10, col 17",
             "Unexpected field named `split` in `PrefabComponents`",
-            "split / party moved to the scene as screen_layout",
+            "split / party moved to the scene: write screen_layout:",
         ],
         "shots": ["desktop"],
     },

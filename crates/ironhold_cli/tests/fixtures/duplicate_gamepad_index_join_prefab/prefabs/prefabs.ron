@@ -35,5 +35,13 @@
                 ),
             ),
         ),
+        "test_player_placed_2": (
+            kind: Actor,
+            model: "dummy.glb",
+            player_index: 2,
+            components: (
+                tags: ["player"],
+            ),
+        ),
     },
 )

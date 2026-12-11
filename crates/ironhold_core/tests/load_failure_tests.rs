@@ -124,13 +124,16 @@ fn a_prefab_with_the_removed_split_or_party_field_gets_the_screen_layout_hint_in
         assert_eq!(e.field, "prefab_catalog", "{case}");
         assert_eq!(e.path, format!("assets/{case}/prefabs/prefabs.ron"), "{case}");
         assert!(e.line_col.is_some(), "{case}: a parse error has a line and column");
+        if case == "removed_split_sibling" {
+            assert_eq!(e.line_col, Some((10, 17)), "{case}: the stray field is on line 10, column 17 of the fixture");
+        }
         assert!(e.message.contains(&format!("`{found}`")) && e.message.contains(outer), "{case}: {}", e.message);
         let hint = e.hint.as_deref().unwrap_or_else(|| panic!("{case}: the removed field has a hint"));
-        assert!(hint.contains("split / party moved to the scene as screen_layout"), "{case}: {hint}");
+        assert!(hint.contains("split / party moved to the scene: write screen_layout:"), "{case}: {hint}");
         assert!(hint.contains("Removed: split/party on the player prefab"), "{case}: the docs pointer: {hint}");
         assert!(hint.is_ascii(), "{case}: the hint is ASCII: {hint}");
         let texts = panel_texts(&mut app);
-        assert!(texts.iter().any(|t| t.contains("split / party moved to the scene as screen_layout")), "{case}: the panel shows the hint: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains("split / party moved to the scene: write screen_layout:")), "{case}: the panel shows the hint: {texts:?}");
     }
 }
 

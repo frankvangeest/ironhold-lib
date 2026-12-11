@@ -26,7 +26,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
   // One shared camera frames both players, same as main.
   screen_layout: Shared(zoom_margin: 6.0),
 

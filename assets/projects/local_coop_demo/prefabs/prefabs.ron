@@ -335,7 +335,7 @@
     // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
     // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
     // for the shared camera the tuning comes from the first player in the scene's `entities`
-    // list, so player_p1 is placed first on purpose (until the S1b-1 seat collapse).
+    // list, so player_p1 is placed first on purpose (until the planned seat redesign).
     // `player_index` is stored on the entity (queryable `PlayerIndex` component) — read by the
     // split-screen "P{n}" corner HUD label, per-player targeting (which player is "primary"),
     // and per-player `ActionBar((owner_player: n))` bars (see room3.scene.ron).
@@ -373,8 +373,8 @@
           // table). Interact (West/Square) fires the nearer test box (entity.interacted:interact_test_prop or _02) in room2
           // exactly like the keyboard "KeyF" default does, even with player_p2 present (interact
           // now works per-player in local co-op — see docs/20's "player" tag section).
-          // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is party mode,
-          // where PartyOrbitCamera is shared across all players. There's no single per-player
+          // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is a Shared-layout
+          // scene, where the shared PartyOrbitCamera is shared across all players. There's no single per-player
           // owner to attribute a look binding to, so per-player keyboard camera look only applies
           // to real split-screen scenes (see player_p1_split etc. below). See
           // planning/features/done/per_player_camera_look_controls.md.
@@ -416,7 +416,7 @@
 
     // ── Stage 3: vertical split-screen player prefabs ───────────────────────────
     // Split-screen (a scene's `screen_layout: Split(..)`) gives each player their own real
-    // OrbitCamera (see spawn_players_and_camera's `split` branch), so — unlike party mode — EVERY player's own `camera` block matters, not
+    // OrbitCamera (see spawn_players_and_camera's `split` branch), so — unlike a Shared scene — EVERY player's own `camera` block matters, not
     // just the first's. Both cameras here disable manual control entirely: `zoom_speed: 0.0`
     // (scroll x 0 has no effect) and `orbit_button: "None"` (new parse_orbit_button arm). One
     // shared mouse would otherwise rotate/zoom both players' cameras together — see the Stage 3
@@ -590,7 +590,7 @@
     // room4's `screen_layout: Split(orientation: Horizontal)`, not by the prefab name. The prefab
     // has no layout field any more, so it is now identical in kind to `player_p1_split`; the
     // `_h` / `_dynamic` / `_grid` names describe a layout the prefab no longer carries and stay
-    // only until the S1b-1 seat collapse merges these prefabs.
+    // only until the planned seat redesign merges these prefabs.
     "player_p1_split_h": (
       kind: Actor,
       model: "character_male",
@@ -687,6 +687,8 @@
     // room5's `screen_layout: Split(.., dynamic: ..)`) genuinely zooms within this range as the players separate, up to
     // `max_radius` — widened to 15.0 (vs the split pair's 9.0) so the merged camera can pull
     // back smoothly as players approach `split_distance` before the screen actually splits.
+    // (The `_dynamic` name describes a layout this prefab no longer carries: it is room5's `screen_layout`; the planned
+    // seat redesign collapses this prefab.)
     "player_p1_dynamic": (
       kind: Actor,
       model: "character_male",
@@ -778,6 +780,8 @@
     // model) and are told apart by a solid-color `material` override instead — see
     // assets.ron's `tint_*` entries and `apply_material_overrides` (material_factory.rs), an
     // existing mechanism, not new engine code.
+    // (The `_grid` name describes a layout this prefab no longer carries: it is room6/room8's `screen_layout`; the planned
+    // seat redesign collapses this prefab.)
     "player_p1_grid": (
       kind: Actor,
       model: "character_male",
@@ -1256,7 +1260,7 @@
     // differs" claim rather than asserting it. walk_speed/run_speed match player_p2_split's
     // values (not player_p2_primitive's faster 5.5/10.0) for the same reason — a deliberate
     // parity choice, not an oversight. The name still says "split_ring" from the days the layout
-    // lived on the prefab; renaming it is left to the player-seat prefab collapse (S1b-1).
+    // lived on the prefab; renaming it is left to the planned player-seat prefab collapse.
     //
     // Composed multi-part body (ux-gamedesigner-reviewer, 2026-08-01 plan-review): a bare capsule
     // beside a rigged GLB humanoid would read as "programmer placeholder next to the real

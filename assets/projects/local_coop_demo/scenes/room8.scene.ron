@@ -56,7 +56,7 @@
   },
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
   // Grid split-screen; Grid is also what lets Action::JoinPlayer add P3 and P4 live (join_prefab_keys above).
   screen_layout: Split(orientation: Grid),
 

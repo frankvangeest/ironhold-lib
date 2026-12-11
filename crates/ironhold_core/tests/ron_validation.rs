@@ -5047,3 +5047,26 @@ fn a_prefab_with_the_removed_split_or_party_field_fails_to_parse_in_every_placem
     // The tuning fields are still accepted.
     assert!(from_str::<PrefabCatalog>(&prefab(&format!("camera: ({cam})"))).is_ok());
 }
+
+#[test]
+fn screen_layout_variants_convert_to_the_runtime_types_with_identical_defaults() {
+    use ironhold_core::schema::player::{SplitOrientation, SplitScreenDef, PartyZoomDef};
+    // `Split()` (every field defaulted) must equal the runtime type's documented defaults, field by field.
+    let split = scene_with_layout("screen_layout: Split(),").unwrap().screen_layout.unwrap().split().unwrap();
+    assert_eq!(split.orientation, SplitOrientation::Vertical, "orientation defaults to Vertical");
+    assert!(split.dynamic.is_none(), "dynamic defaults to none");
+    assert!(!split.own_viewport_only, "own_viewport_only defaults to false");
+    assert_eq!(split, SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    // `Shared(zoom_margin: x)`: only the margin is required.
+    let party = scene_with_layout("screen_layout: Shared(zoom_margin: 2.5),").unwrap().screen_layout.unwrap().party().unwrap();
+    assert_eq!(party.zoom_margin, 2.5);
+    assert!(!party.allow_manual_zoom, "allow_manual_zoom defaults to false");
+    assert_eq!(party, PartyZoomDef { zoom_margin: 2.5, allow_manual_zoom: false });
+    // Every authored value survives the conversion.
+    let full = scene_with_layout("screen_layout: Split(orientation: Horizontal, own_viewport_only: true, dynamic: (split_distance: 9.0, merge_distance: 4.0, merged_zoom_margin: 1.5, merged_allow_manual_zoom: true)),")
+        .unwrap().screen_layout.unwrap().split().unwrap();
+    assert_eq!(full.orientation, SplitOrientation::Horizontal);
+    assert!(full.own_viewport_only);
+    let d = full.dynamic.unwrap();
+    assert_eq!((d.split_distance, d.merge_distance, d.merged_zoom_margin, d.merged_allow_manual_zoom), (9.0, 4.0, 1.5, true));
+}

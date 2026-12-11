@@ -1077,7 +1077,7 @@ fn camera_mode_valid_registry_and_reference_exits_0() {
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
 }
 
-const REMOVED_HINT: &str = "split / party moved to the scene as screen_layout";
+const REMOVED_HINT: &str = "split / party moved to the scene: write screen_layout:";
 const REMOVED_HINT_DOCS: &str = "docs/20_data_formats.md, Removed: split/party on the player prefab";
 
 #[test]
@@ -3010,8 +3010,10 @@ fn valid_screen_layouts_exit_0_even_strict() {
     let (code, stdout) = validate("screen_layout_valid");
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
     let (_, strict) = validate_strict("screen_layout_valid");
-    assert!(!strict.contains("screen_layout:") && !strict.contains("players"), "no screen_layout diagnostic expected under --strict:
-{strict}");
+    assert!(
+        !strict.contains("screen_layout:") && !strict.contains("players"),
+        "no screen_layout diagnostic expected under --strict:\n{strict}"
+    );
 }
 
 #[test]
@@ -3053,4 +3055,74 @@ fn screen_layout_typos_are_scene_parse_errors() {
     let (code, out) = validate("bad_screen_layout_shared_unknown_field");
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("min_radius"), "names the unknown field:\n{out}");
+}
+
+#[test]
+fn join_prefab_keys_need_two_placed_players_in_a_grid_layout() {
+    // Grid layout, but the scene places 0 or 1 players: the runtime resets the split resources below 2 placed players, so no
+    // join can ever happen.
+    for fixture in ["bad_join_grid_zero_players", "bad_join_grid_one_player"] {
+        let (code, stdout) = validate(fixture);
+        assert_eq!(code, 1, "{fixture}: expected exit 1, got {code}:\n{stdout}");
+        assert!(stdout.contains("the scene places fewer than 2 players"), "{fixture}:\n{stdout}");
+        assert!(stdout.contains("start with 2 or more placed players"), "{fixture}: says what a hot join needs:\n{stdout}");
+    }
+    // A flycam entity suppresses every player camera, so a join cannot happen there either.
+    let (code, stdout) = validate("bad_join_grid_with_flycam");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("a flycam entity suppresses every player camera"), "{stdout}");
+}
+
+#[test]
+fn join_prefab_keys_with_two_placed_players_in_a_grid_layout_is_joinable() {
+    // Positive control: 2 placed players, Grid, a valid join prefab and its spawn point.
+    let (code, stdout) = validate("valid_join_player_spawn_point");
+    assert_eq!(code, 0, "{stdout}");
+    // A join list with only `None` entries is no join list at all (`any(is_some)`, not `!is_empty()`).
+    let (code, stdout) = validate("join_prefab_keys_all_none");
+    assert_eq!(code, 0, "a [None, None] list on a Vertical split is fine:\n{stdout}");
+}
+
+#[test]
+fn a_flycam_scene_with_two_players_and_no_layout_exits_0() {
+    // Spectator mode: the flycam suppresses every player camera, so there is no layout to choose.
+    let (code, stdout) = validate("flycam_two_players_no_layout");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn a_prefab_tagged_player_and_flycam_counts_as_a_flycam_not_a_player() {
+    // One real player plus a player+flycam prefab: not a 2-player scene (the runtime branches on the flycam tag first).
+    let (code, stdout) = validate("dual_tagged_player_flycam_counts_as_flycam");
+    assert!(!stdout.contains("has 2 players but no screen_layout"), "{stdout}");
+    assert!(!stdout.contains("no screen_layout"), "{stdout}");
+    let _ = code;
+}
+
+#[test]
+fn a_single_layout_on_one_player_gives_no_strict_warning_but_split_does() {
+    let (_, stdout) = validate_strict("screen_layout_single_one_player_strict");
+    assert!(!stdout.contains("fewer than 2 players"), "Single is fine on any scene:\n{stdout}");
+    // The same advice differs when join keys are present.
+    let (_, stdout) = validate_strict("bad_join_grid_one_player");
+    assert!(stdout.contains("join_prefab_keys need 2 placed players"), "no `use Single` advice next to join keys:\n{stdout}");
+    assert!(!stdout.contains("use `Single` or remove the field"), "{stdout}");
+}
+
+#[test]
+fn a_scene_level_split_or_party_gets_the_screen_layout_hint() {
+    let (code, stdout) = validate("removed_split_on_scene");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("Unexpected field named `split` in `GameSceneV2`"), "{stdout}");
+    assert!(stdout.contains("split / party are not scene fields: write screen_layout:"), "{stdout}");
+    // The prefab hint is for prefab catalogs only.
+    assert!(!stdout.contains(REMOVED_HINT), "{stdout}");
+}
+
+#[test]
+fn the_newtype_double_paren_trap_reports_the_real_parse_error() {
+    let (code, stdout) = validate("bad_screen_layout_newtype_grid");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("scenes/main.scene.ron") && stdout.contains("line 4, col "), "{stdout}");
+    assert!(stdout.contains("Expected identifier"), "the actual parse text for `Split((orientation: Grid))`:\n{stdout}");
 }

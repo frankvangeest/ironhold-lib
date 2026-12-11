@@ -1,6 +1,7 @@
 (
     schema_version: 2,
     name: "main",
+    screen_layout: Split(orientation: Grid),
     entities: [
         (
             id: "player_01",

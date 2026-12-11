@@ -1,0 +1,29 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "coop_player_a": (
+            kind: Actor,
+            model: "dummy.glb",
+            player_index: 0,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "coop_player_b": (
+            kind: Actor,
+            model: "dummy.glb",
+            player_index: 1,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "coop_player_c": (
+            kind: Actor,
+            model: "dummy.glb",
+            player_index: 2,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+    },
+)

@@ -27,7 +27,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
   // 4-way grid split-screen: one cell per player; the player count is read from the entities below.
   screen_layout: Split(orientation: Grid),
 
@@ -44,7 +44,7 @@
     ),
 
     // The 4-way split-screen is the `screen_layout` field above (orientation: Grid), not this
-    // prefab (`_grid` is a leftover name until the S1b-1 seat collapse). Entity order also
+    // prefab (`_grid` is a leftover name until the planned seat redesign). Entity order also
     // determines quadrant assignment (slot 0-3 = spawn order):
     // P1 top-left, P2 top-right, P3 bottom-left, P4 bottom-right.
     (

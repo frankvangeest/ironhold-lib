@@ -50,7 +50,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera on purpose.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
   // Vertical split-screen where each target ring is visible only in its owner's viewport (own_viewport_only).
   screen_layout: Split(orientation: Vertical, own_viewport_only: true),
 
