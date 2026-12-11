@@ -1,6 +1,6 @@
 # Feature: Fatal load-failure screen for the project file and its catalogs (S1b-0)
 
-_Status: Ready (revision 2; plan-review round 1 applied; Frank accepted Decisions 1-4 on 2026-12-10)_
+_Status: Done (2026-12-11; Frank confirmed the playtest; Playwright coverage added at his request)_
 _Planned at: `31159b6` (2026-12-10)_
 _Part of: `planning/features/player_seat_redesign_s1.md` (phase S1b-0, the prerequisite of S1b; Decision 17). Fixes the backlog Bug "A stale `rules_path:` ... hangs the loading screen forever"._
 

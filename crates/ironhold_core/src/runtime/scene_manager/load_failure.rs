@@ -3,7 +3,7 @@
 //!
 //! Everything here is runtime-only and deliberately not styleable: the panel uses engine defaults (built-in font,
 //! fixed colours) so it works with no project loaded. `report_load_failure` is the only way into
-//! `AppState::LoadFailed`. See `planning/features/project_load_failure_screen.md`.
+//! `AppState::LoadFailed`. See `planning/features/done/project_load_failure_screen.md`.
 
 use std::sync::Arc;
 use std::time::Duration;

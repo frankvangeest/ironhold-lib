@@ -142,7 +142,7 @@ Non-blocking items for docs/20: `starts_empty: true` is required on every scene 
 ## Tasks (refined after round 3)
 
 - [x] S1a (Done 2026-12-08, `feature/player_seat_s1a`; message text written with the code): `PlayerSlots` resource and reservation at all four sites, `PlayerSlot`/`LocalSeat` (replace `PlayerIndex`), `can_join()`, accessor completion and rename, `Section::Player` digest row, tests per spawn path (mutation-checked), docs; own `/ship-feature` run
-- [ ] S1b-0: fix the `.project.ron` parse hang (backlog Bugs) with a failed-load screen
+- [x] S1b-0 (Done 2026-12-11, plan `planning/features/done/project_load_failure_screen.md`): fix the `.project.ron` parse hang with a failed-load screen
 - [ ] S1b-2: camera layout (`split:`/`party:`) to the scene; migrate the layout; own run
 - [ ] S1b-1: `seat_inputs:`, scene `seats:`, `seat:` on entities/`Spawn`/the three owner sites, removals, `validate` and fixtures, per-project migration lines (see Migration), docs, `blank_project` example; own run
 - [ ] Backlog items: seats persisting across scenes, per-seat cosmetic overrides, camera tuning off the prefab, `InputMap` layout/feel split, required `PlayerSlot` (S5), press-order controller list (tied to P3a-1), per-scene seat key override, `split:` forcing mouse orbit/zoom/rotate off, per-slot logical intents, follow-up 7 test gaps
