@@ -11,10 +11,16 @@ Runs six test categories against a locally served build:
 Usage:
     python test_web.py [--skip-build] [--update-baselines] [--project NAME] [--screenshot-dir DIR]
     python test_web.py --responsive --real-gpu --skip-build   # viewport/device matrix instead
+    python test_web.py --load-failure --real-gpu --skip-build # the error-screen cases (request interception) instead
 
 Options:
     --responsive        Run the responsive matrix (resize + touch + per-viewport baselines in
                         screenshot_baselines/responsive/) INSTEAD of the main suite
+    --load-failure      Run the fatal load-failure screen cases INSTEAD of the main suite: broken projects served
+                        from crates/ironhold_core/tests/fixtures/load_failure/ by request interception, structural
+                        asserts on #debug-state load_error, baselines in screenshot_baselines/load_failure/, and a
+                        recovery check. --update-baseline accepts 'load_failure' (all), a fixture name or a key such
+                        as parse_error_360x640; --project limits the fixtures.
     --skip-build        Skip wasm-pack build (use existing pkg/)
     --update-baselines  Overwrite stored baseline screenshots
     --update-baseline   Overwrite baseline for a specific target (repeatable)
@@ -26,6 +32,8 @@ Options:
 Screenshot layout:
     screenshot_baselines/scenes/      ← committed to git; scene baselines used in gallery
     screenshot_baselines/pause_nav/   ← committed to git; navigation step baselines
+    screenshot_baselines/responsive/  ← committed to git; --responsive matrix baselines
+    screenshot_baselines/load_failure/← committed to git; --load-failure error-screen baselines
     screenshots/                      ← gitignored; current/comparison files written here
 
 Requirements:
@@ -166,7 +174,7 @@ class TestFailure(Exception):
     pass
 
 
-async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TIMEOUT) -> dict:
+async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TIMEOUT, fail_on_load_failed: bool = True) -> dict:
     """Poll #debug-state until predicate(state_dict) is True or timeout."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while asyncio.get_event_loop().time() < deadline:
@@ -176,6 +184,9 @@ async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TI
                 state = json.loads(raw)
                 if predicate(state):
                     return state
+                if fail_on_load_failed and state.get("app_state") == "LoadFailed":
+                    # The engine's error screen is up and terminal: fail now with its text instead of timing out.
+                    raise TestFailure(f"Project load failed (app_state LoadFailed): {state.get('load_error', '')}")
             except json.JSONDecodeError:
                 pass
         await asyncio.sleep(0.3)
@@ -789,7 +800,7 @@ async def assert_canvas_fills_viewport(page: Page, w: int, h: int) -> None:
 # formula (planning/features/responsive_ui.md Phase 2) independently, so a drift on either side fails.
 # It hardcodes the DEFAULT fit/snap/min/max: if a matrix project ever sets those fields the test fails
 # loudly (rather than drifting silently), and this mirror must grow the same fields.
-UI_SCALE_REFERENCES = {"ui_demo": (1280.0, 720.0)}
+UI_SCALE_REFERENCES = {"ui_demo": (1280.0, 720.0), "bad_state_machine_ui_scale": (1280.0, 720.0)}  # the second is a --load-failure fixture
 
 
 def expected_ui_scale(project: str, w: float, h: float) -> float:
@@ -1095,6 +1106,295 @@ async def run_responsive(
     return results
 
 
+# ---------------------------------------------------------------------------
+# --load-failure mode: the fatal load-failure screen (S1b-0), with request interception
+# ---------------------------------------------------------------------------
+#
+# The broken projects are NOT in assets/: they are the headless Rust tests' fixtures
+# (crates/ironhold_core/tests/fixtures/load_failure/<name>/<name>.project.ron plus relative catalogs). A Playwright route
+# answers every request under `**/assets/projects/<name>/**` from the fixture folder (404 for a file that is not there, so a
+# missing file is a real 404 to the engine). Nothing is copied into assets/. See docs/dev/browser_tests.md.
+
+LOAD_FAILURE_FIXTURES = Path("crates/ironhold_core/tests/fixtures/load_failure")
+LOAD_FAILURE_BASELINE_DIR = BASELINE_DIR / "load_failure"
+
+# (width, height, mobile). 360x640 at DPR 1 with mobile emulation is the phone case (docs/dev/browser_tests.md).
+LOAD_FAILURE_VIEWPORTS = {
+    "desktop": (1280, 720, False),
+    "360x640": (360, 640, True),
+}
+
+# Expected pieces of `#debug-state`'s `load_error`, copied from the wording in
+# crates/ironhold_core/src/runtime/scene_manager/load_failure.rs (`LoadFailureEntry::log_text`, the hint table) and the
+# fixtures. `name` is the fixture folder and the `?project=` name; `shots` are the viewports that get a baseline (the
+# structural asserts run at "desktop" for every case).
+LOAD_FAILURE_CASES = [
+    {
+        "name": "parse_error",
+        "expect": [
+            "assets/projects/parse_error/parse_error.project.ron",
+            "line 4, col 5",
+            "Unexpected field named `rules_path`",
+            "rules_path / rules were removed: point state_machine_path at a state_machine.ron",
+        ],
+        "shots": ["desktop", "360x640"],
+    },
+    {
+        "name": "bad_state_machine",
+        "expect": [
+            "assets/projects/bad_state_machine/logic/state_machine.ron",
+            "named by state_machine_path",
+            "line 3, col ",
+            "global_onn",
+        ],
+        "shots": ["desktop"],
+    },
+    {
+        "name": "two_bad",
+        "expect": [
+            "assets/projects/two_bad/logic/state_machine.ron",
+            "named by state_machine_path",
+            "assets/projects/two_bad/prefabs/prefabs.ron",
+            "named by prefab_catalog",
+        ],
+        "shots": ["desktop", "360x640"],
+    },
+    {
+        "name": "missing_catalog",
+        "expect": [
+            "assets/projects/missing_catalog/logic/does_not_exist.ron",
+            "named by state_machine_path",
+            "file not found",
+            "check state_machine_path in missing_catalog.project.ron",
+        ],
+        "shots": ["desktop"],
+    },
+    {
+        "name": "all_missing",
+        "expect": ["file not found"] + [
+            f"named by {f}" for f in
+            ("model_fixes_path", "state_machine_path", "asset_catalog", "prefab_catalog", "stats_path", "items_path")
+        ],
+        "shots": [],
+    },
+    {
+        # The project scales its UI from a 1280x720 reference: the phone shot shows the panel font is not shrunk by it.
+        "name": "bad_state_machine_ui_scale",
+        "expect": [
+            "assets/projects/bad_state_machine_ui_scale/logic/state_machine.ron",
+            "named by state_machine_path",
+            "line 3, col ",
+        ],
+        "shots": ["360x640"],
+    },
+    {
+        # No fixture folder at all: every request under the project is a 404, as for a mistyped `?project=` name.
+        "name": "does_not_exist",
+        "fixture": None,
+        "expect": [
+            "assets/projects/does_not_exist/does_not_exist.project.ron",
+            "file not found",
+            "the folder name and the file name does_not_exist.project.ron must match the ?project= name in the address",
+        ],
+        "shots": [],
+    },
+]
+
+# A console error is expected when it is part of reporting the failure itself (the engine logs it with error!, the
+# browser logs each 404). Anything else, and every page error or fatal log, fails the case.
+LOAD_FAILURE_EXPECTED_ERROR_MARKERS = ("failed to load", "404", "not found", "named by", "line ")
+
+
+def unexpected_load_failure_errors(errors: list[str]) -> list[str]:
+    out = []
+    for e in errors:
+        if e.startswith("[page error]") or e.startswith("[fatal log]"):
+            out.append(e)
+        elif not any(m in e.lower() for m in LOAD_FAILURE_EXPECTED_ERROR_MARKERS):
+            out.append(e)
+    return out
+
+
+class FixtureRoute:
+    """Answers `**/assets/projects/<url_name>/**` from a fixture folder. `fixture` can be switched while a page is open
+    (the recovery test) or be None (everything is a 404). The project file is served from `<fixture>.project.ron`
+    whatever `url_name` is, so one fixture can stand in under any `?project=` name."""
+
+    def __init__(self, url_name: str, fixture: str | None):
+        self.url_name = url_name
+        self.fixture = fixture
+        self.requests: list[str] = []
+
+    async def install(self, context: BrowserContext) -> None:
+        await context.route(f"**/assets/projects/{self.url_name}/**", self.handle)
+
+    async def handle(self, route) -> None:
+        import urllib.parse
+        path = urllib.parse.unquote(urllib.parse.urlparse(route.request.url).path)
+        prefix = f"/assets/projects/{self.url_name}/"
+        rel = path[len(prefix):] if path.startswith(prefix) else ""
+        self.requests.append(rel)
+        if self.fixture is not None:
+            if rel == f"{self.url_name}.project.ron":
+                rel = f"{self.fixture}.project.ron"
+            root = (LOAD_FAILURE_FIXTURES / self.fixture).resolve()
+            target = (root / rel).resolve()
+            if rel and root in target.parents and target.is_file():
+                await route.fulfill(
+                    status=200,
+                    body=target.read_bytes(),
+                    content_type="text/plain; charset=utf-8",
+                    headers={"Cache-Control": "no-store"},
+                )
+                return
+        await route.fulfill(status=404, body="not found", content_type="text/plain")
+
+
+async def wait_for_load_failed(page: Page) -> dict:
+    """Wait for the error screen's state, then a few frames so the panel has been drawn."""
+    state = await wait_for_debug_state(
+        page,
+        lambda s: s.get("app_state") == "LoadFailed" and bool(s.get("load_error")),
+        timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
+    entry = state.get("frame", 0)
+    return await wait_for_debug_state(page, lambda s: s.get("frame", 0) >= entry + 30, timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
+
+
+def assert_load_error_contains(state: dict, expect: list[str]) -> None:
+    text = state.get("load_error", "")
+    missing = [e for e in expect if e not in text]
+    if missing:
+        raise TestFailure(f"load_error is missing {missing!r}.\n  load_error: {text}")
+
+
+async def test_load_failure_case(
+    browser: Browser,
+    case: dict,
+    label: str,
+    screenshot_dir: Path,
+    update: bool,
+) -> None:
+    """One broken project at one viewport: structural asserts on `load_error`, then (if `label` has a baseline) a screenshot."""
+    name = case["name"]
+    width, height, mobile = LOAD_FAILURE_VIEWPORTS[label]
+    context = await browser.new_context(
+        viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile,
+    )
+    try:
+        await FixtureRoute(name, case.get("fixture", name)).install(context)
+        page, errors = await open_project(context, name)
+        try:
+            state = await wait_for_load_failed(page)
+            assert_load_error_contains(state, case["expect"])
+            if name in UI_SCALE_REFERENCES:
+                expected = expected_ui_scale(name, width, height)
+                if abs(state.get("ui_scale", 0.0) - expected) > 1e-4:
+                    raise TestFailure(f"ui_scale is {state.get('ui_scale')}, expected {expected} at {width}x{height}")
+            bad = unexpected_load_failure_errors(errors)
+            if bad:
+                raise TestFailure("Unexpected browser errors:\n" + "\n".join(f"  - {e}" for e in bad))
+
+            if label not in case["shots"]:
+                return
+            key = f"{name}_{label}"
+            current_path = screenshot_dir / f"load_failure_{key}_current.png"
+            baseline_path = LOAD_FAILURE_BASELINE_DIR / f"{key}.png"
+            await page.screenshot(path=str(current_path))
+            if update or not baseline_path.exists():
+                LOAD_FAILURE_BASELINE_DIR.mkdir(parents=True, exist_ok=True)
+                created = not baseline_path.exists()
+                shutil.copy(current_path, baseline_path)
+                print(f"    Baseline {'created' if created else 'updated'}: {baseline_path.name}")
+                return
+            diff = compare_screenshots(str(baseline_path), str(current_path))
+            if diff > BASELINE_DIFF_THRESHOLD:
+                raise TestFailure(
+                    f"Screenshot diff {diff:.1%} exceeds {BASELINE_DIFF_THRESHOLD:.0%} threshold. Inspect: {current_path}"
+                )
+            print(f"    Diff: {diff:.2%} (threshold {BASELINE_DIFF_THRESHOLD:.0%}) - OK")
+        finally:
+            await page.close()
+    finally:
+        await context.close()
+
+
+async def test_load_failure_recovery(browser: Browser) -> str:
+    """Broken first, then the route serves the `valid` fixture for the same URLs and the page is reloaded: the error
+    screen is gone and `load_error` is empty. (`valid` names a start scene it does not contain, so it ends in
+    LoadingScene, not InGame; leaving LoadFailed is what is checked.)"""
+    context = await browser.new_context(viewport={"width": 1280, "height": 720})
+    try:
+        route = FixtureRoute("load_fail_recovery", "bad_state_machine")
+        await route.install(context)
+        page, _errors = await open_project(context, "load_fail_recovery")
+        try:
+            state = await wait_for_load_failed(page)
+            assert_load_error_contains(state, ["global_onn", "named by state_machine_path"])
+
+            route.fixture = "valid"
+            await page.reload(wait_until="networkidle")
+            await page.wait_for_selector("body[data-ready]", state="attached", timeout=CANVAS_TIMEOUT * 1000)
+            state = await wait_for_debug_state(
+                page,
+                lambda s: s.get("app_state") not in (None, "Bootstrap", "LoadingProject", "LoadFailed"),
+                timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
+            if state.get("load_error"):
+                raise TestFailure(f"load_error should be empty after the fix, got: {state['load_error']}")
+            return f"{state.get('app_state')}"
+        finally:
+            await page.close()
+    finally:
+        await context.close()
+
+
+async def run_load_failure(
+    screenshot_dir: Path,
+    update_baselines: bool,
+    update_targets: set[str],
+    filter_projects: set[str],
+    chromium_args: list[str] | None = None,
+    headless: bool = True,
+    executable_path: str | None = None,
+) -> list[tuple[str, bool, str]]:
+    results: list[tuple[str, bool, str]] = []
+
+    async def record(label: str, coro) -> None:
+        print(f"  [{label}]")
+        try:
+            extra = await coro
+            results.append((label, True, ""))
+            print(f"    PASS" + (f"  ({extra})" if extra else ""))
+        except Exception as e:
+            results.append((label, False, str(e)))
+            print(f"    FAIL: {e}")
+
+    async with async_playwright() as pw:
+        browser: Browser = await pw.chromium.launch(
+            headless=headless,
+            args=chromium_args or CHROMIUM_ARGS_GL,
+            executable_path=executable_path,
+        )
+        for case in LOAD_FAILURE_CASES:
+            name = case["name"]
+            if filter_projects and name not in filter_projects:
+                continue
+            # The structural asserts run on the desktop viewport always; every other viewport only when it has a baseline.
+            labels = ["desktop"] + [l for l in case["shots"] if l != "desktop"]
+            for label in labels:
+                key = f"{name}_{label}"
+                update_this = (
+                    update_baselines or "load_failure" in update_targets or name in update_targets or key in update_targets
+                )
+                await record(
+                    f"load_failure:{key}",
+                    test_load_failure_case(browser, case, label, screenshot_dir, update_this),
+                )
+        if not filter_projects:
+            await record("load_failure:recovery", test_load_failure_recovery(browser))
+        await browser.close()
+    return results
+
+
 def build_wasm() -> bool:
     print("[build] Running wasm-pack …")
     result = subprocess.run(
@@ -1132,6 +1432,12 @@ def main() -> None:
                              "tests) INSTEAD of the main suite. Baselines: screenshot_baselines/"
                              "responsive/. --update-baseline accepts 'responsive' (all) or an entry "
                              "key such as ui_demo_main_390x844; --project limits the projects.")
+    parser.add_argument("--load-failure", action="store_true",
+                        help="Run the fatal load-failure screen cases (broken fixture projects served by request "
+                             "interception, structural asserts on load_error, baselines in screenshot_baselines/"
+                             "load_failure/, a recovery check) INSTEAD of the main suite. --update-baseline accepts "
+                             "'load_failure' (all), a fixture name or a key such as parse_error_360x640; --project "
+                             "limits the fixtures.")
     parser.add_argument("--screenshot-dir", default="screenshots")
     gpu_group = parser.add_mutually_exclusive_group()
     gpu_group.add_argument("--webgpu", action="store_true",
@@ -1179,7 +1485,7 @@ def main() -> None:
         chromium_args = CHROMIUM_ARGS_GL
         headless = True
 
-    runner = run_responsive if args.responsive else run_all
+    runner = run_responsive if args.responsive else run_load_failure if args.load_failure else run_all
     try:
         results = asyncio.run(runner(
             screenshot_dir, args.update_baselines, update_baseline_projects, filter_projects,

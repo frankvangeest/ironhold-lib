@@ -15,6 +15,9 @@ use super::{
     LoadedAssetCatalog, LoadedPrefabCatalog, PendingProjectLoads, SceneHandleV2,
     LogicState, AudioState, resolve_project_path,
 };
+use super::load_failure::{
+    classify_failure, report_load_failure, evaluate_pass, FileCheck, FileState, LoadFailure, PassOutcome, ProjectContext,
+};
 
 /// Bundled `SystemParam` for the pending-catalog-asset `LoadState` checks in
 /// `check_project_loaded` — grouped here (rather than 7 bare params) to stay within Bevy's
@@ -56,8 +59,24 @@ pub fn check_project_loaded(
     pending_assets: PendingCatalogAssets,
     scene_override: Option<Res<crate::InitialSceneOverride>>,
     mut time_virtual: ResMut<Time<Virtual>>,
+    time_real: Res<Time<Real>>,
+    mut first_failure_at: Local<Option<std::time::Duration>>,
+    state: Res<State<AppState>>,
+    mut debug: ResMut<crate::DebugState>,
 ) {
-    let Some(config) = configs.get(&config_handle.0) else { return; };
+    let Some(config) = configs.get(&config_handle.0) else {
+        // The project file itself failed (a parse error, a missing file): without this the app would stay in
+        // `LoadingProject` forever. Handles made with `Assets::add` read `NotLoaded`, never `Failed`.
+        if let bevy::asset::LoadState::Failed(e) = asset_server.load_state(&config_handle.0) {
+            let path = asset_server.get_path(&config_handle.0)
+                .map(|p| p.path().to_string_lossy().into_owned())
+                .unwrap_or_else(|| "<unknown>".to_string());
+            let ctx = ProjectContext::new(&project_root.0, &path);
+            let entry = classify_failure("project file", "", &path, &e, &ctx);
+            report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries: vec![entry], project: ctx });
+        }
+        return;
+    };
 
     // Phase 1: kick off all external file loads on the first frame the project config is ready.
     if pending.is_none() {
@@ -159,80 +178,52 @@ pub fn check_project_loaded(
             muted: config.audio.mute_on_start,
         });
     } else {
-        // Phase 2: wait for all pending loads to complete.
+        // Phase 2: wait for all pending loads to complete. A configured file that fails to load is fatal (the
+        // error screen); an absent field has no handle and so no failure. The files load in parallel, so every
+        // failure of the pass is collected and reported together, once every file has settled or `SETTLE_SECS`
+        // after the first failure (a web fetch has no timeout).
         let Some(pending) = pending else { return; };
 
-        if let Some(h) = &pending.model_fixes {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("model_fixes failed to load: {} — {} — proceeding without it", path, e);
-                }
-                _ => { return; }
+        // GUARD: a catalog added to `.project.ron` (and to `PendingProjectLoads`) must also get a row here, or its
+        // failure silently goes back to "proceed with an empty catalog". The labels must match the field names.
+        let rows: [(&'static str, &'static str, Option<bevy::asset::UntypedAssetId>); 6] = [
+            ("model fixes", "model_fixes_path", pending.model_fixes.as_ref().map(|h| h.id().untyped())),
+            ("state machine", "state_machine_path", pending.state_machine.as_ref().map(|h| h.id().untyped())),
+            ("asset catalog", "asset_catalog", pending.asset_catalog.as_ref().map(|h| h.id().untyped())),
+            ("prefab catalog", "prefab_catalog", pending.prefab_catalog.as_ref().map(|h| h.id().untyped())),
+            ("stats catalog", "stats_path", pending.stats.as_ref().map(|h| h.id().untyped())),
+            ("item catalog", "items_path", pending.items.as_ref().map(|h| h.id().untyped())),
+        ];
+        let files: Vec<FileCheck> = rows
+            .into_iter()
+            .filter_map(|(what, field, id)| {
+                let id = id?;
+                let state = match asset_server.load_state(id) {
+                    bevy::asset::LoadState::Loaded => FileState::Loaded,
+                    bevy::asset::LoadState::Failed(e) => FileState::Failed(e),
+                    _ => FileState::Pending,
+                };
+                Some(FileCheck { what, field, id, state })
+            })
+            .collect();
+        let path_of = |id: bevy::asset::UntypedAssetId| {
+            asset_server.get_path(id)
+                .map(|p| p.path().to_string_lossy().into_owned())
+                .unwrap_or_else(|| "<unknown>".to_string())
+        };
+        let config_path = asset_server.get_path(&config_handle.0)
+            .map(|p| p.path().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ctx = ProjectContext::new(&project_root.0, &config_path);
+        match evaluate_pass(&files, &mut first_failure_at, time_real.elapsed(), &path_of, &ctx) {
+            PassOutcome::Wait => return,
+            PassOutcome::Report(entries) => {
+                // Reset so a later retry starts clean (the timer is reset by `evaluate_pass`).
+                commands.remove_resource::<PendingProjectLoads>();
+                report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries, project: ctx });
+                return;
             }
-        }
-        if let Some(h) = &pending.state_machine {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("state machine failed to load: {} — {} — proceeding without it (no project logic (global_on rules, states, transitions) will run)", path, e);
-                }
-                _ => { return; }
-            }
-        }
-        if let Some(h) = &pending.asset_catalog {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("Asset catalog failed to load: {} — {} — proceeding with empty catalog", path, e);
-                }
-                _ => { return; }
-            }
-        }
-        if let Some(h) = &pending.prefab_catalog {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("Prefab catalog failed to load: {} — {} — proceeding with empty catalog", path, e);
-                }
-                _ => { return; }
-            }
-        }
-        if let Some(h) = &pending.stats {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("Stats catalog failed to load: {} — {} — proceeding with no stats", path, e);
-                }
-                _ => { return; }
-            }
-        }
-        if let Some(h) = &pending.items {
-            match asset_server.load_state(h) {
-                bevy::asset::LoadState::Loaded => {}
-                bevy::asset::LoadState::Failed(e) => {
-                    let path = asset_server.get_path(h)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| "<unknown>".to_string());
-                    error!("Item catalog failed to load: {} — {} — proceeding with no items", path, e);
-                }
-                _ => { return; }
-            }
+            PassOutcome::Proceed => {}
         }
 
         // Phase 3: merge and store results.

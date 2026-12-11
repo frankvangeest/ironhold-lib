@@ -33,7 +33,7 @@ fn destroy_menu_app(state: AppState) -> (App, Entity) {
     // `Time<Real>` is wall-clock: let the confirm be older than its arming delay without waiting on the real clock for each frame.
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(CONFIRM_ARM_MS + 50)));
     app.update();
-    app.world_mut().insert_resource(State::new(state));
+    support::force_app_state(&mut app, state);
     app.world_mut().resource_mut::<LoadedInventoryUi>().slot_menu = Some(SlotMenu {
         slot_index: 0,
         item_key: "potion".to_string(),
@@ -80,7 +80,7 @@ fn a_key_on_the_first_frame_in_game_uses_the_new_scenes_bindings() {
     for _ in 0..3 {
         app.update();
     }
-    app.world_mut().insert_resource(State::new(AppState::InGame));
+    support::force_app_state(&mut app, AppState::InGame);
     app.world_mut().insert_resource(LoadedKeyBindings(std::collections::BTreeMap::from([("KeyR".to_string(), "old_scene_key".to_string())])));
 
     let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {

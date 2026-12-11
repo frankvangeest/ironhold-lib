@@ -288,8 +288,8 @@ fn a_join_press_on_a_frame_with_no_tick_does_not_make_the_new_player_jump() {
     for _ in 0..3 {
         app.update();
     }
-    // The harness never finishes a project load, so the state is still `LoadingProject`: put the app in game directly.
-    app.world_mut().insert_resource(State::new(AppState::InGame));
+    // The harness project does not exist (its load fails and queues `LoadFailed`): `force_app_state` puts the app in game and drops that.
+    support::force_app_state(&mut app, AppState::InGame);
     step_to_just_after_a_tick(&mut app);
     assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::InGame, "the join trigger only runs in game");
     let (before_jumps, before_ticks) = (jumps(&app), ticks(&app));

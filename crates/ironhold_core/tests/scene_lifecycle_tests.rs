@@ -758,8 +758,9 @@ fn max_frame_delta_secs_is_applied_by_check_project_loaded_during_project_load()
     // check_project_loaded were deleted — this test drives the real system through a project
     // load so the wiring itself is under test, not just the pure logic.
     let mut app = setup_test_app();
-    // Let the real integration_tests project (which does not set max_frame_delta_secs) finish
-    // its normal boot first.
+    // `setup_test_app`'s project does not exist (the harness asset root is `crates/ironhold_core/assets`, which is not
+    // there), so its config load fails and the app does not "boot" a real project. Run a few frames anyway; the swap below
+    // replaces the handle with a synthetic config.
     for _ in 0..5 {
         app.update();
     }

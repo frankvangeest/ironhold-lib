@@ -129,6 +129,8 @@ pub struct DebugState {
     pub ui_scale: f32,
     /// Fixed ticks run so far (`runtime::sim_tick::SimTick`), as of this frame's `Update`. A snapshot taken in `PostUpdate`, not a log: a frame with no tick leaves it unchanged.
     pub sim_tick: u64,
+    /// The full text of the fatal load failure (`runtime::scene_manager::LoadFailure`) while the error screen is up; empty otherwise.
+    pub load_error: String,
 }
 
 /// Runtime-writable named values exposed to data-bound UI labels.
@@ -297,6 +299,9 @@ impl Plugin for GamePlugin {
             .add_plugins(capabilities::targeting::TargetingPlugin)
             .add_plugins(capabilities::target_indicator::TargetIndicatorPlugin)
             .add_systems(Startup, setup)
+            // The fatal load-failure screen (S1b-0). In `OnEnter`/`OnExit`, not an `Update` system, so it is not part of any frame-order set.
+            .add_systems(OnEnter(AppState::LoadFailed), crate::runtime::scene_manager::load_failure::spawn_load_failure_panel)
+            .add_systems(OnExit(AppState::LoadFailed), crate::runtime::scene_manager::load_failure::clear_load_failure)
             // Scene stream (EmitSet::Scene, first in Emit): the project loader, then the scene spawner.
             .add_systems(Update, (
                 check_project_loaded.run_if(in_state(AppState::LoadingProject)),
@@ -999,6 +1004,9 @@ fn json_f32(v: f32) -> f32 {
 /// character below U+0020 as `\u00XX` (JSON forbids them raw). Everything else, including non-ASCII, is valid as is.
 fn json_escape(s: &str) -> String {
     use std::fmt::Write;
+    if s.is_empty() {
+        return String::new();
+    }
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
         match c {
@@ -1021,7 +1029,7 @@ fn json_escape(s: &str) -> String {
 /// is escaped: `last_action` is a `{:?}` of an authored `Action`, so a `Log("say \"hi\"")` already contains `\"`.
 pub fn debug_state_json(debug: &DebugState) -> String {
     format!(
-        r#"{{"frame":{},"app_state":"{}","last_action":"{}","scene":"{}","logic_state":"{}","score":{},"window_size":[{},{}],"ui_scale":{},"run_mode":"{}","sim_tick":{}}}"#,
+        r#"{{"frame":{},"app_state":"{}","last_action":"{}","scene":"{}","logic_state":"{}","score":{},"window_size":[{},{}],"ui_scale":{},"run_mode":"{}","sim_tick":{},"load_error":"{}"}}"#,
         debug.frame,
         json_escape(&debug.app_state),
         json_escape(&debug.last_action),
@@ -1033,6 +1041,7 @@ pub fn debug_state_json(debug: &DebugState) -> String {
         json_f32(debug.ui_scale),
         debug.run_mode, // always "live" or "static": nothing to escape
         debug.sim_tick,
+        json_escape(&debug.load_error),
     )
 }
 

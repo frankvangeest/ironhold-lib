@@ -229,7 +229,7 @@ fn simultaneous_key_bindings_fire_in_key_name_order() {
     for _ in 0..ROUNDS {
         let mut app = setup_test_app();
         app.update();
-        app.world_mut().insert_resource(State::new(AppState::InGame));
+        support::force_app_state(&mut app, AppState::InGame);
         app.world_mut().insert_resource(LoadedKeyBindings(BTreeMap::from([
             ("KeyZ".to_string(), "trig_z".to_string()),
             ("KeyA".to_string(), "trig_a".to_string()),
@@ -262,7 +262,7 @@ fn unclaimed_pad_with_two_bound_buttons_pressed_services_the_first_by_button_nam
     for _ in 0..ROUNDS {
         let mut app = setup_test_app();
         app.update();
-        app.world_mut().insert_resource(State::new(AppState::InGame));
+        support::force_app_state(&mut app, AppState::InGame);
         app.world_mut().insert_resource(LoadedGamepadBindings(BTreeMap::from([
             ("South".to_string(), "pad_south".to_string()),
             ("East".to_string(), "pad_east".to_string()),
