@@ -367,3 +367,27 @@ fn every_panel_line_reaches_the_spawned_ui_including_the_footer() {
     spawned.sort();
     assert_eq!(spawned, want, "every panel line must be a Text under the panel root, none dropped");
 }
+
+#[test]
+fn a_project_with_a_ui_scale_still_gets_a_panel_with_the_base_font_size() {
+    // bad_state_machine_ui_scale is the playtest fixture for a project scaled from a 1280x720 reference: its catalog fails
+    // after the project's UiScale applies, so the panel divides its font size by UiScale to stay legible.
+    let (_app, failure) = failure_of("bad_state_machine_ui_scale");
+    assert_eq!(failure.entries.len(), 1);
+    assert_eq!(failure.entries[0].field, "state_machine_path");
+    assert_eq!(failure.entries[0].kind, FailureKind::Parse);
+
+    let mut app = setup_test_app();
+    app.update();
+    support::force_app_state(&mut app, AppState::InGame);
+    app.world_mut().insert_resource(bevy::ui::UiScale(0.5));
+    app.world_mut().insert_resource(failure);
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadFailed);
+    app.update();
+    app.update();
+    let mut q = app.world_mut().query::<(&Text, &TextFont)>();
+    let sizes: Vec<f32> = q.iter(app.world()).map(|(_, f)| f.font_size).collect();
+    assert!(!sizes.is_empty());
+    // 16 px base / 0.5 UiScale = 32 logical px, which UiScale turns back into 16 px on screen.
+    assert!(sizes.iter().all(|s| (*s - 32.0).abs() < 1e-4), "panel font sizes: {sizes:?}");
+}

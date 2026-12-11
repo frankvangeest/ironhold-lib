@@ -1,0 +1,11 @@
+(
+    schema_version: 2,
+    initial_scene: "scenes/main.scene.ron",
+    state_machine_path: "logic/state_machine.ron",
+    asset_catalog: "assets.ron",
+    prefab_catalog: "prefabs/prefabs.ron",
+    // Like ui_demo: the project scales its UI from a 1280x720 reference. The error panel must not shrink with it.
+    ui_scale: (
+        reference: (1280.0, 720.0),
+    ),
+)
