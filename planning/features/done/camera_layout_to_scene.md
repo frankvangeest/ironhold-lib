@@ -1,6 +1,6 @@
 # Feature: The co-op camera layout moves from the player prefab to the scene as one `screen_layout:` field (S1b-2)
 
-_Status: Ready (revision 3; plan-review round 1 on 2026-12-11 applied; Frank accepted Decisions 0b, 1a and 2a on 2026-12-11)_
+_Status: Done (2026-12-11; Frank confirmed the playtest)_
 _Planned at: `c958e3c` (2026-12-11)_
 _Part of: `planning/features/player_seat_redesign_s1.md` (phase S1b-2; Decisions 7, 18, 19 there). Ships before S1b-1. A hard RON break, taken once, with every project migrated._
 
