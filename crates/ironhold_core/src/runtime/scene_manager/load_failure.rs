@@ -26,6 +26,9 @@ pub const PANEL_FULL_ENTRIES: usize = 3;
 pub const PANEL_SHORT_ENTRIES: usize = 3;
 /// A message longer than this is cut with "..." on the panel only (the log keeps the full text).
 pub const PANEL_MESSAGE_MAX_CHARS: usize = 200;
+/// A hint is our own ASCII text, so it is not cut at the message limit (a cut hint loses its docs pointer); this cap only
+/// guards against a runaway string. A test checks every table hint fits.
+pub const PANEL_HINT_MAX_CHARS: usize = 500;
 
 /// The text of a sibling file that had not settled when the settle timeout hit.
 pub const STILL_LOADING_TEXT: &str = "still loading - not checked, reload to check it";
@@ -511,7 +514,7 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
             }
             lines.push((PanelLineKind::Detail, panel_text(&e.detail_line(), PANEL_MESSAGE_MAX_CHARS)));
             if let Some(h) = &e.hint {
-                lines.push((PanelLineKind::Hint, panel_text(h, PANEL_MESSAGE_MAX_CHARS)));
+                lines.push((PanelLineKind::Hint, panel_text(h, PANEL_HINT_MAX_CHARS)));
             }
         } else if i < PANEL_FULL_ENTRIES + PANEL_SHORT_ENTRIES {
             let short = format!("{} ({})", e.path, e.short_reason());
@@ -686,6 +689,7 @@ mod tests {
             assert!(h.docs.is_ascii() && h.docs.starts_with("docs/"), "hint needs an ASCII docs pointer: {}", h.docs);
             let full = hint_for(case, "stats_path", &ctx());
             assert!(full.ends_with(&format!("(see {})", h.docs)), "the docs pointer is appended: {full}");
+            assert_eq!(panel_text(&full, PANEL_HINT_MAX_CHARS), full, "the panel must show the whole hint, docs pointer included");
             assert!(!full.contains("\u{7b}"), "every placeholder is replaced: {full}");
         }
         // The pointers name headings that exist.
