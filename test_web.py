@@ -174,7 +174,7 @@ class TestFailure(Exception):
     pass
 
 
-async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TIMEOUT) -> dict:
+async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TIMEOUT, fail_on_load_failed: bool = True) -> dict:
     """Poll #debug-state until predicate(state_dict) is True or timeout."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while asyncio.get_event_loop().time() < deadline:
@@ -184,7 +184,7 @@ async def wait_for_debug_state(page: Page, predicate, timeout_s: int = ACTION_TI
                 state = json.loads(raw)
                 if predicate(state):
                     return state
-                if state.get("app_state") == "LoadFailed":
+                if fail_on_load_failed and state.get("app_state") == "LoadFailed":
                     # The engine's error screen is up and terminal: fail now with its text instead of timing out.
                     raise TestFailure(f"Project load failed (app_state LoadFailed): {state.get('load_error', '')}")
             except json.JSONDecodeError:
@@ -1255,10 +1255,9 @@ async def wait_for_load_failed(page: Page) -> dict:
     state = await wait_for_debug_state(
         page,
         lambda s: s.get("app_state") == "LoadFailed" and bool(s.get("load_error")),
-        timeout_s=CANVAS_TIMEOUT,
-    )
+        timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
     entry = state.get("frame", 0)
-    return await wait_for_debug_state(page, lambda s: s.get("frame", 0) >= entry + 30, timeout_s=CANVAS_TIMEOUT)
+    return await wait_for_debug_state(page, lambda s: s.get("frame", 0) >= entry + 30, timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
 
 
 def assert_load_error_contains(state: dict, expect: list[str]) -> None:
@@ -1338,8 +1337,7 @@ async def test_load_failure_recovery(browser: Browser) -> str:
             state = await wait_for_debug_state(
                 page,
                 lambda s: s.get("app_state") not in (None, "Bootstrap", "LoadingProject", "LoadFailed"),
-                timeout_s=CANVAS_TIMEOUT,
-            )
+                timeout_s=CANVAS_TIMEOUT, fail_on_load_failed=False)
             if state.get("load_error"):
                 raise TestFailure(f"load_error should be empty after the fix, got: {state['load_error']}")
             return f"{state.get('app_state')}"
