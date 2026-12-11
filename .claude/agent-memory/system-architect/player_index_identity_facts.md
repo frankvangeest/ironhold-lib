@@ -70,7 +70,7 @@ Verified at `7e8acf1` (2026-12-06) reviewing `planning/features/co_op_ties_by_pl
 - `reset_scene_bound_queues` runs at BOTH the executor `LoadScene` arm and the Replace teardown; clearing `PlayerSlots` (live+reserved) at the
   arm leaves old live players with no entry during the old-world window ([[scene-load-window-leak]]). Arm: drop reservations only; teardown: clear all.
 - Decision 14's "same id" exception: `SpawnRegistry` id reuse orphans the old entity, so a same-id Spawn into a LIVE (not despawning) occupant = 2 live same slot.
-- `CameraConfig` (schema/player.rs) has no `deny_unknown_fields` (PrefabDef does): a stale `split:` on a prefab camera is silently ignored at runtime.
+- `CameraConfig` gained `deny_unknown_fields` in S1b-2 (feature/camera_layout_to_scene, 2026-12-11): a stale `split:`/`party:` is now a prefab parse error with a hint; before that it was silently ignored.
 - `InputMap.gamepad_index` defaults to `None` today; "gamepad defaults to seat number" makes every single-player project bind pad 1.
 - `sorted_gamepads` sorts by `Entity::index()` (recyclable), so "connect order" is approximate after a disconnect.
 

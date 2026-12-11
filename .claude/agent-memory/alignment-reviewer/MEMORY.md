@@ -69,3 +69,4 @@
 - [GameplayHidden (R1/R1b)](interact_nearest_gameplay_hidden_pattern.md) — sim-owned hidden marker via SetEntityVisible; tick reads marker, capture also Visibility; NPC/doc wording traps
 - [Sim digest (Beta 0.5 P2)](sim_digest_engine_pattern.md) — opt-in, no RON surface; container-order checklist; golden test doesn't cover `{:?}`-hashed types
 - [Load-failure screen (S1b-0)](load_failure_screen_pattern.md) — LoadFailed + hardcoded panel accepted; HINTS table; footer-dir-from-first-entry + any-file rules hint traps; new catalog = new `files` row
+- [Scene screen_layout (S1b-2)](screen_layout_scene_field_pattern.md) — co-op layout is a scene enum; shared removed_field_hint; "validate lists every prefab" is false (parse stops at 1st error)

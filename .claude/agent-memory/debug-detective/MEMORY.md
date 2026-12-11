@@ -120,3 +120,5 @@
 - [fmt::Arguments twice + take-once iter](project_fmt_arguments_single_use_iter.md) — sim_digest sink rows lose ids/delayed/pending
 - [LoadFailed harness + settle facts](project_load_failed_harness_and_settle_facts.md) — S1b-0: varying-frame LoadFailed, force_app_state leak
 - [Hot-join seat != camera slot](project_hot_join_seat_vs_camera_slot.md) — R2: index lowest free, slot contiguous; freed index can block joins
+- [Grid join needs 2 placed players](project_grid_join_needs_two_placed_players.md) — <2 placed or flycam = NotGrid forever
+- [validate: one RON error per file](project_validate_stops_at_first_ron_error_per_file.md) — cannot "list every" stale field
