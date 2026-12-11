@@ -4965,3 +4965,108 @@ fn pause_actions_parse_as_unit_variants() {
     assert!(ron::de::from_str::<Action>("PauseGame(1)").is_err());
     assert!(ron::de::from_str::<Action>("TogglePause(true)").is_err());
 }
+
+
+// ── screen_layout (camera_layout_to_scene.md, S1b-2) ──────────────────────────
+
+fn scene_with_layout(layout: &str) -> Result<GameSceneV2, ron::error::SpannedError> {
+    from_str(&format!("(schema_version: 2, name: \"t\", {layout} entities: [], ui: [])"))
+}
+
+#[test]
+fn screen_layout_parses_every_variant_with_the_defaults_of_the_old_prefab_fields() {
+    use ironhold_core::schema::player::{ScreenLayoutDef, SplitOrientation};
+    // Omitted: no layout.
+    assert!(scene_with_layout("").unwrap().screen_layout.is_none());
+    assert_eq!(scene_with_layout("screen_layout: Single,").unwrap().screen_layout, Some(ScreenLayoutDef::Single));
+    // `Split` defaults: Vertical, no dynamic, rings in every viewport (the old `SplitScreenDef` defaults).
+    let split = scene_with_layout("screen_layout: Split(),").unwrap().screen_layout.unwrap();
+    assert_eq!(split, ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    let grid = scene_with_layout("screen_layout: Split(orientation: Grid, own_viewport_only: true),").unwrap().screen_layout.unwrap();
+    let def = grid.split().expect("Split converts to the runtime SplitScreenDef");
+    assert_eq!(def.orientation, SplitOrientation::Grid);
+    assert!(def.own_viewport_only && def.dynamic.is_none());
+    assert!(grid.party().is_none());
+    // `Shared`: `zoom_margin` is required, `allow_manual_zoom` defaults to false.
+    let shared = scene_with_layout("screen_layout: Shared(zoom_margin: 6.0),").unwrap().screen_layout.unwrap();
+    let party = shared.party().expect("Shared converts to the runtime PartyZoomDef");
+    assert_eq!((party.zoom_margin, party.allow_manual_zoom), (6.0, false));
+    assert!(shared.split().is_none());
+    assert!(scene_with_layout("screen_layout: Shared(allow_manual_zoom: true),").is_err(), "zoom_margin stays required");
+    // The dynamic block keeps its field names.
+    let dynamic = scene_with_layout(
+        "screen_layout: Split(dynamic: (split_distance: 12.0, merge_distance: 5.0, merged_zoom_margin: 3.0)),",
+    ).unwrap().screen_layout.unwrap().split().unwrap().dynamic.expect("dynamic is set");
+    assert_eq!((dynamic.split_distance, dynamic.merge_distance, dynamic.merged_zoom_margin, dynamic.merged_allow_manual_zoom), (12.0, 5.0, 3.0, false));
+}
+
+#[test]
+fn screen_layout_typos_fail_the_scene_parse_instead_of_using_a_default() {
+    // A typo'd field name is an error, not a silent Vertical.
+    let err = scene_with_layout("screen_layout: Split(orientaton: Horizontal),").unwrap_err().to_string();
+    assert!(err.contains("orientaton"), "{err}");
+    // An unknown field on Shared is an error, not a silently dropped field.
+    let err = scene_with_layout("screen_layout: Shared(zoom_margin: 6.0, min_radius: 4.0),").unwrap_err().to_string();
+    assert!(err.contains("min_radius"), "{err}");
+    // An unknown field inside `dynamic:` too.
+    assert!(scene_with_layout(
+        "screen_layout: Split(dynamic: (split_distance: 12.0, merge_distance: 5.0, merged_zoom_margin: 3.0, merge_margin: 1.0)),"
+    ).is_err());
+    // An unknown variant lists the valid ones.
+    let err = scene_with_layout("screen_layout: Splitscreen(orientation: Vertical),").unwrap_err().to_string();
+    assert!(err.contains("Split") && err.contains("Shared") && err.contains("Single"), "{err}");
+    // The newtype-style double paren (the `CameraModeDef` habit) is not accepted for the struct variants.
+    assert!(scene_with_layout("screen_layout: Split((orientation: Horizontal)),").is_err());
+    // A scene-level `split:` / `party:` (the old field names) is still a parse error.
+    assert!(scene_with_layout("split: (orientation: Vertical),").is_err());
+    assert!(scene_with_layout("party: (zoom_margin: 6.0),").is_err());
+}
+
+#[test]
+fn a_prefab_with_the_removed_split_or_party_field_fails_to_parse_in_every_placement() {
+    let prefab = |components: &str| format!(
+        r#"(schema_version: 2, prefabs: {{ "p": (kind: Primitive, shape: Cuboid, components: (tags: ["player"], {components})) }})"#
+    );
+    let cam = "offset: (0.0, 2.5, 8.0), look_at_offset: (0.0, 1.0, 0.0), zoom_speed: 8.0, orbit_speed: 0.4, min_radius: 3.0, max_radius: 18.0";
+    // Sibling placement, nested in `camera:`, nested in `camera_mode: Orbit((..))`.
+    for (components, found, outer) in [
+        ("split: (orientation: Vertical)".to_string(), "split", "PrefabComponents"),
+        ("party: (zoom_margin: 4.0)".to_string(), "party", "PrefabComponents"),
+        (format!("camera: ({cam}, split: (orientation: Vertical))"), "split", "CameraConfig"),
+        (format!("camera: ({cam}, party: (zoom_margin: 4.0))"), "party", "CameraConfig"),
+        (format!("camera_mode: Orbit(({cam}, split: (orientation: Vertical)))"), "split", "CameraConfig"),
+    ] {
+        let err = from_str::<PrefabCatalog>(&prefab(&components)).expect_err(&components);
+        match &err.code {
+            ron::Error::NoSuchStructField { found: f, outer: o, .. } => {
+                assert_eq!((f.as_str(), o.as_deref()), (found, Some(outer)), "{components}");
+            }
+            other => panic!("{components}: expected NoSuchStructField, got {other:?}"),
+        }
+    }
+    // The tuning fields are still accepted.
+    assert!(from_str::<PrefabCatalog>(&prefab(&format!("camera: ({cam})"))).is_ok());
+}
+
+#[test]
+fn screen_layout_variants_convert_to_the_runtime_types_with_identical_defaults() {
+    use ironhold_core::schema::player::{SplitOrientation, SplitScreenDef, PartyZoomDef};
+    // `Split()` (every field defaulted) must equal the runtime type's documented defaults, field by field.
+    let split = scene_with_layout("screen_layout: Split(),").unwrap().screen_layout.unwrap().split().unwrap();
+    assert_eq!(split.orientation, SplitOrientation::Vertical, "orientation defaults to Vertical");
+    assert!(split.dynamic.is_none(), "dynamic defaults to none");
+    assert!(!split.own_viewport_only, "own_viewport_only defaults to false");
+    assert_eq!(split, SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
+    // `Shared(zoom_margin: x)`: only the margin is required.
+    let party = scene_with_layout("screen_layout: Shared(zoom_margin: 2.5),").unwrap().screen_layout.unwrap().party().unwrap();
+    assert_eq!(party.zoom_margin, 2.5);
+    assert!(!party.allow_manual_zoom, "allow_manual_zoom defaults to false");
+    assert_eq!(party, PartyZoomDef { zoom_margin: 2.5, allow_manual_zoom: false });
+    // Every authored value survives the conversion.
+    let full = scene_with_layout("screen_layout: Split(orientation: Horizontal, own_viewport_only: true, dynamic: (split_distance: 9.0, merge_distance: 4.0, merged_zoom_margin: 1.5, merged_allow_manual_zoom: true)),")
+        .unwrap().screen_layout.unwrap().split().unwrap();
+    assert_eq!(full.orientation, SplitOrientation::Horizontal);
+    assert!(full.own_viewport_only);
+    let d = full.dynamic.unwrap();
+    assert_eq!((d.split_distance, d.merge_distance, d.merged_zoom_margin, d.merged_allow_manual_zoom), (9.0, 4.0, 1.5, true));
+}

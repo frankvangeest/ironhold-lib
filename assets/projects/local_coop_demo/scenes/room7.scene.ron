@@ -31,6 +31,11 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // Vertical split-screen: one viewport per player (primitive-bodied players).
+  screen_layout: Split(orientation: Vertical),
+
   entities: [
 
     (
@@ -43,8 +48,8 @@
       ),
     ),
 
-    // player_p1_primitive MUST be first — its `camera.split` block is the sole switch for
-    // vertical split-screen (same "first player wins" rule as room3's GLB player_p1_split).
+    // Vertical split-screen is the `screen_layout` field above (same as room3's GLB players),
+    // not this prefab.
     (
       id: "player_01",
       prefab: "player_p1_primitive",

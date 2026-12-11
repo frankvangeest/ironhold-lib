@@ -26,6 +26,9 @@ pub const PANEL_FULL_ENTRIES: usize = 3;
 pub const PANEL_SHORT_ENTRIES: usize = 3;
 /// A message longer than this is cut with "..." on the panel only (the log keeps the full text).
 pub const PANEL_MESSAGE_MAX_CHARS: usize = 200;
+/// A hint is our own ASCII text, so it is not cut at the message limit (a cut hint loses its docs pointer); this cap only
+/// guards against a runaway string. A test checks every table hint fits.
+pub const PANEL_HINT_MAX_CHARS: usize = 500;
 
 /// The text of a sibling file that had not settled when the settle timeout hit.
 pub const STILL_LOADING_TEXT: &str = "still loading - not checked, reload to check it";
@@ -103,6 +106,10 @@ pub enum HintCase {
     NotFoundProject,
     /// A fetch failed (web only).
     Download,
+    /// `split:` / `party:` on a player prefab (moved to the scene's `screen_layout:`).
+    SplitPartyMovedToScene,
+    /// `split:` / `party:` written at the top level of a scene (`validate` only).
+    SplitPartyOnScene,
 }
 
 pub struct Hint {
@@ -140,7 +147,42 @@ pub const HINTS: &[Hint] = &[
         text: "check your connection, then reload this page",
         docs: "docs/15_authoring_tools.md, The error screen",
     },
+    Hint {
+        case: HintCase::SplitPartyMovedToScene,
+        text: "split / party moved to the scene: write screen_layout: Split(...) or Shared(...) at the top level of every scene that uses this prefab as its first player",
+        docs: "docs/20_data_formats.md, Removed: split/party on the player prefab",
+    },
+    Hint {
+        case: HintCase::SplitPartyOnScene,
+        text: "split / party are not scene fields: write screen_layout: Split(...) or Shared(...) at the top level of the scene instead",
+        docs: "docs/20_data_formats.md, Camera layout (screen_layout)",
+    },
 ];
+
+/// The hint for a field that was removed from a struct, or `None` for any other unknown field. The one source of
+/// this text: the error screen (`classify_ron_error`) and the `ironhold validate` parse-error path both call it, so the
+/// two cannot drift.
+///
+/// Three keys, all required: `file_kind` (what is being parsed: `"prefab_catalog"` is the project field name the error
+/// screen already has, `"scene"` is passed by `validate` only, the error screen does not cover scenes yet), `found` in
+/// `{split, party}` and `outer` (the innermost struct RON reports): `{PrefabComponents, CameraConfig}` for a prefab
+/// catalog (`camera_mode: Orbit((split: ..))` also reports `CameraConfig`), `GameSceneV2` for a scene. Matching on
+/// `found` alone would put a wrong hint on any other struct that gains a same-named field.
+pub fn removed_field_hint(file_kind: &str, found: &str, outer: Option<&str>) -> Option<String> {
+    if !matches!(found, "split" | "party") {
+        return None;
+    }
+    let (case, tail) = match (file_kind, outer) {
+        ("prefab_catalog", Some("PrefabComponents") | Some("CameraConfig")) => (
+            HintCase::SplitPartyMovedToScene,
+            ". Only one prefab is reported at a time: search prefabs.ron for split: and party:",
+        ),
+        ("scene", Some("GameSceneV2")) => (HintCase::SplitPartyOnScene, ""),
+        _ => return None,
+    };
+    let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
+    Some(format!("{} (see {}){}", hint.text, hint.docs, tail))
+}
 
 pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
     let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
@@ -178,13 +220,15 @@ pub fn classify_ron_error(error: &RonLoadError, field: &str, ctx: &ProjectContex
     match error {
         RonLoadError::Ron(spanned) => {
             let mut hint = None;
-            if let ron::Error::NoSuchStructField { found, .. } = &spanned.code {
+            if let ron::Error::NoSuchStructField { found, outer, .. } = &spanned.code {
                 // Keyed by file kind: `rules_path` / `rules` mean a stale project file; a `rules` field in the state
                 // machine means a pasted `rules.ron` body.
                 if field.is_empty() && (found == "rules_path" || found == "rules") {
                     hint = Some(hint_for(HintCase::RulesFieldInProjectFile, field, ctx));
                 } else if field == "state_machine_path" && found == "rules" {
                     hint = Some(hint_for(HintCase::RulesBodyInStateMachine, field, ctx));
+                } else {
+                    hint = removed_field_hint(field, found, outer.as_deref());
                 }
             }
             Classified {
@@ -470,7 +514,7 @@ pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
             }
             lines.push((PanelLineKind::Detail, panel_text(&e.detail_line(), PANEL_MESSAGE_MAX_CHARS)));
             if let Some(h) = &e.hint {
-                lines.push((PanelLineKind::Hint, panel_text(h, PANEL_MESSAGE_MAX_CHARS)));
+                lines.push((PanelLineKind::Hint, panel_text(h, PANEL_HINT_MAX_CHARS)));
             }
         } else if i < PANEL_FULL_ENTRIES + PANEL_SHORT_ENTRIES {
             let short = format!("{} ({})", e.path, e.short_reason());
@@ -637,12 +681,15 @@ mod tests {
             HintCase::NotFoundCatalog,
             HintCase::NotFoundProject,
             HintCase::Download,
+            HintCase::SplitPartyMovedToScene,
+            HintCase::SplitPartyOnScene,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
             assert!(h.docs.is_ascii() && h.docs.starts_with("docs/"), "hint needs an ASCII docs pointer: {}", h.docs);
             let full = hint_for(case, "stats_path", &ctx());
             assert!(full.ends_with(&format!("(see {})", h.docs)), "the docs pointer is appended: {full}");
+            assert_eq!(panel_text(&full, PANEL_HINT_MAX_CHARS), full, "the panel must show the whole hint, docs pointer included");
             assert!(!full.contains("\u{7b}"), "every placeholder is replaced: {full}");
         }
         // The pointers name headings that exist.
@@ -745,6 +792,50 @@ mod tests {
         assert!(classify_ron_error(&found("rules"), "asset_catalog", &ctx()).hint.is_none());
         let c = classify_ron_error(&found("rules_path"), "", &ctx());
         assert_eq!(c.line_col, Some((4, 5)));
+    }
+
+    #[test]
+    fn the_removed_field_hint_needs_all_three_keys() {
+        let hint = removed_field_hint("prefab_catalog", "split", Some("PrefabComponents")).expect("sibling placement");
+        assert!(hint.contains("split / party moved to the scene: write screen_layout:"), "{hint}");
+        assert!(hint.contains("(see docs/20_data_formats.md, Removed: split/party on the player prefab)"), "{hint}");
+        assert!(hint.ends_with("search prefabs.ron for split: and party:"), "{hint}");
+        assert!(hint.is_ascii(), "the hint is ASCII: {hint}");
+        assert_eq!(removed_field_hint("prefab_catalog", "party", Some("CameraConfig")).as_deref(), Some(hint.as_str()), "one text for both fields and both structs");
+        // Each key on its own is not enough.
+        assert!(removed_field_hint("", "split", Some("PrefabComponents")).is_none(), "wrong file kind (project file)");
+        assert!(removed_field_hint("scene", "split", Some("PrefabComponents")).is_none(), "a prefab struct in a scene file");
+        assert!(removed_field_hint("prefab_catalog", "split", Some("GameSceneV2")).is_none(), "a scene struct in a prefab file");
+        // The scene hint: file kind scene, found split/party, outer GameSceneV2 (only `validate` passes "scene").
+        let scene = removed_field_hint("scene", "split", Some("GameSceneV2")).expect("scene-level split");
+        assert!(scene.contains("write screen_layout:") && scene.contains("Camera layout (screen_layout)") && scene.is_ascii(), "{scene}");
+        assert_eq!(removed_field_hint("scene", "party", Some("GameSceneV2")).as_deref(), Some(scene.as_str()));
+        assert!(removed_field_hint("scene", "splitt", Some("GameSceneV2")).is_none());
+        assert!(removed_field_hint("scene", "split", Some("CameraConfig")).is_none(), "a camera_modes entry inside a scene gets no scene hint");
+        assert!(removed_field_hint("state_machine_path", "split", Some("PrefabComponents")).is_none(), "wrong file kind (state machine)");
+        assert!(removed_field_hint("prefab_catalog", "splitt", Some("PrefabComponents")).is_none(), "wrong field");
+        assert!(removed_field_hint("prefab_catalog", "rules", Some("PrefabComponents")).is_none(), "wrong field");
+        assert!(removed_field_hint("prefab_catalog", "split", Some("PrefabDef")).is_none(), "another prefab struct that gains a same-named field");
+        assert!(removed_field_hint("prefab_catalog", "split", Some("MovementConfig")).is_none(), "another prefab struct");
+        assert!(removed_field_hint("prefab_catalog", "split", None).is_none(), "no struct reported");
+    }
+
+    #[test]
+    fn the_error_screen_classifier_uses_the_shared_removed_field_hint() {
+        let found = |name: &str, outer: Option<&str>| {
+            RonLoadError::Ron(ron::error::SpannedError {
+                code: ron::Error::NoSuchStructField { expected: &["a"], found: name.to_string(), outer: outer.map(str::to_string) },
+                span: ron::error::Span {
+                    start: ron::error::Position { line: 9, col: 17 },
+                    end: ron::error::Position { line: 9, col: 17 },
+                },
+            })
+        };
+        let c = classify_ron_error(&found("split", Some("PrefabComponents")), "prefab_catalog", &ctx());
+        assert_eq!(c.hint, removed_field_hint("prefab_catalog", "split", Some("PrefabComponents")));
+        assert_eq!(c.line_col, Some((9, 17)));
+        assert!(classify_ron_error(&found("split", Some("PrefabComponents")), "asset_catalog", &ctx()).hint.is_none());
+        assert!(classify_ron_error(&found("split", Some("PrefabDef")), "prefab_catalog", &ctx()).hint.is_none());
     }
 
     #[test]

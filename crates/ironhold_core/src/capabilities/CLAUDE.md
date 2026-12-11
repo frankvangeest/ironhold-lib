@@ -289,8 +289,9 @@ Use `AsyncComputeTaskPool` and poll `Task` components; never block the main thre
 <!-- b:1331 -->
 ## Split-screen camera prefabs
 
-Only the **first** player-tagged scene entity's `camera.party`/`camera.split` is read, so `entities:` order matters in
-local co-op; every split player still gets a real `ActiveCameraMode::Orbit` from their own `camera` block. A shared
+The co-op layout is the **scene's** `screen_layout:` (`Split` / `Shared` / `Single`), never a prefab field (a leftover
+`split:`/`party:` on a prefab fails the catalog parse). Only the **first** player-tagged scene entity's prefab supplies the
+tuning of the shared / merged camera, so `entities:` order still matters in local co-op; every split player still gets a real `ActiveCameraMode::Orbit` from their own `camera` block. A shared
 mouse would drive every split camera, so **every split-screen player prefab must set all three of
 `zoom_speed: 0.0`, `orbit_button: "None"` and `character_rotate_button: None`**: `character_rotate_button` is a
 separate switch (default right-mouse) that otherwise spins every split player's character at once.

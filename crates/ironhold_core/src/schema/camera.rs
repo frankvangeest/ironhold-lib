@@ -11,9 +11,9 @@ use crate::schema::catalog::FlyCamDef;
 /// equivalent is `capabilities::camera::ActiveCameraMode`, built from this at spawn time exactly
 /// like today's `OrbitCamera` is built from a `CameraConfig`.
 ///
-/// `split:`/`party:` (local co-op viewport assignment) are NOT part of this enum — they live as
-/// a sibling field of `camera_mode` under `components:` (`PrefabComponents::split`/`::party`),
-/// since viewport assignment is orthogonal to which camera-following mode a player uses.
+/// The local co-op layout (split / shared viewport assignment) is NOT part of this enum nor of the
+/// prefab: it is the scene's `screen_layout:` (`GameSceneV2::screen_layout`), since the layout is
+/// orthogonal to which camera-following mode a player uses.
 ///
 /// **`camera_modes:` registry (v2, `GameSceneV2::camera_modes`):** a scene-level named map of
 /// switchable presets that `Action::SetCameraMode` resolves `mode: String` against — distinct from
@@ -38,7 +38,7 @@ pub enum CameraModeDef {
     /// Shared camera framing every local-coop player at once. Authored directly only when a
     /// designer wants an explicit standalone party camera outside the split-screen player-count
     /// dispatch in `spawn_players_and_camera` (which spawns its own internal `Party`-mode camera
-    /// from the sibling `party:`/`split.dynamic` fields, not from this variant).
+    /// from the scene's `screen_layout:` `Shared`/`Split(dynamic)` fields, not from this variant).
     Party(PartyCameraDef),
 }
 

@@ -1,0 +1,10 @@
+(
+    schema_version: 2,
+    name: "main",
+    screen_layout: Split(orientation: Grid, dynamic: (split_distance: 12.0, merge_distance: 5.0, merged_zoom_margin: 3.0)),
+    entities: [
+        (id: "player_01", prefab: "p1", transform: (translation: (2.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        (id: "player_02", prefab: "p2", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+    ],
+    ui: [],
+)

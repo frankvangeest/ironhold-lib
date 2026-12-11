@@ -14,7 +14,6 @@
                     min_radius: 3.0,
                     max_radius: 18.0,
                 )),
-                split: (),
             ),
             primitive: (
                 radius: 0.4,

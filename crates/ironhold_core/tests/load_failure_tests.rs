@@ -108,6 +108,36 @@ fn a_catalog_that_fails_to_parse_is_fatal_not_an_empty_catalog() {
 }
 
 #[test]
+fn a_prefab_with_the_removed_split_or_party_field_gets_the_screen_layout_hint_in_every_placement() {
+    // The co-op layout moved from the first player's prefab to the scene (`screen_layout:`). All three places the old field
+    // could be written fail the prefab catalog parse with the same hint: a sibling of `camera_mode:` in `components:`,
+    // inside the legacy `camera:` block, and inside a `camera_mode: Orbit((..))` payload.
+    for (case, found, outer) in [
+        ("removed_split_sibling", "split", "PrefabComponents"),
+        ("removed_party_in_camera", "party", "CameraConfig"),
+        ("removed_split_in_camera_mode", "split", "CameraConfig"),
+    ] {
+        let (mut app, failure) = failure_of(case);
+        assert_eq!(failure.entries.len(), 1, "{case}");
+        let e = &failure.entries[0];
+        assert_eq!(e.kind, FailureKind::Parse, "{case}");
+        assert_eq!(e.field, "prefab_catalog", "{case}");
+        assert_eq!(e.path, format!("assets/{case}/prefabs/prefabs.ron"), "{case}");
+        assert!(e.line_col.is_some(), "{case}: a parse error has a line and column");
+        if case == "removed_split_sibling" {
+            assert_eq!(e.line_col, Some((10, 17)), "{case}: the stray field is on line 10, column 17 of the fixture");
+        }
+        assert!(e.message.contains(&format!("`{found}`")) && e.message.contains(outer), "{case}: {}", e.message);
+        let hint = e.hint.as_deref().unwrap_or_else(|| panic!("{case}: the removed field has a hint"));
+        assert!(hint.contains("split / party moved to the scene: write screen_layout:"), "{case}: {hint}");
+        assert!(hint.contains("Removed: split/party on the player prefab"), "{case}: the docs pointer: {hint}");
+        assert!(hint.is_ascii(), "{case}: the hint is ASCII: {hint}");
+        let texts = panel_texts(&mut app);
+        assert!(texts.iter().any(|t| t.contains("split / party moved to the scene: write screen_layout:")), "{case}: the panel shows the hint: {texts:?}");
+    }
+}
+
+#[test]
 fn two_failing_catalogs_are_both_listed() {
     let (mut app, failure) = failure_of("two_bad");
     let fields: Vec<&str> = failure.entries.iter().map(|e| e.field).collect();

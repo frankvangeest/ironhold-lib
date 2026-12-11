@@ -34,19 +34,14 @@ pub struct PlayerConfig {
     /// Used directly as the fallback `CameraModeDef::Orbit` payload when `camera_mode` is absent,
     /// and as the base tuning for the local-coop party/split camera dispatch (which reads this
     /// player's `camera` regardless of `camera_mode`, since that dispatch predates and is
-    /// orthogonal to camera-mode selection — see `planning/features/camera_modes.md`).
+    /// orthogonal to camera-mode selection — see `planning/features/camera_modes.md`). The
+    /// co-op LAYOUT (split / shared) is not here: it is the scene's `screen_layout:` field.
     pub camera: CameraConfig,
     /// Named camera preset, from `PrefabComponents.camera_mode`. `None` means "use the legacy
     /// `camera` field as an `Orbit` mode" — resolved by `resolve_camera_mode`, not by re-checking
     /// field presence (both `camera` and `camera_mode` are independently already-defaulted/
     /// optional, so there's no tag-vs-field ambiguity by the time a `PlayerConfig` exists).
     pub camera_mode: Option<crate::schema::camera::CameraModeDef>,
-    /// Local co-op split-screen viewport assignment, resolved from the new sibling
-    /// `PrefabComponents.split` field if set, else the legacy nested `camera.split` — only
-    /// meaningful on the *first* player in a scene, same convention as `camera.split` had.
-    pub split: Option<SplitScreenDef>,
-    /// Local co-op shared-camera framing, resolved the same way as `split` above.
-    pub party: Option<PartyZoomDef>,
     pub inputs: InputMap,
 
     /// Path to the animation policy file, relative to the project root.
@@ -116,7 +111,11 @@ impl PlayerConfig {
     }
 }
 
+/// Camera tuning (offset, radii, speeds). `deny_unknown_fields`: the co-op layout fields
+/// `split:` / `party:` used to live here and moved to the scene's `screen_layout:`, so a stale
+/// leftover is a load error with a hint, not a silently ignored field.
 #[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct CameraConfig {
     pub offset: (f32, f32, f32),
     pub look_at_offset: (f32, f32, f32),
@@ -143,23 +142,6 @@ pub struct CameraConfig {
     /// Camera yaw at scene start in radians. Default: 0.0.
     #[serde(default)]
     pub initial_yaw: f32,
-    /// Local co-op only: when the scene has 2+ `tags: ["player"]` entities, this player's
-    /// `party` block (read from the *first* player only — later players' `party` fields are
-    /// ignored) is the sole switch that spawns a single shared Party-mode camera framing all
-    /// players instead of each getting their own Orbit-mode camera. Absent on a 2+ player scene
-    /// logs a warning and falls back to a single-player camera on the first player only —
-    /// never silently spawns competing per-player cameras. Meaningless for single-player scenes.
-    /// Mutually exclusive with `split` — if both are set on the first player, `split` wins and a
-    /// warning is logged.
-    #[serde(default)]
-    pub party: Option<PartyZoomDef>,
-    /// Local co-op only: like `party`, read from the *first* player only. When set (and 2+
-    /// players are present), spawns one real Orbit-mode camera per player, each rendering to its own
-    /// share of the window (`SplitScreenDef.orientation`) instead of a single shared
-    /// Party-mode camera. Mutually exclusive with `party` — if both are set, `split` wins and a
-    /// warning is logged.
-    #[serde(default)]
-    pub split: Option<SplitScreenDef>,
     /// Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/
     /// `look_right`/`look_up`/`look_down`). Deliberately NOT the same field as `orbit_speed`,
     /// which is tuned as a mouse-pixel-delta multiplier and would be far too slow
@@ -185,8 +167,10 @@ pub struct CameraConfig {
 // framing; a designer who wants a wider/narrower view now has an explicit dial to reach for it.
 pub(crate) fn default_fov() -> f32 { 45.0 }
 
-/// Local co-op shared-camera zoom behavior, authored on the first player's `camera.party`.
-#[derive(Deserialize, Debug, Clone)]
+/// Local co-op shared-camera zoom behavior: the RUNTIME form of `ScreenLayoutDef::Shared` (built by
+/// `ScreenLayoutDef::party`). Not deserialized: `ScreenLayoutDef` is the authored type, so a field added
+/// here must be added to `Shared` too (a test pins the defaults of both).
+#[derive(Debug, Clone, PartialEq)]
 pub struct PartyZoomDef {
     /// Extra distance added beyond the raw max pairwise distance between players, so they
     /// aren't framed edge-to-edge.
@@ -195,33 +179,85 @@ pub struct PartyZoomDef {
     /// distance-driven value, not a replacement for it). Default: `false` — radius is fully
     /// derived from player separation, matching "camera zooms based on player distance" with
     /// no player-controlled override fighting it.
-    #[serde(default)]
     pub allow_manual_zoom: bool,
 }
 
-/// Local co-op split-screen configuration, authored on the first player's `camera.split`.
-#[derive(Deserialize, Debug, Clone)]
+/// Local co-op split-screen configuration: the RUNTIME form of `ScreenLayoutDef::Split` (built by
+/// `ScreenLayoutDef::split`). Not deserialized: `ScreenLayoutDef` is the authored type, so a field added
+/// here must be added to `Split` too (a test pins the defaults of both).
+#[derive(Debug, Clone, PartialEq)]
 pub struct SplitScreenDef {
     /// The fixed split axis when `dynamic` is unset (Stage 3/4 behavior). When `dynamic` IS set,
     /// this instead becomes a rare tie-break hint — used only on the exact frame the two players
     /// are equally separated on both axes — since the live split axis is otherwise chosen
     /// automatically from their actual relative position. Optional because dynamic-mode authors
-    /// usually don't need to think about it; defaults to `Vertical`.
-    #[serde(default)]
+    /// usually don't need to think about it; defaults to `Vertical` (in `ScreenLayoutDef::Split`).
     pub orientation: SplitOrientation,
     /// Local co-op only: when set, the screen starts merged into a single shared camera (framing
     /// both players like `party`) and automatically splits into two independent per-player
     /// cameras once they separate beyond `split_distance`, merging back below `merge_distance`.
     /// See `DynamicSplitDef`.
-    #[serde(default)]
     pub dynamic: Option<DynamicSplitDef>,
     /// When `true`, a player's target-indicator ring is visible only in their own viewport,
     /// instead of every ring being visible in every split viewport (the default). Applies to
     /// `Vertical`/`Horizontal`/`Grid`/`dynamic` split; a party-only scene (no split cameras) has
     /// no per-viewport concept to restrict to, so the field is simply inert there. Rings are
     /// still tinted per-owner by `PLAYER_LABEL_COLORS` regardless of this setting.
-    #[serde(default)]
     pub own_viewport_only: bool,
+}
+
+/// How the screen is shared between local co-op players: the scene's `screen_layout:` field.
+/// Struct variants (single parens, like `Action`), so `Split(orientation: Vertical)` is the
+/// form, never `Split((..))`. Every variant rejects unknown fields: a typo is an error, not a
+/// silently applied default. An omitted field means "no layout" (fine for one player; a
+/// `validate` error for two or more). The camera TUNING stays on the player prefab.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub enum ScreenLayoutDef {
+    /// One viewport per player. The same fields as the runtime type `SplitScreenDef` (keep both in step;
+    /// `split()` converts, and a test pins the defaults).
+    Split {
+        #[serde(default)]
+        orientation: SplitOrientation,
+        #[serde(default)]
+        dynamic: Option<DynamicSplitDef>,
+        #[serde(default)]
+        own_viewport_only: bool,
+    },
+    /// One camera follows everyone. The same fields as the runtime type `PartyZoomDef` (keep both in step;
+    /// `party()` converts, and a test pins the defaults).
+    Shared {
+        zoom_margin: f32,
+        #[serde(default)]
+        allow_manual_zoom: bool,
+    },
+    /// One camera on the first player, deliberately (no warning).
+    Single,
+}
+
+impl ScreenLayoutDef {
+    /// The runtime split configuration, `Some` only for `Split`.
+    pub fn split(&self) -> Option<SplitScreenDef> {
+        match self {
+            ScreenLayoutDef::Split { orientation, dynamic, own_viewport_only } => Some(SplitScreenDef {
+                orientation: *orientation,
+                dynamic: dynamic.clone(),
+                own_viewport_only: *own_viewport_only,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The runtime shared-camera configuration, `Some` only for `Shared`.
+    pub fn party(&self) -> Option<PartyZoomDef> {
+        match self {
+            ScreenLayoutDef::Shared { zoom_margin, allow_manual_zoom } => Some(PartyZoomDef {
+                zoom_margin: *zoom_margin,
+                allow_manual_zoom: *allow_manual_zoom,
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// How the window is divided between local co-op players' individual cameras.
@@ -242,13 +278,13 @@ pub enum SplitOrientation {
     Grid,
 }
 
-/// Local co-op dynamic split-screen tuning, authored on the first player's `camera.split.dynamic`.
-/// Self-contained rather than reusing `party:` — `party` and `split` are mutually exclusive
-/// elsewhere in this schema, and requiring both together just for dynamic mode would complicate
-/// that rule. `merged_zoom_margin`/`merged_allow_manual_zoom` mirror `PartyZoomDef`'s fields
-/// exactly; dynamic mode spawns its own internal Party-mode camera for the merged state using
-/// them, with no `party:` block required.
-#[derive(Deserialize, Debug, Clone)]
+/// Local co-op dynamic split-screen tuning, authored as `screen_layout: Split(.., dynamic: (..))`.
+/// Self-contained rather than reusing `Shared(..)` — `Split` and `Shared` are different variants,
+/// so dynamic mode carries its own merged-camera margin. `merged_zoom_margin`/
+/// `merged_allow_manual_zoom` mirror `PartyZoomDef`'s fields exactly; dynamic mode spawns its own
+/// internal Party-mode camera for the merged state using them.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct DynamicSplitDef {
     /// Distance beyond which the merged camera splits into two independent per-player cameras.
     /// No default — the right value depends on room size and player `walk_speed`, so it must be

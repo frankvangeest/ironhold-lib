@@ -1,0 +1,12 @@
+(
+    schema_version: 2,
+    name: "main",
+    screen_layout: Split(orientation: Vertical),
+    join_prefab_keys: [None, None, "p3"],
+    spawn_points: {"player_3_start": (0.0, 0.5, 0.0)},
+    entities: [
+        (id: "player_01", prefab: "p1", transform: (translation: (2.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        (id: "player_02", prefab: "p2", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+    ],
+    ui: [],
+)

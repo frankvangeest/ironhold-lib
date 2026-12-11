@@ -110,14 +110,18 @@ update system, so there's no stale-frame risk across a `dynamic` split's merge/s
 
 **`ActiveCameraMode::Party`** (`capabilities/camera.rs`) is a sibling to `ActiveCameraMode::Orbit`, not a
 replacement — single-player scenes are untouched. When a scene has 2+ `tags: ["player"]`
-entities, `spawn_players_and_camera` reads the **first** player's `CameraConfig.party:
-Option<PartyZoomDef>` and `CameraConfig.split: Option<SplitScreenDef>` as the explicit switches
-(mutually exclusive — if both are set, `split` wins and a warning is logged):
-- `party` set → spawns one `ActiveCameraMode::Party` framing the midpoint of all players; radius is
+entities, `spawn_players_and_camera` reads the **scene's** `screen_layout:` (`GameSceneV2.screen_layout`,
+an enum `Split` / `Shared` / `Single`; `spawn_scene_v2` turns it into a `SceneCameraLayout { split:
+Option<SplitScreenDef>, party: Option<PartyZoomDef>, explicit }` and passes it in; the terrain-deferred
+path parks it inside the `PendingPlayerConfig` component, never in a resource, so a second `LoadScene`
+tears it down with the scene) as the explicit switch. One enum, so "both set" cannot be written. The
+camera tuning of the shared and merged cameras still comes from the **first** player's prefab
+(`resolve_orbit_config_for_multiplayer`; S1b-1 changes that to the p1-seated player):
+- `Shared` (`party` set) → spawns one `ActiveCameraMode::Party` framing the midpoint of all players; radius is
   `clamp(max_pairwise_separation + zoom_margin, min_radius, max_radius)`, recomputed every frame
   by `party_camera_follow_system`. `PartyZoomDef.allow_manual_zoom` (default `false`) controls
   whether scroll-wheel still nudges the derived radius via an accumulated offset.
-- `split` set → spawns one **real `ActiveCameraMode::Orbit` per player** (not `ActiveCameraMode::Party`), each
+- `Split` (`split` set) → spawns one **real `ActiveCameraMode::Orbit` per player** (not `ActiveCameraMode::Party`), each
   tagged `SplitViewportSlot(u32)` (which cell it owns — slot index = spawn order, i.e. entity
   order in the scene's `entities:` list). `split_screen_viewport_system` recomputes every
   `SplitViewportSlot` camera's `Camera.viewport` every frame from `Window::physical_size()`
@@ -149,12 +153,12 @@ Option<PartyZoomDef>` and `CameraConfig.split: Option<SplitScreenDef>` as the ex
   (`row = slot.0 / cols`, `col = slot.0 % cols`); the last row/column absorbs the remainder on an
   odd window dimension, same pattern as `Vertical`/`Horizontal`. `count == 3` leaves one grid cell
   (slot `3` of a 2×2 grid) with no camera — renders as clear color, not a special-cased 3-pane
-  layout. `Grid` does **not** support `split.dynamic` — dynamic merge/split stays `Vertical`/
+  layout. `Grid` does **not** support `dynamic` (`ironhold validate` reports it as an error) — dynamic merge/split stays `Vertical`/
   `Horizontal`-only.
-- `split.dynamic: Option<DynamicSplitDef>` set (Stage 5) → the view starts **merged** (its own
+- `Split(.., dynamic: ..)` set (Stage 5) → the view starts **merged** (its own
   internal `ActiveCameraMode::Party`, tuned by `DynamicSplitDef.merged_zoom_margin`/
   `merged_allow_manual_zoom` — mirrors `PartyZoomDef`'s two fields, self-contained specifically so
-  dynamic split doesn't also require authoring a `party:` block alongside `split:`) and
+  dynamic split is one `Split` layout, not a `Split` plus a `Shared`) and
   auto-splits into the two per-player Orbit-mode cameras once `split_distance` is exceeded, merging
   back below `merge_distance` (hysteresis — the gap prevents flicker right at one boundary). <!-- audit:ok -->
   `dynamic_split_screen_system` (`capabilities/camera.rs`) runs every frame, `.after(
@@ -171,8 +175,9 @@ Option<PartyZoomDef>` and `CameraConfig.split: Option<SplitScreenDef>` as the ex
   active** — every merge/split transition updates it — rather than being write-once at scene load;
   `DynamicSplitConfig` (the static per-scene tuning resource, populated once at scene load like
   `ActiveSplitScreen` itself) is what stays write-once.
-- Neither set → logs a warning and falls back to a single `ActiveCameraMode::Orbit` targeting only the
-  first player. Never silently spawns one `ActiveCameraMode::Orbit` per player without split-screen viewports
+- `Single`, or no `screen_layout:` at all → a single `ActiveCameraMode::Orbit` targeting only the
+  first player (`Single` is silent; an omitted field logs a warning naming `screen_layout:`, and
+  `ironhold validate` reports it as an error for 2+ players). Never silently spawns one `ActiveCameraMode::Orbit` per player without split-screen viewports
   — that would mean two cameras fighting for the same full-window viewport with no RON-visible
   symptom.
 
@@ -203,7 +208,7 @@ independently-hideable copy. **Extended to `stat_label` and `Ascii`-style `world
 Phase 4** (`planning/features/done/split_screen_camera_followups.md`) — same rank-duplication
 pattern, at both spawn sites (`scene_loader.rs`'s scene-load loops and
 `drain_dynamic_stat_ui_system`'s `Action::Spawn`/wave-spawn path), but gated on the loading scene
-actually being split-screen (`player_configs.first().camera.split.is_some()` at scene-load time,
+actually being split-screen (the scene's `screen_layout` being `Split` at scene-load time,
 or `ActiveSplitScreen`/`DynamicSplitConfig` at runtime) — unlike `world_labels:`/`label:`, which
 duplicate unconditionally. The gate exists because these widgets are rewritten every frame by
 `stat_label_update_system`/`world_stat_bar_update_system` regardless of `Visibility`, so

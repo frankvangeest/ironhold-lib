@@ -322,7 +322,7 @@ pub struct PartyState {
 /// player, since all players share this one camera.
 ///
 /// `own_viewport_only` is only ever `true` from the `dynamic`-split merged-state caller (a
-/// pure `party:`-block scene has no split cameras/rings to restrict, so it's always `false`
+/// pure `screen_layout: Shared(..)` scene has no split cameras/rings to restrict, so it's always `false`
 /// there). When `true`, this camera gets `all_ring_layers()` — layer 0 (ordinary scene geometry)
 /// *plus every reserved ring layer* — so the merged view still shows every player's ring even
 /// though each ring only carries its own single layer. Leaving this camera componentless
@@ -377,7 +377,7 @@ pub fn spawn_party_orbit_camera(
         commands.entity(entity).insert(all_ring_layers());
     }
     // Synthesized `AuthoredCameraMode` (**v2**) — this camera is engine-constructed (the shared
-    // `party:` field, or the merged camera in a `split.dynamic` scene), not resolved from a
+    // `screen_layout: Shared(..)`, or the merged camera in a `Split(dynamic: ..)` scene), not resolved from a
     // directly-authored `components.camera_mode: Party(...)`, so it has no authored mode of its
     // own to record. Build an equivalent `PartyCameraDef` from the same fields `PartyState` above
     // was built from, so `SetCameraMode(mode: "default")` on this camera has something to restore.
@@ -747,7 +747,7 @@ pub(crate) fn all_ring_layers() -> bevy::camera::visibility::RenderLayers {
 
 /// Marks a local co-op split-screen camera and which share of the window it owns. Spawned
 /// alongside a normal `Orbit`-mode camera (not a replacement) by `spawn_players_and_camera` when
-/// `CameraConfig.split` is set — each split-screen camera independently tracks its own player,
+/// the scene's `screen_layout` is `Split(..)` — each split-screen camera independently tracks its own player,
 /// exactly like a single-player orbit camera would, and only needs its `Camera.viewport`
 /// constrained to its share of the window. Orientation is deliberately NOT stored here — see
 /// `ActiveSplitScreen`.
@@ -1201,7 +1201,7 @@ pub fn parse_strafe_button(s: &str) -> Option<MouseButton> {
 /// reaches zero.
 ///
 /// Filters on `Or<(With<OrbitCameraMode>, With<PartyCameraMode>)>` — closes the old documented
-/// gap where `Action::CameraShake` silently no-op'd on a `party:` scene (see
+/// gap where `Action::CameraShake` silently no-op'd on a `Shared` scene (see
 /// `SceneStateParams::orbit_cameras`, which now inserts `CameraShakeState` on both kinds).
 /// Deliberately excludes `Fixed`/`FirstPerson`/`Flycam`'s markers: `fly_camera_system` runs after
 /// this system in `lib.rs`'s `.chain()` and unconditionally overwrites `Transform::rotation`

@@ -20,7 +20,7 @@ use ironhold_core::capabilities::stat_display::{
 };
 use ironhold_core::schema::{AppState, ProjectConfig, ProjectConfigHandle, GameSceneV2, Action};
 use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog, PrefabDef, PrefabKind, ModelCatalogEntry, PrefabComponents, StatLabelDef, WorldStatBarDef, WorldStatBarStyle, MovementConfig};
-use ironhold_core::schema::player::{CameraConfig, PartyZoomDef, SplitScreenDef, SplitOrientation, DynamicSplitDef, InputMap, PlayerModelSource, PlayerConfig};
+use ironhold_core::schema::player::{CameraConfig, PartyZoomDef, SplitScreenDef, SplitOrientation, DynamicSplitDef, InputMap, PlayerModelSource, PlayerConfig, ScreenLayoutDef};
 use ironhold_core::schema::camera::CameraModeDef;
 use ironhold_core::capabilities::player::{CharacterController, LocalSeat, PlayerSlot, PlayerSlots, SlotState, PlayerTarget, BoundGamepad, player_view_box_clamp_system, PLAYER_IDLE_FRICTION};
 use ironhold_core::capabilities::camera::{
@@ -75,8 +75,6 @@ fn base_camera_config() -> CameraConfig {
         character_rotate_button: None,
         initial_pitch: 0.5,
         initial_yaw: 0.0,
-        party: None,
-        split: None,
         look_speed: 2.0,
         fov: 60.0,
         transition: None,
@@ -237,6 +235,38 @@ fn test_view_box_system_is_noop_when_no_box_configured() {
 
 // ── Scene-load level: two-player spawn + shared/fallback camera ────────────────
 
+/// The `screen_layout:` of the scenes the helpers below build. The catalog helpers
+/// (`two_player_catalogs_with_split` / `n_player_catalogs_with_split`) take the layout the test wants and store it here;
+/// `add_scene` writes it into the scene (the layout is a scene field, never a prefab field).
+/// NOTE: the stored layout persists for the whole test: a second scene added later without its own `screen_layout`
+/// (a reload) inherits it, unlike a real scene file. Set it again, or clear it, before such a reload.
+#[derive(Resource, Default)]
+struct TestScreenLayout(Option<ScreenLayoutDef>);
+
+/// Converts the layout a test asks for into the scene field. `Split` wins when both are given (a scene can only
+/// hold one layout), so a test that wants `Shared` passes `split: None`.
+fn screen_layout_of(party: Option<PartyZoomDef>, split: Option<SplitScreenDef>) -> Option<ScreenLayoutDef> {
+    if let Some(s) = split {
+        return Some(ScreenLayoutDef::Split {
+            orientation: s.orientation, dynamic: s.dynamic, own_viewport_only: s.own_viewport_only,
+        });
+    }
+    party.map(|p| ScreenLayoutDef::Shared { zoom_margin: p.zoom_margin, allow_manual_zoom: p.allow_manual_zoom })
+}
+
+/// Stores the layout the next `add_scene` call writes into its scene.
+fn set_test_screen_layout(app: &mut App, layout: Option<ScreenLayoutDef>) {
+    app.world_mut().insert_resource(TestScreenLayout(layout));
+}
+
+/// Adds a scene to `Assets<GameSceneV2>`, first writing the stored `TestScreenLayout` into it.
+fn add_scene(world: &mut World, mut scene: GameSceneV2) -> Handle<GameSceneV2> {
+    if scene.screen_layout.is_none() {
+        scene.screen_layout = world.get_resource::<TestScreenLayout>().and_then(|l| l.0.clone());
+    }
+    world.resource_mut::<Assets<GameSceneV2>>().add(scene)
+}
+
 fn two_player_catalogs(app: &mut App, party: Option<PartyZoomDef>) {
     two_player_catalogs_with_split(app, party, None);
 }
@@ -254,9 +284,8 @@ fn two_player_catalogs_with_split(
         ..Default::default()
     }));
 
-    let mut p1_camera = base_camera_config();
-    p1_camera.party = party;
-    p1_camera.split = split;
+    set_test_screen_layout(app, screen_layout_of(party, split));
+    let p1_camera = base_camera_config();
 
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
@@ -307,7 +336,7 @@ fn load_two_player_scene(app: &mut App) {
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -364,7 +393,7 @@ fn test_single_player_with_no_camera_block_and_no_camera_mode_still_gets_default
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -424,7 +453,7 @@ fn test_flycam_tagged_prefab_with_no_flycam_block_and_no_camera_mode_still_gets_
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -769,30 +798,6 @@ fn test_parse_orbit_button_none_disables_both_mouse_buttons() {
 // ── Stage 3: split + party mutual exclusion ─────────────────────────────────────
 
 #[test]
-fn test_split_and_party_both_set_split_wins() {
-    let mut app = setup_test_app();
-    app.update();
-    two_player_catalogs_with_split(
-        &mut app,
-        Some(PartyZoomDef { zoom_margin: 4.0, allow_manual_zoom: false }),
-        Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false }),
-    );
-    load_two_player_scene(&mut app);
-
-    let controller_count = app.world_mut().query::<&CharacterController>().iter(app.world()).count();
-    assert_eq!(controller_count, 2, "both players still spawn regardless of the conflicting config");
-
-    let party_cam_count = app.world_mut().query::<&PartyCameraMode>().iter(app.world()).count();
-    assert_eq!(party_cam_count, 0, "party must NOT spawn when split is also set");
-
-    let split_slot_count = app.world_mut().query::<&SplitViewportSlot>().iter(app.world()).count();
-    assert_eq!(split_slot_count, 2, "split wins: one SplitViewportSlot camera per player");
-
-    let orbit_cam_count = app.world_mut().query::<&OrbitCameraMode>().iter(app.world()).count();
-    assert_eq!(orbit_cam_count, 2, "split spawns two real OrbitCameras, not a fallback single one");
-}
-
-#[test]
 fn test_split_only_spawns_two_orbit_cameras_with_viewport_slots() {
     let mut app = setup_test_app();
     app.update();
@@ -845,7 +850,6 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
                         orbit_button: "None".to_string(),
                         ..base_camera_config()
                     })),
-                    split: Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false }),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -856,8 +860,7 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
                 player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    // Also camera_mode-only, no `split:` (only the first player's is read) — same
-                    // pattern room4's real player_p2_split_h uses.
+                    // Also camera_mode-only — same pattern room4's real player_p2_split_h uses.
                     camera_mode: Some(CameraModeDef::Orbit(CameraConfig {
                         zoom_speed: 0.0,
                         orbit_button: "None".to_string(),
@@ -870,6 +873,7 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
         ]),
         ..Default::default()
     }));
+    set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false })));
     load_two_player_scene(&mut app);
 
     let split_orbit_states: Vec<(f32, bool, bool)> = {
@@ -1008,8 +1012,8 @@ fn test_static_split_own_viewport_only_keys_camera_layer_on_player_index_not_spa
         ]),
         ..Default::default()
     }));
-    let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: true });
+    set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: true })));
+    let p1_camera = base_camera_config();
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
             ("test_player_reversed_1".to_string(), PrefabDef {
@@ -1037,7 +1041,7 @@ fn test_static_split_own_viewport_only_keys_camera_layer_on_player_index_not_spa
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -1281,9 +1285,10 @@ fn test_parse_gamepad_button_unrecognized_name_is_none() {
 }
 
 /// Builds `n` player prefabs (`test_player_1`..`test_player_n`), alternating the two shared
-/// character models. Only the first player's `camera.split` is set — mirrors
+/// character models. The scene's `screen_layout` is set — mirrors
 /// `two_player_catalogs_with_split`'s pattern, generalized to N players for Stage 6's Grid tests.
 fn n_player_catalogs_with_split(app: &mut App, n: u32, split: Option<SplitScreenDef>) {
+    set_test_screen_layout(app, screen_layout_of(None, split));
     app.world_mut().insert_resource(LoadedAssetCatalog(AssetCatalog {
         models: std::collections::BTreeMap::from([
             ("char_a".to_string(), ModelCatalogEntry { path: "shared/models/characters/character-male-01.glb#Scene0".to_string() }),
@@ -1295,9 +1300,7 @@ fn n_player_catalogs_with_split(app: &mut App, n: u32, split: Option<SplitScreen
     let mut prefabs = std::collections::BTreeMap::new();
     for i in 0..n {
         let camera = if i == 0 {
-            let mut c = base_camera_config();
-            c.split = split.clone();
-            Some(c)
+            Some(base_camera_config())
         } else {
             None
         };
@@ -1340,7 +1343,7 @@ fn load_n_player_scene(app: &mut App, n: u32) {
         "(schema_version: 2, entities: [{entities_ron}], ui: [])"
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -1470,7 +1473,7 @@ fn load_grid_scene_with_join_slots(app: &mut App, initial: u32) {
          spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -1696,7 +1699,7 @@ fn load_grid_scene_with_authored_indices(app: &mut App, authored: &[u32]) {
         "(schema_version: 2, entities: [{entities_ron}], ui: [], spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -2068,8 +2071,6 @@ fn minimal_player_config(gamepad_index: Option<usize>, player_index: u32, bound_
         initial_position: (0.0, 0.5, 0.0),
         camera: base_camera_config(),
         camera_mode: None,
-        split: None,
-        party: None,
         inputs: InputMap { gamepad_index, ..test_input_map() },
         animation_policy: None,
         movement: MovementConfig::default(),
@@ -3864,7 +3865,7 @@ fn test_entity_label_ranks_spawn_for_tracked_entity_labels_not_just_world_labels
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -4969,7 +4970,7 @@ fn pixel_world_stat_bar_def(stat_key: &str) -> WorldStatBarDef {
     }
 }
 
-/// Drives a scene load with 2 players (first player's `camera.split` set iff `split` is
+/// Drives a scene load with 2 players (the scene's `screen_layout` is `Split` iff `split` is
 /// `Some`) plus a third, non-player `test_stat_prop` entity carrying both `stat_label` and
 /// `world_stat_bar` (Ascii). Mirrors `two_player_catalogs_with_split`/`load_two_player_scene`
 /// above but adds the stat-widget prop needed to exercise Phase 4.
@@ -5006,7 +5007,7 @@ fn load_two_player_scene_with_stat_prop(app: &mut App, split: Option<SplitScreen
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -5107,8 +5108,8 @@ fn test_stat_widgets_stay_single_instance_in_non_split_scene() {
     );
 }
 
-/// Regression guard (debug-detective finding during Phase 4 review): a lone player whose
-/// prefab happens to carry a `camera.split` block (e.g. copy-pasted from a co-op prefab) must
+/// Regression guard (debug-detective finding during Phase 4 review): a lone player in a
+/// scene that happens to carry `screen_layout: Split(..)` (e.g. copy-pasted from a co-op scene) must
 /// NOT trigger rank duplication — `spawn_players_and_camera` itself falls back to a single
 /// full-window camera whenever fewer than 2 players are present, regardless of `split`, so the
 /// gate must check `player_configs.len() >= 2` too, not just `split.is_some()`.
@@ -5142,7 +5143,7 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    // Only ONE player entity ("p1"), despite its prefab carrying `camera.split`.
+    // Only ONE player entity ("p1"), despite the scene's `screen_layout: Split(..)`.
     let scene: GameSceneV2 = ron::de::from_str(r#"(
         schema_version: 2,
         entities: [
@@ -5151,7 +5152,7 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -5168,7 +5169,7 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
     assert_eq!(
         label_ranks, vec![None],
         "a single-player scene must spawn exactly 1 stat label with no rank duplication, even \
-         though its prefab's camera.split block is set — matching spawn_players_and_camera's own \
+         though the scene's screen_layout is Split — matching spawn_players_and_camera's own \
          `entities.len() < 2` fallback to a single full-window camera"
     );
 }
@@ -5212,7 +5213,7 @@ fn load_two_player_scene_with_pixel_stat_prop(app: &mut App, split: Option<Split
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -5318,7 +5319,7 @@ fn load_two_player_scene_with_icon_stat_prop(app: &mut App, split: Option<SplitS
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -5422,7 +5423,7 @@ fn load_two_player_scene_with_target_hud(app: &mut App, author_target_hud: bool)
         target_hud_block
     );
     let scene: GameSceneV2 = ron::de::from_str(&ron_text).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -6777,8 +6778,8 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
         ..Default::default()
     }));
 
+    set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false })));
     let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false });
     p1_camera.look_speed = 3.5;
     let p1_inputs = InputMap { look_left: Some("KeyZ".to_string()), look_up: Some("KeyC".to_string()), ..test_input_map() };
 
@@ -6895,7 +6896,7 @@ fn load_single_entity_scene(app: &mut App, prefab_key: &str, terrain: Option<()>
         terrain: {terrain_block},
     )"#);
     let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
     app.world_mut()
@@ -7001,7 +7002,7 @@ fn test_two_primitive_players_get_distinct_player_index_and_independent_stat_map
         ],
         ui: [],
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -7048,8 +7049,8 @@ fn test_mixed_glb_and_primitive_players_get_distinct_index_independent_stat_maps
         ..Default::default()
     }));
 
-    let mut p1_camera = base_camera_config();
-    p1_camera.split = Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: true });
+    set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: true })));
+    let p1_camera = base_camera_config();
 
     let mut prim_p2 = primitive_player_prefab(1, 60.0, None);
     prim_p2.display_name = Some("Player 2 (primitive)".to_string());
@@ -7937,7 +7938,7 @@ fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
             material_paths: ["shared/terrain/grass.png"],
         )),
     )"#).unwrap();
-    let scene_handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     app.update();
@@ -8007,7 +8008,7 @@ fn test_s1a_a_replace_load_drops_reserved_slots_at_the_arm_and_live_ones_at_the_
 
     // The teardown: the new scene (here an empty one) replaces the handle and the old world goes, with its live entries.
     let scene: GameSceneV2 = ron::de::from_str("(schema_version: 2, entities: [], ui: [])").unwrap();
-    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     for _ in 0..4 { app.update(); }
     assert!(app.world().resource::<PlayerSlots>().is_empty(), "the Replace teardown clears the live entries too");
@@ -8089,7 +8090,7 @@ fn load_n_player_scene_steps(app: &mut App, n: u32, updates: u32) {
         ));
     }
     let scene: GameSceneV2 = ron::de::from_str(&format!("(schema_version: 2, entities: [{entities_ron}], ui: [])")).unwrap();
-    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     for _ in 0..updates { app.update(); }
@@ -8111,7 +8112,7 @@ fn test_s1a_the_replace_teardown_clears_live_slots_so_the_new_scene_keeps_its_nu
             (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
             (id: "p1", prefab: "test_player_2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ])"#).unwrap();
-    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     for _ in 0..4 { app.update(); }
     assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0), ("p1".to_string(), 1)], "the new scene's players keep slots 0 and 1 (no duplicate-index move)");
@@ -8164,7 +8165,7 @@ fn test_s1a_a_terrain_deferred_reservation_survives_the_loadscene_arm_and_an_old
             material_paths: ["shared/terrain/grass.png"],
         )),
     )"#).unwrap();
-    let handle = app.world_mut().resource_mut::<Assets<GameSceneV2>>().add(scene);
+    let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
     for _ in 0..3 { app.update(); }
@@ -8216,4 +8217,108 @@ fn test_s1a_lobby_full_does_not_fire_while_another_player_can_still_join() {
         .iter_current_update_messages()
         .any(|e| matches!(e, GameEvent::Trigger(name) if name == "coop.lobby_full"));
     assert!(!lobby_full, "slot 3 is free and has an entry: the lobby is not full yet");
+}
+
+
+// ── screen_layout: the layout is the scene's, read from `GameSceneV2.screen_layout` (camera_layout_to_scene.md, S1b-2) ──────────
+
+/// The same two player prefabs under three scenes that differ only in `screen_layout`: the layout is what picks the camera
+/// setup, never the prefab. Mutation evidence: if `spawn_scene_v2` ignored the scene field (or swapped `Split` and `Shared`),
+/// at least one row fails.
+#[test]
+fn test_the_scene_screen_layout_alone_picks_split_shared_or_single() {
+    let split = ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false };
+    let shared = ScreenLayoutDef::Shared { zoom_margin: 4.0, allow_manual_zoom: false };
+    // (layout, split-slot cameras, shared party cameras, per-player orbit cameras, ActiveSplitScreen is set)
+    for (layout, slots, party, orbit, active) in [
+        (Some(split), 2usize, 0usize, 2usize, true),
+        (Some(shared), 0, 1, 0, false),
+        (Some(ScreenLayoutDef::Single), 0, 0, 1, false),
+        (None, 0, 0, 1, false), // omitted with 2 players: one camera on the first player (and a runtime warning)
+    ] {
+        let mut app = setup_test_app();
+        app.update();
+        two_player_catalogs(&mut app, None); // identical prefabs every time: no layout on any prefab
+        set_test_screen_layout(&mut app, layout.clone());
+        load_two_player_scene(&mut app);
+
+        assert_eq!(app.world_mut().query::<&CharacterController>().iter(app.world()).count(), 2, "{layout:?}: both players spawn");
+        assert_eq!(app.world_mut().query::<&SplitViewportSlot>().iter(app.world()).count(), slots, "{layout:?}: split cameras");
+        assert_eq!(app.world_mut().query::<&PartyCameraMode>().iter(app.world()).count(), party, "{layout:?}: shared cameras");
+        assert_eq!(app.world_mut().query::<&OrbitCameraMode>().iter(app.world()).count(), orbit, "{layout:?}: orbit cameras");
+        assert_eq!(app.world().resource::<ActiveSplitScreen>().0.is_some(), active, "{layout:?}: ActiveSplitScreen");
+    }
+}
+
+#[test]
+fn test_screen_layout_single_puts_the_one_camera_on_the_first_player_without_split_resources() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    set_test_screen_layout(&mut app, Some(ScreenLayoutDef::Single));
+    load_two_player_scene(&mut app);
+
+    let mut q = app.world_mut().query_filtered::<&CameraTargets, With<OrbitCameraMode>>();
+    let targets: Vec<Vec<Entity>> = q.iter(app.world()).map(|t| t.0.clone()).collect();
+    assert_eq!(targets.len(), 1, "exactly one orbit camera");
+    let first_player = {
+        let mut p = app.world_mut().query::<(Entity, &SpawnId)>();
+        p.iter(app.world()).find(|(_, id)| id.0 == "p1").map(|(e, _)| e).expect("player p1 spawned")
+    };
+    assert_eq!(targets[0], vec![first_player], "the single camera follows the first player only");
+    assert!(app.world().resource::<ActiveSplitScreen>().0.is_none());
+    assert!(app.world().resource::<DynamicSplitConfig>().0.is_none());
+    assert!(app.world().resource::<ActiveSplitSlotCount>().0.is_none());
+}
+
+/// The layout of a terrain-deferred scene is carried inside the `PendingPlayerConfig` component (torn down with the scene, never
+/// a resource) and applied when the terrain is ready.
+#[test]
+fn test_terrain_deferred_scene_applies_the_scene_layout_when_the_terrain_is_ready() {
+    let mut app = setup_test_app();
+    app.update();
+    n_player_catalogs_with_split(
+        &mut app, 2,
+        Some(SplitScreenDef { orientation: SplitOrientation::Horizontal, dynamic: None, own_viewport_only: true }),
+    );
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene: GameSceneV2 = ron::de::from_str(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p2", prefab: "test_player_2", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+        terrain: Some((
+            heightmap: "projects/terrain_demo/terrain/heightmap.png",
+            splatmap: "shared/terrain/splatmap.png",
+            scale: (0.5, 30.0, 0.5),
+            material_paths: ["shared/terrain/grass.png"],
+        )),
+    )"#).unwrap();
+    let scene_handle = add_scene(app.world_mut(), scene);
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update();
+    app.update();
+    app.update();
+
+    // Before the terrain is ready: no camera yet, the layout waits inside the pending component.
+    assert_eq!(app.world_mut().query::<&SplitViewportSlot>().iter(app.world()).count(), 0, "no split camera before the terrain is ready");
+    let pending: Vec<(Option<SplitOrientation>, bool)> = app.world_mut()
+        .query::<&ironhold_core::runtime::PendingPlayerConfig>()
+        .iter(app.world())
+        .map(|p| (p.1.split().map(|s| s.orientation), p.1.split().is_some_and(|s| s.own_viewport_only)))
+        .collect();
+    assert_eq!(pending, vec![(Some(SplitOrientation::Horizontal), true)], "the pending component carries the scene's layout");
+
+    app.world_mut().spawn(ironhold_core::capabilities::terrain::TerrainReady);
+    app.update();
+    app.update();
+    assert_eq!(app.world_mut().query::<&SplitViewportSlot>().iter(app.world()).count(), 2, "the scene's Split layout is applied once the terrain is ready");
+    assert_eq!(app.world().resource::<ActiveSplitScreen>().0, Some(SplitOrientation::Horizontal));
+    assert_eq!(*app.world().resource::<TargetRingVisibilityMode>(), TargetRingVisibilityMode::OwnViewportOnly);
 }

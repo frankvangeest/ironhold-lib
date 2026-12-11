@@ -331,12 +331,11 @@
       ],
     ),
 
-    // Player 1 — WASD + Space + Left Shift to run. Local co-op reads the SHARED party
-    // camera config from whichever player-tagged entity appears FIRST in the scene's
-    // `entities` list (see scenes/main.scene.ron) — that entity's `camera.party` block is
-    // the sole switch for the shared camera; player_p1 is placed first on purpose.
-    // IMPORTANT: `party` on player_p2 (or any non-first player) would be silently ignored —
-    // there is no validation error, so always author it on the first player only.
+    // Player 1 — WASD + Space + Left Shift to run. The co-op camera LAYOUT (here: one shared
+    // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
+    // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
+    // for the shared camera the tuning comes from the first player in the scene's `entities`
+    // list, so player_p1 is placed first on purpose (until the planned seat redesign).
     // `player_index` is stored on the entity (queryable `PlayerIndex` component) — read by the
     // split-screen "P{n}" corner HUD label, per-player targeting (which player is "primary"),
     // and per-player `ActionBar((owner_player: n))` bars (see room3.scene.ron).
@@ -356,11 +355,6 @@
           min_radius:     8.0,
           max_radius:     28.0,
           orbit_button:   "Right",
-          // Shared-camera zoom: radius = clamp(max player separation + zoom_margin, min, max).
-          party: (
-            zoom_margin: 6.0,
-            // allow_manual_zoom: true,  // uncomment to let scroll wheel nudge the auto-zoom
-          ),
         ),
         inputs: (
           forward:      "KeyW",
@@ -379,8 +373,8 @@
           // table). Interact (West/Square) fires the nearer test box (entity.interacted:interact_test_prop or _02) in room2
           // exactly like the keyboard "KeyF" default does, even with player_p2 present (interact
           // now works per-player in local co-op — see docs/20's "player" tag section).
-          // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is party mode,
-          // where PartyOrbitCamera is shared across all players. There's no single per-player
+          // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is a Shared-layout
+          // scene, where the shared PartyOrbitCamera is shared across all players. There's no single per-player
           // owner to attribute a look binding to, so per-player keyboard camera look only applies
           // to real split-screen scenes (see player_p1_split etc. below). See
           // planning/features/done/per_player_camera_look_controls.md.
@@ -393,7 +387,7 @@
     ),
 
     // Player 2 — arrow keys + Enter to jump + Right Shift to run.
-    // `camera`/`party` omitted: with 2+ players only player_p1's camera config is read.
+    // `camera` omitted: with a shared camera only player_p1's camera tuning is read.
     "player_p2": (
       kind: Actor,
       model: "character_female",
@@ -421,8 +415,8 @@
     ),
 
     // ── Stage 3: vertical split-screen player prefabs ───────────────────────────
-    // Split-screen gives each player their own real OrbitCamera (see spawn_players_and_camera's
-    // `split` branch), so — unlike party mode — EVERY player's own `camera` block matters, not
+    // Split-screen (a scene's `screen_layout: Split(..)`) gives each player their own real
+    // OrbitCamera (see spawn_players_and_camera's `split` branch), so — unlike a Shared scene — EVERY player's own `camera` block matters, not
     // just the first's. Both cameras here disable manual control entirely: `zoom_speed: 0.0`
     // (scroll x 0 has no effect) and `orbit_button: "None"` (new parse_orbit_button arm). One
     // shared mouse would otherwise rotate/zoom both players' cameras together — see the Stage 3
@@ -481,10 +475,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-          // Sole switch for split-screen — read only from this (the first) player.
-          split: (
-            orientation: Vertical,
-          ),
         ),
         inputs: (
           forward:      "KeyW",
@@ -551,9 +541,8 @@
       ),
       components: (
         tags: ["player"],
-        // No `split`/`party` here — only the first player's camera block is read for those.
-        // The rest of this camera block (fixed distance, no manual control) DOES still apply,
-        // since split-screen spawns one real camera per player from their OWN config.
+        // This camera block (fixed distance, no manual control) applies to this player's own
+        // split-screen camera: split-screen spawns one real camera per player from their OWN config.
         camera: (
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -597,9 +586,11 @@
     ),
 
     // Stage 4, horizontal split. `player_p1_split`/`player_p2_split` above are the VERTICAL
-    // pair (no `_v` suffix — they predate `Horizontal` existing at all); orientation is set by
-    // the `split:` block below, not by the prefab name. Same fixed-camera tuning as the vertical
-    // pair otherwise — only `split.orientation` differs.
+    // pair (no `_v` suffix — they predate `Horizontal` existing at all); the orientation is set by
+    // room4's `screen_layout: Split(orientation: Horizontal)`, not by the prefab name. The prefab
+    // has no layout field any more, so it is now identical in kind to `player_p1_split`; the
+    // `_h` / `_dynamic` / `_grid` names describe a layout the prefab no longer carries and stay
+    // only until the planned seat redesign merges these prefabs.
     "player_p1_split_h": (
       kind: Actor,
       model: "character_male",
@@ -608,10 +599,10 @@
       player_index: 0,
       components: (
         tags: ["player"],
-        // Migrated to `camera_mode:`/sibling `split:` (planning/features/camera_modes.md v1) —
-        // the one local_coop_demo room pair proving the new co-op authoring shape has a real
-        // shipped example, not just a docs table. Every other room stays on the legacy `camera:`
-        // (split:)` nested form deliberately, as that form's own compat-path regression test.
+        // Authored via `camera_mode: Orbit(..)` (planning/features/camera_modes.md v1) instead of
+        // the legacy `camera:` block: the one local_coop_demo room pair that proves the
+        // `camera_mode:` tuning shape reaches the split cameras. The co-op layout itself is
+        // room4's scene field `screen_layout`.
         camera_mode: Orbit((
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -626,10 +617,6 @@
           // are disabled above.
           character_rotate_button: None,
         )),
-        // Sole switch for split-screen — read only from this (the first) player.
-        split: (
-          orientation: Horizontal,
-        ),
         inputs: (
           gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
           forward:      "KeyW",
@@ -657,10 +644,9 @@
       player_index: 1,
       components: (
         tags: ["player"],
-        // No `split`/`party` here — only the first player's sibling split:/party: is read for
-        // those. The rest of this camera_mode block (fixed distance, no manual control) DOES
-        // still apply, since split-screen spawns one real camera per player from their OWN
-        // config. Migrated alongside player_p1_split_h (camera_modes.md v1).
+        // This camera_mode block (fixed distance, no manual control) applies to this player's
+        // own split-screen camera (one real camera per player from their OWN config). Migrated
+        // alongside player_p1_split_h (camera_modes.md v1).
         camera_mode: Orbit((
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -698,9 +684,11 @@
     // once: the split-mode per-player OrbitCamera never re-derives its radius from these (zoom
     // is fully disabled — `zoom_speed: 0.0` + `orbit_button: "None"` freeze it at `offset`'s
     // length), but the MERGED-state PartyOrbitCamera spawned alongside it (see
-    // `split.dynamic`) genuinely zooms within this range as the players separate, up to
+    // room5's `screen_layout: Split(.., dynamic: ..)`) genuinely zooms within this range as the players separate, up to
     // `max_radius` — widened to 15.0 (vs the split pair's 9.0) so the merged camera can pull
     // back smoothly as players approach `split_distance` before the screen actually splits.
+    // (The `_dynamic` name describes a layout this prefab no longer carries: it is room5's `screen_layout`; the planned
+    // seat redesign collapses this prefab.)
     "player_p1_dynamic": (
       kind: Actor,
       model: "character_male",
@@ -722,19 +710,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-          // Sole switch for split-screen — read only from this (the first) player.
-          // `orientation` here is only a tie-break hint for the rare frame where the players end
-          // up exactly equally separated on both axes — the live axis is otherwise chosen
-          // automatically from their actual relative position. See `dynamic` below.
-          split: (
-            orientation: Vertical,
-            dynamic: (
-              split_distance: 12.0,
-              merge_distance: 5.0,
-              merged_zoom_margin: 3.0,
-              merged_allow_manual_zoom: false,
-            ),
-          ),
         ),
         inputs: (
           gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
@@ -763,9 +738,8 @@
       player_index: 1,
       components: (
         tags: ["player"],
-        // No `split`/`party` here — only the first player's camera block is read for those.
-        // The rest of this camera block (fixed distance, no manual control) DOES still apply
-        // to the split-mode camera spawned for this player from their OWN config.
+        // This camera block (fixed distance, no manual control) applies to the split-mode
+        // camera spawned for this player from their OWN config.
         camera: (
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -806,6 +780,8 @@
     // model) and are told apart by a solid-color `material` override instead — see
     // assets.ron's `tint_*` entries and `apply_material_overrides` (material_factory.rs), an
     // existing mechanism, not new engine code.
+    // (The `_grid` name describes a layout this prefab no longer carries: it is room6/room8's `screen_layout`; the planned
+    // seat redesign collapses this prefab.)
     "player_p1_grid": (
       kind: Actor,
       model: "character_male",
@@ -828,11 +804,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-          // Sole switch for split-screen — read only from this (the first) player. Grid's
-          // player count is read from the scene's entity count at load, not authored here.
-          split: (
-            orientation: Grid,
-          ),
         ),
         inputs: (
           forward:      "KeyW",
@@ -863,9 +834,8 @@
       player_index: 1,
       components: (
         tags: ["player"],
-        // No `split`/`party` here — only the first player's camera block is read for those.
-        // The rest of this camera block (fixed distance, no manual control) DOES still apply,
-        // since split-screen spawns one real camera per player from their OWN config.
+        // This camera block (fixed distance, no manual control) applies to this player's own
+        // split-screen camera: split-screen spawns one real camera per player from their OWN config.
         camera: (
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -1081,10 +1051,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-          // Sole switch for split-screen — read only from this (the first) player.
-          split: (
-            orientation: Vertical,
-          ),
         ),
         inputs: (
           gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
@@ -1234,138 +1200,6 @@
       ],
     ),
 
-    // per_viewport_target_ring_visibility.md playtest aid — verbatim copy of player_p1_split
-    // (see its comments above for every field's rationale: KeyT/KeyZ/KeyX choices, gamepad
-    // pairing, etc.) except the added `own_viewport_only: true` on the `split` block below (the
-    // sole switch this feature adds). Not authored on player_p1_split itself since room3 must
-    // keep demonstrating the default all-viewports behavior unchanged.
-    "player_p1_split_ring": (
-      kind: Actor,
-      model: "character_male",
-      display_name: "Player 1",
-      animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
-      stat_templates: [
-        (
-          key: "mana",
-          base: 100.0,
-          min: 0.0,
-          max: 100.0,
-          regen_rate: 5.0,
-          regen_delay: 1.0,
-        ),
-      ],
-      world_stat_bar: (
-        stat_key: "{self}.mana",
-        offset: (0.0, 2.8, 0.0),
-        fill_color: (0.35, 0.45, 0.95, 0.95),
-        style: Pixel( size: (60.0, 6.0) ),
-      ),
-      components: (
-        tags: ["player"],
-        camera: (
-          offset:         (0.0, 4.5, 9.0),
-          look_at_offset: (0.0, 1.2, 0.0),
-          zoom_speed:     0.0,
-          orbit_speed:    0.4,
-          min_radius:     4.5,
-          max_radius:     9.0,
-          orbit_button:   "None",
-          // Also disable RMB character-rotate — camera_orbit_system has no per-viewport cursor
-          // check (confirmed via live playtest diagnostic), so a shared mouse would otherwise
-          // spin every split player's character at once, same reason orbit_button/zoom_speed
-          // are disabled above.
-          character_rotate_button: None,
-          // Sole switch for split-screen — read only from this (the first) player.
-          split: (
-            orientation: Vertical,
-            own_viewport_only: true,
-          ),
-        ),
-        inputs: (
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          gamepad_index: 0,  // one-time seed, locks to a controller once resolved — see
-          // player_p1_split's inputs comment.
-          target_next: "KeyT",
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-        ),
-        movement: (
-          walk_speed: 5.0,
-          run_speed: 8.5,
-        ),
-      ),
-    ),
-
-    // Verbatim copy of player_p2_split (see its comments above for every field's rationale) —
-    // see player_p1_split_ring's comment above for why this duplication exists. Base/max (60
-    // vs. player 1's 100) deliberately differ for visual contrast, mirroring player_p2_split.
-    "player_p2_split_ring": (
-      kind: Actor,
-      model: "character_female",
-      display_name: "Player 2",
-      animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
-      stat_templates: [
-        (
-          key: "mana",
-          base: 60.0,
-          min: 0.0,
-          max: 60.0,
-          regen_rate: 3.0,
-          regen_delay: 1.0,
-        ),
-      ],
-      world_stat_bar: (
-        stat_key: "{self}.mana",
-        offset: (0.0, 2.8, 0.0),
-        fill_color: (0.35, 0.45, 0.95, 0.95),  // mana is blue (red is health, see click_target_test)
-        style: Pixel( size: (60.0, 6.0) ),
-      ),
-      components: (
-        tags: ["player"],
-        // No `split`/`party` here — only the first player's camera block is read for those.
-        camera: (
-          offset:         (0.0, 4.5, 9.0),
-          look_at_offset: (0.0, 1.2, 0.0),
-          zoom_speed:     0.0,
-          orbit_speed:    0.4,
-          min_radius:     4.5,
-          max_radius:     9.0,
-          orbit_button:   "None",
-          // Also disable RMB character-rotate — camera_orbit_system has no per-viewport cursor
-          // check (confirmed via live playtest diagnostic), so a shared mouse would otherwise
-          // spin every split player's character at once, same reason orbit_button/zoom_speed
-          // are disabled above.
-          character_rotate_button: None,
-        ),
-        inputs: (
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          gamepad_index: 1,  // one-time seed, locks to a controller once resolved — see
-          // player_p1_split's inputs comment.
-          target_next: "KeyM",
-          look_left:  "Comma",
-          look_right: "Period",
-        ),
-        movement: (
-          walk_speed: 5.0,
-          run_speed: 8.5,
-        ),
-      ),
-    ),
-
     // player_model_source_unification.md v2 — room10's ground. Steel/silver-blue tone: every
     // prior room's blue/amber/teal/rose/gold/green/violet/crimson is already claimed, and it
     // matches the composed primitive P2's own steel identity below.
@@ -1419,13 +1253,14 @@
     ),
 
     // player_model_source_unification.md v2's primitive-bodied P2 for room10 — mirrors
-    // player_p2_split_ring's input wiring exactly (gamepad_index: 1, KeyM/Comma/Period,
-    // Arrows+Enter+RShift, own_viewport_only inherited from P1's camera.split block since only
-    // the first player's block is read) so the two prefabs differ ONLY in body construction,
+    // player_p2_split's input wiring exactly (gamepad_index: 1, KeyM/Comma/Period,
+    // Arrows+Enter+RShift; own_viewport_only comes from room10's `screen_layout`, a scene field)
+    // so the two prefabs differ ONLY in body construction,
     // proving room10's "same targeting, same action bar, same per-player mana — only the body
-    // differs" claim rather than asserting it. walk_speed/run_speed match player_p2_split_ring's
+    // differs" claim rather than asserting it. walk_speed/run_speed match player_p2_split's
     // values (not player_p2_primitive's faster 5.5/10.0) for the same reason — a deliberate
-    // parity choice, not an oversight.
+    // parity choice, not an oversight. The name still says "split_ring" from the days the layout
+    // lived on the prefab; renaming it is left to the planned player-seat prefab collapse.
     //
     // Composed multi-part body (ux-gamedesigner-reviewer, 2026-08-01 plan-review): a bare capsule
     // beside a rigged GLB humanoid would read as "programmer placeholder next to the real
@@ -1459,15 +1294,13 @@
         stat_key: "{self}.mana",
         // 2.8, not player_p2_primitive's 2.3 — this body is taller with the composed head on
         // top (debug-detective review: 2.3 was copied from the bare-capsule prefab and sat too
-        // close to this body's head). Matches player_p2_split_ring's own 2.8 for visual parity.
+        // close to this body's head). Matches player_p2_split's 2.8 for visual parity.
         offset: (0.0, 2.8, 0.0),
         fill_color: (0.35, 0.45, 0.95, 0.95),  // mana is blue (red is health, see click_target_test)
         style: Pixel( size: (60.0, 6.0) ),
       ),
       components: (
         tags: ["player"],
-        // No `split`/`party` here — only the first player's (player_p1_split_ring's) camera
-        // block is read for those, same as player_p2_split_ring.
         camera: (
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -1561,8 +1394,8 @@
 
     // Room 11 players — same input schemes as player_p1_split_h/player_p2_split_h (WASD+Space+
     // LShift+KeyZ/KeyX look for P1, Arrows+Enter+RShift+Comma/Period look for P2), migrated
-    // camera_mode:/split: syntax (this is a brand-new room, no legacy-compat baggage to
-    // preserve, so it follows room4's precedent rather than the 9 legacy-syntax rooms). P1's
+    // camera_mode: syntax (this is a brand-new room, so it follows room4's precedent rather
+    // than the legacy `camera:` rooms); the layout is room11's `screen_layout` scene field. P1's
     // camera_mode is the one Action::SetCameraMode retargets — see room11.scene.ron's
     // scene_key_bindings/camera_modes registry and logic/state_machine.ron's cam_p1_fixed/cam_p1_default
     // rules. P2 keeps its own Orbit camera untouched throughout, proving SetCameraMode's
@@ -1589,9 +1422,6 @@
           // with Digit1's blended switch away (ux-gamedesigner-reviewer finding).
           transition: (duration_secs: 0.5, ease: EaseInOut),
         )),
-        split: (
-          orientation: Vertical,
-        ),
         inputs: (
           gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
           forward:      "KeyW",

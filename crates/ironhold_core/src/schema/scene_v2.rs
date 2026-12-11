@@ -138,10 +138,20 @@ pub struct GameSceneV2 {
     pub max_view_box: Option<(f32, f32, f32, f32)>,
     /// Player prefab per seat for `Action::JoinPlayer` hot-join, indexed by `player_index` (0-based, P1 = `0`): a joiner takes the LOWEST FREE `player_index` and uses `join_prefab_keys[player_index]`. A scene's `entities:`-declared players already hold their own numbers (typically `0`/`1`), so a 2-player scene that wants a 3rd/4th hot-join seat writes
     /// `[None, None, Some("player_p3_grid"), Some("player_p4_grid")]`. A join into a seat with no entry here (missing index or explicit `None`) is a no-op with a `warn!`; a gap in the authored numbers is a free seat too and needs its own entry, or every join stops at it. Only read
-    /// when the scene is currently `Grid`-split (`ActiveSplitSlotCount` is `Some`) — ignored
+    /// when the scene is currently `Grid`-split (`screen_layout: Split(orientation: Grid, ..)`, so `ActiveSplitSlotCount` is `Some`; `ironhold validate` errors on a list without it) — ignored
     /// entirely otherwise. See `planning/features/local_coop_hot_join_leave.md`.
     #[serde(default)]
     pub join_prefab_keys: Vec<Option<String>>,
+    /// How the screen is shared between the scene's local co-op players (needs 2 or more
+    /// `tags: ["player"]` entities): `Split(orientation: Vertical|Horizontal|Grid, dynamic: (..),
+    /// own_viewport_only: bool)` (one viewport per player), `Shared(zoom_margin: f32,
+    /// allow_manual_zoom: bool)` (one camera follows everyone) or `Single` (one camera on the first
+    /// player, on purpose). Omitted = no layout: fine for one player; two or more players fall back
+    /// to one camera with a runtime warning and `validate` reports an error. The camera TUNING
+    /// (offset, radii, speeds) stays on the player prefab. A static scene input: it is not part
+    /// of the sim digest or the replay key.
+    #[serde(default)]
+    pub screen_layout: Option<crate::schema::player::ScreenLayoutDef>,
 }
 
 impl GameSceneV2 {

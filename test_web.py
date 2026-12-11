@@ -1140,6 +1140,19 @@ LOAD_FAILURE_CASES = [
         "shots": ["desktop", "360x640"],
     },
     {
+        # A prefab that still has `split:` as a sibling of `camera_mode:` (S1b-2: the co-op layout moved to the scene's
+        # `screen_layout:`). The baseline PNG is created by the first browser run (no baseline yet).
+        "name": "removed_split_sibling",
+        "expect": [
+            "assets/projects/removed_split_sibling/prefabs/prefabs.ron",
+            "named by prefab_catalog",
+            "line 10, col 17",
+            "Unexpected field named `split` in `PrefabComponents`",
+            "split / party moved to the scene: write screen_layout:",
+        ],
+        "shots": ["desktop"],
+    },
+    {
         "name": "bad_state_machine",
         "expect": [
             "assets/projects/bad_state_machine/logic/state_machine.ron",

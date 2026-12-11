@@ -1420,16 +1420,9 @@ pub struct PrefabComponents {
     /// When present, takes priority over the legacy `camera`/`flycam` fields above.
     #[serde(default)]
     pub camera_mode: Option<crate::schema::camera::CameraModeDef>,
-    /// Local co-op split-screen viewport assignment — a sibling of `camera_mode`, not nested
-    /// inside it (viewport assignment is orthogonal to which camera-following mode a player
-    /// uses). Authored on the *first* `tags: ["player"]` entity only, same convention as the
-    /// legacy `camera.split`. Mutually exclusive with `party` below.
-    #[serde(default)]
-    pub split: Option<crate::schema::player::SplitScreenDef>,
-    /// Local co-op shared-camera framing — a sibling of `camera_mode`. Authored on the first
-    /// player only. Mutually exclusive with `split` above.
-    #[serde(default)]
-    pub party: Option<crate::schema::player::PartyZoomDef>,
+    // The co-op layout (`split` / `party`) is NOT a prefab field: it is the scene's
+    // `screen_layout:`. A leftover `split:`/`party:` here fails the parse (`deny_unknown_fields`)
+    // and the error screen / `validate` print the shared `removed_field_hint`.
 }
 
 /// Movement parameters for any prefab with the "player" tag (primitive or GLB).

@@ -3,14 +3,14 @@
   name: "room10",
 
   // player_model_source_unification.md v2 playtest aid: room9's own-viewport-only ring setup
-  // (player_p1_split_ring / player_p2_split_ring), except P2's body is now
+  // (the same player_p1_split / player_p2_split prefabs as room3, plus `own_viewport_only` in the scene), except P2's body is now
   // player_p2_primitive_split_ring — a composed steel/silver primitive body with the exact same
-  // input wiring as player_p2_split_ring. Proves a primitive-bodied player participates in every
+  // input wiring as player_p2_split. Proves a primitive-bodied player participates in every
   // per-player mechanic (targeting, own-viewport ring, action bar, mana pool) exactly like a GLB
   // player does — only the body construction differs.
   show_nameplates: true,
   // Tuned to this room's split-screen ORBIT radius range (min_radius 4.5 / max_radius 9.0,
-  // prefabs.ron's player_p1_split_ring/player_p2_primitive_split_ring) — see room3's identical
+  // prefabs.ron's player_p1_split/player_p2_primitive_split_ring) — see room3's identical
   // block for why, and its caveat about orbit radius vs. actual camera-to-widget distance. See
   // docs/20_data_formats.md's "Label depth scaling" section.
   label_depth_scale: (
@@ -57,6 +57,11 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
+  // How the screen is shared between the players (needs 2 or more players): Split(..) = one
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // Vertical split-screen where each target ring is visible only in its owner's viewport (own_viewport_only).
+  screen_layout: Split(orientation: Vertical, own_viewport_only: true),
+
   entities: [
 
     (
@@ -69,12 +74,12 @@
       ),
     ),
 
-    // player_p1_split_ring MUST be first — its `camera.split` block (own_viewport_only: true) is
-    // the sole switch for both vertical split-screen AND the per-viewport ring restriction. GLB
-    // half: reused verbatim from room9, zero changes.
+    // Vertical split-screen AND the per-viewport ring restriction are the `screen_layout` field
+    // above (own_viewport_only: true). GLB half: the same player_p1_split prefab as room3 and
+    // room9, zero changes.
     (
       id: "player_01",
-      prefab: "player_p1_split_ring",
+      prefab: "player_p1_split",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -82,7 +87,7 @@
       ),
     ),
 
-    // Primitive half — same targeting/gamepad/look wiring as player_p2_split_ring, different
+    // Primitive half — same targeting/gamepad/look wiring as player_p2_split, different
     // body construction only. See prefabs.ron's comment for the parity reasoning.
     (
       id: "player_02",
@@ -200,7 +205,7 @@
       size: (900.0, 32.0),
     )),
     // Reworded (ux-gamedesigner-reviewer review) — "same mana" read as "equal mana", but P1 has
-    // 100 and P2 has 60 (deliberate, matching player_p1_split_ring/player_p2_split_ring). "own
+    // 100 and P2 has 60 (deliberate, matching player_p1_split/player_p2_split). "own
     // private mana pool" is the actual claim: independent pools that work the same way, not
     // equal-sized ones.
     Label((
@@ -235,7 +240,7 @@
         (
           key: "KeyG",
           key_hint: "P1",
-          gamepad_key: "RightTrigger",  // pairs with player_p1_split_ring's gamepad_index: 0
+          gamepad_key: "RightTrigger",  // pairs with player_p1_split's gamepad_index: 0
           // (prefabs/prefabs.ron) — same pairing room3/room9's action_bar_p1 uses. Not "South" —
           // that's this player's gamepad_jump default (schema/player.rs).
           cost: (stat: "mana", amount: 20.0),

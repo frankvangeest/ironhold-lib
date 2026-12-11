@@ -420,7 +420,7 @@ pub fn drain_spawn_queue_system(
             if *ring_visibility == super::TargetRingVisibilityMode::OwnViewportOnly {
                 warn!(
                     "Action::Spawn spawned a `tags: [\"player\"]` prefab into a scene with \
-                     `split.own_viewport_only: true`, but this spawn path gets its own \
+                     `screen_layout: Split(own_viewport_only: true)`, but this spawn path gets its own \
                      full-window Orbit-mode camera with no ring-visibility layer — this player will see \
                      NO target rings at all (not even their own) until the scene reloads. Use \
                      hot-join (`Action::JoinPlayer`) to add players into an own_viewport_only \
@@ -669,6 +669,7 @@ pub fn spawn_player_when_terrain_ready(
             &merged_fixes.0,
             &model_spawner,
             &pending.0,
+            &pending.1,
             &project_root.0,
             tonemapping,
             &mut registry,
@@ -714,11 +715,12 @@ pub(crate) fn spawn_player_entity(
 /// 2+ of them (local co-op). A single player gets its own Orbit-mode camera, matching
 /// `spawn_player_entity`'s single-player behavior exactly.
 ///
-/// When 2+ players are present, the first player's `CameraConfig.party` block is the sole,
-/// explicit switch for the shared Party-mode camera — an absent `party` block is treated as
-/// a designer oversight, not "use single-player mode": rather than silently spawning
-/// competing per-player cameras, this logs a warning and falls back to a single Orbit-mode camera
-/// targeting only the first player.
+/// When 2+ players are present, the scene's `screen_layout:` (`layout`) is the sole, explicit
+/// switch: `Split` spawns one camera per player, `Shared` the shared Party-mode camera, `Single`
+/// one Orbit camera on the first player. An omitted `screen_layout:` is treated as a designer
+/// oversight, not "use single-player mode": rather than silently spawning competing per-player
+/// cameras, this logs a warning and falls back to a single Orbit-mode camera targeting only the
+/// first player. Camera tuning for the shared and merged cameras still comes from the first player.
 ///
 /// `camera_spawn: CameraSpawnMode::Suppressed` skips every camera-related resource insert and
 /// camera spawn below, right after the player-entity loop — used when a `tags: ["flycam"]` entity
@@ -730,6 +732,7 @@ pub(crate) fn spawn_players_and_camera(
     fixes: &HashMap<String, TransformFix>, // det: lookup-only
     model_spawner: &ModelSpawner,
     player_configs: &[PlayerConfig],
+    layout: &super::SceneCameraLayout,
     project_root: &str,
     tonemapping: bevy::core_pipeline::tonemapping::Tonemapping,
     registry: &mut SpawnRegistry,
@@ -769,24 +772,19 @@ pub(crate) fn spawn_players_and_camera(
         return;
     }
 
-    let split = first.split.as_ref();
-    let party = first.party.as_ref();
-    if split.is_some() && party.is_some() {
-        warn!(
-            "Scene has both `split` and `party` set on the first player's `camera` config — \
-             these are mutually exclusive. Using `split` (the more specific setting) and \
-             ignoring `party`; remove one of the two blocks to silence this warning."
-        );
-    }
+    let split_def = layout.split();
+    let party_def = layout.party();
+    let split = split_def.as_ref();
+    let party = party_def.as_ref();
 
     if let Some(s) = split {
         if s.orientation == crate::schema::player::SplitOrientation::Grid && s.dynamic.is_some() {
             warn!(
-                "Scene has `split.orientation: Grid` and `split.dynamic` both set on the first \
-                 player's `camera` config — dynamic split only supports Vertical/Horizontal, so \
-                 `dynamic` silently wins here and the scene gets a 2-way merge/split, not an \
-                 N-way grid. Remove `dynamic` to get a static Grid split, or remove `orientation: \
-                 Grid` (dynamic picks its own axis) to silence this warning."
+                "Scene has `screen_layout: Split(orientation: Grid, dynamic: ..)` — dynamic split \
+                 only supports Vertical/Horizontal, so `dynamic` silently wins here and the scene \
+                 gets a 2-way merge/split, not an N-way grid. Remove `dynamic` to get a static Grid \
+                 split, or remove `orientation: Grid` (dynamic picks its own axis) to silence this \
+                 warning."
             );
         }
 
@@ -804,7 +802,7 @@ pub(crate) fn spawn_players_and_camera(
                 let layer = crate::capabilities::camera::ring_layer_for_player(pc.local_index());
                 if let Some(&other_index) = seen_layers.get(&layer) {
                     warn!(
-                        "Scene has `split.own_viewport_only: true`, but players with player_index \
+                        "Scene has `screen_layout: Split(own_viewport_only: true)`, but players with player_index \
                          {} and {} both resolve to reserved layer {} (player_index % {} \
                          collides) — their rings/cameras will be indistinguishable from \
                          `own_viewport_only: false` for this pair; each will still see the \
@@ -831,7 +829,7 @@ pub(crate) fn spawn_players_and_camera(
             (dynamic.split_distance, dynamic.merge_distance)
         } else {
             warn!(
-                "Scene's `split.dynamic.merge_distance` ({}) is not less than `split_distance` \
+                "Scene's `screen_layout` `dynamic.merge_distance` ({}) is not less than `split_distance` \
                  ({}) — without a gap, the merge/split state would flicker at the boundary. \
                  Clamping merge_distance just below split_distance.",
                 dynamic.merge_distance, dynamic.split_distance
@@ -918,7 +916,7 @@ pub(crate) fn spawn_players_and_camera(
             let max = crate::capabilities::camera::MAX_SPLIT_PLAYERS;
             if entities.len() as u32 > max {
                 warn!(
-                    "Scene has {} players with `split.orientation: Grid`, but MAX_SPLIT_PLAYERS \
+                    "Scene has {} players with `screen_layout: Split(orientation: Grid)`, but MAX_SPLIT_PLAYERS \
                      is {} — the extra player(s) spawn without a camera (cameraless, but still \
                      playable). Reduce the player count or raise MAX_SPLIT_PLAYERS to silence \
                      this warning.",
@@ -957,13 +955,17 @@ pub(crate) fn spawn_players_and_camera(
         commands.insert_resource(crate::runtime::scene_manager::DynamicSplitConfig(None));
         commands.insert_resource(crate::runtime::scene_manager::ActiveSplitSlotCount(None));
         commands.insert_resource(crate::runtime::scene_manager::TargetRingVisibilityMode::AllViewports);
-        warn!(
-            "Scene has {} players but no `party` or `split` camera block on the first player's \
-             `camera` config — falling back to a single Orbit-mode camera targeting only the first \
-             player. Add a `party: (zoom_margin: ...)` or `split: (orientation: Vertical)` block \
-             to the first player's camera config to get a shared or split local co-op camera.",
-            entities.len()
-        );
+        // `screen_layout: Single` is the deliberate one-camera form and does not warn.
+        if !layout.is_explicit() {
+            warn!(
+                "Scene has {} players but no `screen_layout:` — falling back to a single \
+                 Orbit-mode camera targeting only the first player. Add `screen_layout: \
+                 Split(orientation: Vertical)` (one viewport each), `screen_layout: \
+                 Shared(zoom_margin: 6.0)` (one shared camera) or `screen_layout: Single` (one \
+                 camera on purpose) at the top level of the scene.",
+                entities.len()
+            );
+        }
         spawn_orbit_camera_for_player(commands, tonemapping, first, entities[0]);
     }
 }
@@ -1678,8 +1680,8 @@ fn spawn_active_camera_for_player(
         CameraModeDef::Party(_) => {
             warn!(
                 "player '{}': `camera_mode: Party(...)` has no meaning for a single player — \
-                 falling back to Orbit. Party mode is derived automatically from the local-coop \
-                 `party:`/`split:` sibling fields instead of being authored directly.",
+                 falling back to Orbit. Party mode is derived automatically from the scene's \
+                 `screen_layout:` (`Shared` / `Split(dynamic: ..)`) instead of being authored directly.",
                 player_config.spawn_id
             );
             // `spawn_orbit_camera_for_player` -> `resolve_orbit_config_for_multiplayer` matches
@@ -1712,8 +1714,6 @@ pub fn default_camera_config() -> CameraConfig {
         character_rotate_button: Some("Right".to_string()),
         initial_pitch: 0.5,
         initial_yaw: 0.0,
-        party: None,
-        split: None,
         look_speed: 2.0,
         fov: crate::schema::player::default_fov(),
         transition: None,
@@ -1771,28 +1771,6 @@ pub(crate) fn assemble_player_config(
             );
         }
     }
-    // `split`/`party` nested INSIDE a `camera_mode: Orbit(...)` payload parse fine (CameraConfig
-    // still has those fields, no deny_unknown_fields) but are never read — split:/party: must be
-    // siblings of camera_mode, not nested in its payload (Blocker 4). Warn rather than silently
-    // dropping a designer's likely-intended config (found by post-implementation review).
-    if let Some(crate::schema::camera::CameraModeDef::Orbit(cfg)) = &prefab.components.camera_mode {
-        if cfg.split.is_some() || cfg.party.is_some() {
-            warn!(
-                "player prefab '{}': `split`/`party` authored INSIDE `camera_mode: Orbit(...)` are \
-                 never read and have no effect — they must be siblings of `camera_mode`, e.g. \
-                 `components: (camera_mode: Orbit(...), split: (...))`. See \
-                 planning/features/camera_modes.md's \"Unified camera modes\" section.",
-                prefab_key
-            );
-        }
-    }
-    // `split`/`party` resolve the new sibling `components:` field first, falling back to the
-    // legacy nested `camera.split`/`camera.party` — both already-optional either way, so there's
-    // no field-presence-vs-tag ambiguity to get wrong here (see `PlayerConfig::split`'s doc).
-    let split = prefab.components.split.clone()
-        .or_else(|| prefab.components.camera.as_ref().and_then(|c| c.split.clone()));
-    let party = prefab.components.party.clone()
-        .or_else(|| prefab.components.camera.as_ref().and_then(|c| c.party.clone()));
     // A hidden body must not carry floating widgets: they would hover over nothing.
     let hide_own_body = matches!(
         &prefab.components.camera_mode,
@@ -1803,8 +1781,6 @@ pub(crate) fn assemble_player_config(
         initial_position,
         camera: prefab.components.camera.clone().unwrap_or_else(default_camera_config),
         camera_mode: prefab.components.camera_mode.clone(),
-        split,
-        party,
         inputs,
         animation_policy: prefab.animation_policy.clone(),
         movement: prefab.components.movement.clone(),
