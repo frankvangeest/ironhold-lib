@@ -106,6 +106,10 @@ Omitting the field means no layout: fine for a one-player scene, a `validate` er
 
 No questions open.
 
+## Playtest result so far (2026-12-11, before Frank's manual check)
+
+Automated (Playwright, `--real-gpu`, dev build with the inspector): all 12 `local_coop_demo` scene baselines (main, room2-room11 and pause is not baselined) match within 0.00-0.02 % of the `integration` run, so no layout changed on screen; the `--load-failure` suite passes 12/12 including the new `removed_split_sibling` case (the panel shows the full hint). Left for Frank (what static baselines cannot show, about 5 minutes, `python serve.py` from the feature worktree, project `local_coop_demo`): room5 (walk apart until the view splits, together until it merges), room9 and room10 (P1 presses KeyT, P2 presses KeyM: each ring shows only in its owner's half), room8 (press G twice: P3 then P4 join), room11 (the camera switch), main (the shared camera zooms with the distance between players).
+
 ## Backlog items to log
 
 - Camera tuning off the prefab (already logged); after this feature the prefab keeps tuning only. A scene-level `camera:` tuning block as the natural next step.
