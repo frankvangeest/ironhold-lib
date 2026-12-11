@@ -1,6 +1,7 @@
 # Memory Index
 
 - [Player seat S1 plan review r1-r4 + S1a docs](project_player_seat_redesign_s1_plan_review.md) — S1a: gap-skip join made "join stops at gap" docs stale; warning says "slot"; S1b open items
+- [S1b-2 camera layout to scene plan review](project_camera_layout_to_scene_plan_review.md) — r1: one enum field rec; p2_split_ring is the real collapse; layout-vs-tuning docs
 - [S1b-0 load-failure screen plan+impl review](project_load_failure_screen_plan_review.md) — impl: validate footer names subfolder; ui_scale shrinks panel to 8px on phone; still-loading wording
 - [Item txn S2a plan+impl review](project_item_txn_s2_plan_review.md) — built-in msgs use raw stat key; no generic shop.no_room; transfer is partial; Fill Bag one-way
 - [Item use S3 plan+impl review](project_item_use_s3_plan_review.md) — do_actions:[] in one state kills built-in in ALL states; default not state/pause gated; co-op {self}=P1
