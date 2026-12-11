@@ -37,7 +37,7 @@ S1 separates three things and gives the designer one concept, the **seat** (P1..
 16. **No per-scene input override in S1b** (a project-wide superset works in every room); backlog item.
 17. **The `.project.ron` parse hang is fixed first, as an S1b prerequisite** (backlog Bugs: a parse error in `.project.ron` leaves the loading screen forever). The `SeatRef` read error carries the suggestion: write `"p1"`..`"p4"`.
 18. **Order inside S1b: S1b-2 (camera layout to the scene) first, then S1b-1 (seats, `seat:`, prefab collapse)**, both in one integration batch before `main`. After S1b-2 the layout is on the scene; what S1b-1 still reads from the p1-seated player (not the first entity) is the camera tuning (`spawn_party_orbit_camera`: offset, radii, zoom).
-19. **Camera layout:** `split:` and `party:` are two sibling scene fields, an error when both are set. Camera tuning stays on the prefab in S1; the full collapse needs the backlog redesign "camera tuning off the prefab".
+19. **Camera layout:** ~~`split:` and `party:` are two sibling scene fields, an error when both are set~~ **superseded 2026-12-11 (Frank, `camera_layout_to_scene.md` Decision 0): one scene field `screen_layout: Split(..) | Shared(..) | Single`**. Camera tuning stays on the prefab in S1; the full collapse needs the backlog redesign "camera tuning off the prefab".
 
 ## Decisions (Frank, 2026-12-08, round 3: accepted every recommendation)
 
@@ -86,7 +86,7 @@ seat_inputs: [
 
 Scene `seats:` table (open seats only, Decision 12):
 ```ron
-split: (orientation: Grid),           // or party: (..); both set = error. Moved from the first player's prefab (Decisions 7, 19)
+screen_layout: Split(orientation: Grid),   // or Shared(zoom_margin: 6.0) or Single. Moved from the first player's prefab (Decisions 7, 19; superseded form, see camera_layout_to_scene.md)
 seats: [
   (seat: "p3", starts_empty: true, prefab: "hero_green", spawn_point: "player_3_start"),
   (seat: "p4", starts_empty: true, prefab: "heroine_red"),   // spawn_point defaults to "player_{n}_start"
@@ -107,7 +107,7 @@ Messages (exact texts are written with the checks; shape: what is wrong, where, 
 - `seat_out_of_range`, `seat_gap` (p1, p3; runs over entity `seat:` values plus the scene's `seats:` entries).
 - `unknown_seat_ref` (an `ActionBar`/camera action seat nobody fills; project-wide references checked against any scene), `missing_seat` (a reference that needs a seat has none).
 - `starts_empty_seat_without_prefab`, `seat_spawn_point_missing`, `seat_prefab_not_player`, `starts_empty_needs_grid` (hot join is a no-op outside a Grid split), `starts_empty_unjoinable` (no free slot can reach it).
-- `seat_unconfigured` (a seat used but absent from `seat_inputs:`), `duplicate_gamepad` (re-pointed `duplicate_gamepad_index`), `seats_share_key` (two seats bind one key; effective keys per (seat, prefab) per scene; exempt: `interact` (shared on purpose, Decision 15), the `gamepad_*` buttons (each pad is separate) and mouse buttons (`mouse_button_shared_binding` covers those)), `join_key_collides_with_seat` (warn; room8's KeyJ trap), `split_with_one_seat` (strict), `split_and_party_both_set` (error).
+- `seat_unconfigured` (a seat used but absent from `seat_inputs:`), `duplicate_gamepad` (re-pointed `duplicate_gamepad_index`), `seats_share_key` (two seats bind one key; effective keys per (seat, prefab) per scene; exempt: `interact` (shared on purpose, Decision 15), the `gamepad_*` buttons (each pad is separate) and mouse buttons (`mouse_button_shared_binding` covers those)), `join_key_collides_with_seat` (warn; room8's KeyJ trap), `split_with_one_seat` (strict). (`split_and_party_both_set` is gone: S1b-2's `screen_layout:` is one field.)
 - `removed_field` hints: `player_index`, `owner_player`, `join_prefab_keys`, a prefab `inputs` field now in `seat_inputs:`, and `split:`/`party:` on a prefab each name the new place.
 - Dropped: `party_binds_look_keys` (look keys act only where a player has their own camera; it would fire forever on `local_coop_demo`).
 - Docs/15 rows to re-point (UX reviewer's list, `.claude/agent-memory/ux-gamedesigner-reviewer/project_player_seat_redesign_s1_plan_review.md`): owner_player rows, `invalid_key` source, `gamepad_key_without_gamepad_index` (changes meaning: fires only when a seat writes `gamepad: None`), `missing_player_stat_template`, `duplicate_player_index`, `empty_key_binding`, `duplicate_input_key`, `controls_camera_mismatch`, `camera_mode_nested_split_party`, `unsupported_join_prefab` (becomes `seat_prefab_not_player`; keep its refusal of primitive prefabs), `unreachable_join_slot` (becomes `starts_empty_unjoinable`), `duplicate_player_index` (becomes `duplicate_seat`), `movement_key_slot_collision`, `mouse_button_shared_binding`, `same_player_gamepad_duplicate_key`, `action_slot_item_other_player`, `assignable_slot_other_player`.
