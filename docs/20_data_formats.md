@@ -585,11 +585,11 @@ keeps the usual prefab/category/scene colour precedence exactly as documented ab
 
 **The legacy `target_display`/`target_name`/`target_id` `GameVariables` (see "GameVariables
 auto-written by capabilities" below) go blank whenever 2+ players are present** — the same
-player-count check as the ring tinting above, **including party mode** — rather than showing only
+player-count check as the ring tinting above, **including a shared-camera (`Shared`) scene** — rather than showing only
 one player's value with no indication that a second player's selection isn't reflected. If your
 project authored a `Label` bound to `target_display` for a single-player HUD and later adds a
 second player, that label will read blank once a second player is present. Use the new
-`target_hud:` block below instead — **but only for split-screen scenes**: a party-mode 2-player
+`target_hud:` block below instead — **but only for split-screen scenes**: a `Shared` 2-player
 scene has no `SplitViewportSlot` camera for `target_hud:` to attach to, so it gets no readout at
 all today (blank legacy vars, no replacement) — a known Phase 1 gap, not yet built. **Single-player
 scenes are unaffected** — the vars keep populating exactly as before.
@@ -648,7 +648,7 @@ target_hud: (
 ),
 ```
 
-Party-mode and single-player scenes never get a readout — like the corner label, there is no
+`Shared` and single-player scenes never get a readout — like the corner label, there is no
 `SplitViewportSlot` camera to attach one to. Has no effect if authored on a scene with 0-1 players.
 
 ### Nameplate system (`NameplateOptionsDef`) ✅
@@ -915,10 +915,10 @@ The `bind` variable is kept in sync by rules in `logic/state_machine.ron` that l
 
 The targeting variables update on every selection change (click, Tab, or `SetTarget`) and blank on clear/`LoadScene`; `audio_volume_percent` updates on every `SetVolume`, survives scene loads, and resets to `"100"` when a project loads. (`score` is **not** engine-written: your own `IncrementVariable("score", …)` rules write it and the engine only reads it, for the debug-state readout.) Example: `Label((id: "target_label", bind: "target_display", format: "Target: {}"))` — see `assets/projects/3rd_person_game_demo`.
 
-> **2+ players present (including party mode):** the three targeting variables go blank whenever 2+
+> **2+ players present (including a `Shared` scene):** the three targeting variables go blank whenever 2+
 > players are present, rather than reflecting only one player's target with no indication a
 > second player's selection isn't shown. Use the per-viewport `target_hud:` block instead for a
-> **split-screen** scene's target readout — party mode has no readout replacement today (no
+> **split-screen** scene's target readout — a `Shared` scene has no readout replacement today (no
 > `SplitViewportSlot` camera for `target_hud:` to attach to). See
 > [Per-player split-screen targeting](#per-player-split-screen-targeting) above.
 
@@ -2243,7 +2243,7 @@ What still works / what doesn't, compared to a normal player scene:
 - ❌ The flycam entity's own body-defining fields still never render (see **A flycam-tagged
   prefab's body-defining fields never render** above) — a flycam is camera-only, with or without a
   player also present — and now warns at scene load / fails `ironhold_cli validate` either way.
-- ❌ `Action::CameraShake` still no-ops on the flycam (it has neither an orbit nor a party camera to
+- ❌ `Action::CameraShake` still no-ops on the flycam (it has neither an orbit nor a shared camera to
   shake) — same as a flycam-only scene.
 - ❌ Both entities read input independently, so the player's default WASD/Space/Q keys and the
   flycam's default WASD/Space/Q fly controls fire from the same keypresses at once — neither system
@@ -2651,8 +2651,8 @@ components: (
 ```
 
 Applies identically to `kind: "primitive"` players (`local_coop_demo/room10`'s
-`player_p2_primitive_split_ring` already authors a full camera block this way) — the migration
-isn't limited to `kind: "actor"` players.
+`player_p2_primitive_split_ring` already authors a full camera block this way) — the
+`camera:` -> `camera_mode:` change is not limited to `kind: "actor"` players.
 
 **`Party` is not normally authored directly.** In practice, a designer switches on the shared
 camera via the scene's `screen_layout: Shared(..)` (or the merged state of `Split(.., dynamic: ..)`) —
@@ -2728,10 +2728,10 @@ sets `player_index: 0`, which is exactly what `SetCameraMode(mode: "cinematic_fi
 
 | `owner_player` | Behavior |
 |---|---|
-| omitted | Every active camera except a shared Party camera (it can never round-trip back to `"default"`, so it's simply left alone — see `Some(n)`'s last row for why) |
-| `Some(n)`, that player has a single-owner camera of their own | Only that camera (even in a `split.dynamic` scene, where the same player is also a member of the merged Party camera's ownership — that shared camera is skipped, not the whole action) |
+| omitted | Every active camera except a shared (`Shared`) camera (it can never round-trip back to `"default"`, so it's simply left alone — see `Some(n)`'s last row for why) |
+| `Some(n)`, that player has a single-owner camera of their own | Only that camera (even in a `Split(.., dynamic: ..)` scene, where the same player is also a member of the merged camera's ownership — that shared camera is skipped, not the whole action) |
 | `Some(n)`, player hasn't joined yet, or `n` is out of range | `warn!` + no-op |
-| `Some(n)`, but that player owns only a shared Party camera | `warn!` + no-op — no single per-player camera to retarget |
+| `Some(n)`, but that player owns only a shared (`Shared`) camera | `warn!` + no-op — no single per-player camera to retarget |
 
 **`transition:`** (present on every `CameraModeDef` variant except `Party`) blends the switch
 instead of cutting instantly:
@@ -2790,7 +2790,7 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
 |---------|--------|--------------|
 | `Split(..)` | `orientation: Vertical \| Horizontal \| Grid` (default `Vertical`), `dynamic: Option<DynamicSplitDef>` (default none), `own_viewport_only: bool` (default `false`) | One real camera per player, each in its own part of the window. See [Split-screen camera](#split-screen-camera-screen_layout-split-) below. |
 | `Shared(..)` | `zoom_margin: f32` (**required**), `allow_manual_zoom: bool` (default `false`) | One camera that frames every player and zooms with their distance. See [Shared camera](#shared-camera-screen_layout-shared-) below. |
-| `Single` | none | One camera on the first player, deliberately. No warning. |
+| `Single` | none | One camera, following the first player only, deliberately. No warning. |
 
 The variants use **single parentheses** (`Split(orientation: Vertical)`, never `Split((orientation: Vertical))`) and reject unknown fields: `Split(orientaton: Horizontal)` or `Shared(min_radius: 4.0)` is a scene load error, not a silently applied default, and an unknown variant name lists the valid ones.
 
@@ -2800,13 +2800,13 @@ The variants use **single parentheses** (`Split(orientation: Vertical)`, never `
 |---|---|
 | The layout: `Split`, `Shared`, `Single` | The camera tuning: `offset`, `look_at_offset`, `min_radius` / `max_radius`, `zoom_speed`, `orbit_speed`, `orbit_button`, `character_rotate_button`, pitch limits, `fov`, `look_speed` |
 | `Split`: `orientation`, `dynamic` (`split_distance`, `merge_distance`, `merged_zoom_margin`, `merged_allow_manual_zoom`), `own_viewport_only` | `Split`: every player's own prefab tuning drives that player's own camera |
-| `Shared`: `zoom_margin`, `allow_manual_zoom` | `Shared` and the merged camera of a `dynamic` split: the **first player's** prefab (until the planned seat redesign, S1b-1) |
+| `Shared`: `zoom_margin`, `allow_manual_zoom` | `Shared` and the merged camera of a `dynamic` split: the **first player's** prefab (until the planned seat redesign) |
 
 **Leaving it out.** A scene with one player needs no layout. A scene with **two or more players and no `screen_layout:`** keeps one orbit camera on the first player and logs a warning naming `screen_layout:`; `ironhold validate` reports it as an error (`missing_screen_layout`; a scene with a flycam entity is exempt). Write `Single` if one camera on the first player is what you want.
 
 **Checks (`ironhold validate`).** `missing_screen_layout` (2+ players, no field; error), `join_prefab_keys_without_grid` (a hot-join list on a scene whose layout is not `Split(orientation: Grid, ..)`; error), `grid_with_dynamic` (`Split(orientation: Grid, dynamic: ..)`; error, dynamic split is always 2-way) and, with `--strict`, `screen_layout_needs_two_players` (a `Split` or `Shared` layout on a scene with fewer than 2 players: the runtime ignores it). A typo inside the field is a scene parse error.
 
-> **Scene parse errors are console-only today.** A typo in `screen_layout:` fails the scene load and is reported by `ironhold validate` and the console, but a scene is not on the on-screen error panel yet (only the project, catalogs and the state machine are; see [docs/15_authoring_tools.md](15_authoring_tools.md#the-error-screen)).
+> **Scene parse errors are console-only today.** A typo in `screen_layout:` fails the scene load and is reported by `ironhold validate` and the console, but a scene is not on the on-screen error panel yet (only the project, catalogs and the state machine are; see [docs/15_authoring_tools.md](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)).
 
 > **The layout is a static scene input.** It is not part of the simulation digest or the replay key.
 
@@ -2821,7 +2821,7 @@ Before the `screen_layout:` field, the layout was authored on the **first player
 | `party: (zoom_margin: 6.0, allow_manual_zoom: true)` | `screen_layout: Shared(zoom_margin: 6.0, allow_manual_zoom: true)` |
 | no `split` / `party` on a 2+ player scene (one camera) | `screen_layout: Single` |
 
-The field names inside the block are unchanged, so the move is a mechanical rewrite. Two things changed on the way: "both `split` and `party` set" can no longer be written (one variant), and a layout on any player but the first is no longer silently ignored (it is an error). The RON loader stops at the first error, so a project with several stale prefabs needs one reload per prefab; run `ironhold validate` to list them all.
+The field names inside the block are unchanged, so the move is a mechanical rewrite. Two things changed on the way: "both `split` and `party` set" can no longer be written (one variant), and a layout on any player but the first is no longer silently ignored (it is an error). The RON loader and `ironhold validate` both stop at the first error in a file, so only one stale prefab is reported at a time (the hint says to search `prefabs.ron` for `split:` and `party:`). Work in two passes: first clear the prefabs (one error at a time, or search the file), then run `ironhold validate`, which lists every scene that now needs a `screen_layout:` (`missing_screen_layout`). A `split:` / `party:` written at the top level of a scene is a parse error too; `validate` prints a hint for it (the on-screen error panel does not cover scenes yet).
 
 ### Shared camera (`screen_layout: Shared(..)`) ✅
 
@@ -3397,7 +3397,7 @@ A full working example (gamepad join alongside the keyboard one) lives in
 cameras (`Vertical`/`Horizontal`/`Grid` — i.e. any camera tagged `SplitViewportSlot`), each one
 automatically gets a colored "P1"/"P2"/"P3"/"P4" corner label in its own cell, top-right anchored,
 that updates live as the window resizes and hides/shows correctly across a `dynamic` split's
-merge/split transitions. Party-mode and single-player scenes never get a label — they have no
+merge/split transitions. `Shared` and single-player scenes never get a label — they have no
 `SplitViewportSlot` camera to attach one to.
 
 > **Label text is driven by `player_index`, not by scene entity/spawn order.** The label reads
