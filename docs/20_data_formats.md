@@ -317,7 +317,7 @@ Note the difference in the last row: for an `ActionBar` the missing seat means p
 
 **Seat gaps.** Players in p1 and p3 with nobody in p2 still get adjacent viewports (the second one is labelled P3), and a player who joins seat p2 later lands in the third quadrant; `ironhold validate --strict` warns (`seat_gap`) for a scene that places players. A seat that a `Spawn(seat: ..)` fills later does not count as a gap.
 
-A `seat:` on a prefab that is not tagged `"player"` is an `ironhold validate` error (`seat_on_non_player`) and ignored at run time with a warning. Seat checks are listed in [15_authoring_tools.md](15_authoring_tools.md) under "Players, items and dialogue" (`duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`) and the strict-only checks (`seat_gap`, `action_bar_without_seat`).
+A `seat:` on a prefab that is not tagged `"player"` (or that is tagged both `"player"` and `"flycam"`, which spawns as a flycam) is an `ironhold validate` error (`seat_on_non_player`) and ignored at run time with a warning. A scene that places players and has an `ActionBar` for a seat nobody is in (and no `join_prefab_keys` entry can fill) warns when it loads. Seat checks are listed in [15_authoring_tools.md](15_authoring_tools.md) under "Players, items and dialogue" (`duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`) and the strict-only checks (`seat_gap`, `action_bar_without_seat`).
 
 #### Removed: `player_index` and `owner_player`
 
