@@ -61,7 +61,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Vertical split-screen: one viewport (left / right) per player.
   screen_layout: Split(orientation: Vertical),
 
@@ -79,10 +79,11 @@
 
     // Vertical split-screen is the `screen_layout` field above, not this prefab. Unlike a
     // `Shared` scene, BOTH players' own `camera` blocks matter here — each gets a real,
-    // independent OrbitCamera from their own config, not just the first player's.
+    // independent OrbitCamera from their own config, not just the p1 player's.
     (
       id: "player_01",
       prefab: "player_p1_split",
+      seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -93,6 +94,7 @@
     (
       id: "player_02",
       prefab: "player_p2_split",
+      seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -223,7 +225,7 @@
       size: (900.0, 32.0),
     )),
     // Phase 2 (per_player_split_screen_targeting.md) playtest aid: one ActionBar per player,
-    // owner_player-tagged, positioned in that player's own split half, disjoint keys (G/L — not
+    // seat-tagged, positioned in that player's own split half, disjoint keys (G/L — not
     // used by either player's movement/jump/run/target_next bindings above, and not the shared
     // "KeyF" interact default both players otherwise use). Each slot fires against its own
     // player's PlayerTarget (Tab/click-selected via T/M above). ShowDamagePopup gives an
@@ -246,7 +248,7 @@
     // never touches mana at all. Select a target first, THEN spend down to see the dim.
     ActionBar((
       id: "action_bar_p1",
-      owner_player: 0,
+      seat: "p1",
       position: (200.0, 560.0),
       slot_size: 56.0,
       background_color: (0.05, 0.05, 0.08, 0.85),
@@ -270,7 +272,7 @@
     )),
     ActionBar((
       id: "action_bar_p2",
-      owner_player: 1,
+      seat: "p2",
       position: (900.0, 560.0),
       slot_size: 56.0,
       background_color: (0.05, 0.05, 0.08, 0.85),

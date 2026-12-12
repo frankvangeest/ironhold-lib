@@ -26,9 +26,9 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // camera_modes v2 demo (planning/features/camera_modes.md): a single named preset, switched
-  // to and restored from via Action::SetCameraMode with owner_player: 0 — retargeting ONLY
-  // player 1's camera. Player 2's Orbit camera (player_p2_camera_switch) is never touched by
-  // either rule below, proving owner_player targeting is real, not "every camera happens to
+  // to and restored from via Action::SetCameraMode with seat: "p1" — retargeting ONLY
+  // the p1 player's camera. The p2 player's Orbit camera (player_p2_camera_switch) is never touched by
+  // either rule below, proving seat targeting is real, not "every camera happens to
   // look the same afterward." "default" is reserved and always restores P1's own
   // scene-authored Orbit camera_mode (see player_p1_camera_switch in prefabs.ron) — it is not
   // defined here.
@@ -47,7 +47,7 @@
   },
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Vertical split-screen: one viewport per player.
   screen_layout: Split(orientation: Vertical),
 
@@ -64,11 +64,12 @@
     ),
 
     // Split-screen is the `screen_layout` field above, not this prefab. player_p1_camera_switch
-    // stays first. This is
-    // the player Action::SetCameraMode(owner_player: 0) retargets.
+    // is seat p1. This is
+    // the player Action::SetCameraMode(seat: "p1") retargets.
     (
       id: "player_01",
       prefab: "player_p1_camera_switch",
+      seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -81,6 +82,7 @@
     (
       id: "player_02",
       prefab: "player_p2_camera_switch",
+      seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),

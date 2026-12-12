@@ -31,7 +31,7 @@
   // Same shape as the other rooms' clamp. Tuple order is (min_x, min_z, max_x, max_z).
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
-  // Slots 0/1 (P1/P2) are already scene-authored below; slots 2/3 are hot-join-only — the same
+  // Seats p1/p2 are already scene-authored below; seats p3/p4 are hot-join-only — the same
   // IJKL/Numpad prefabs room6 spawns statically at load, reused here as join-time prefabs.
   join_prefab_keys: [None, None, "player_p3_grid", "player_p4_grid"],
 
@@ -56,7 +56,7 @@
   },
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Grid split-screen; Grid is also what lets Action::JoinPlayer add P3 and P4 live (join_prefab_keys above).
   screen_layout: Split(orientation: Grid),
 
@@ -74,10 +74,11 @@
 
     // Split-screen is the `screen_layout` field above (orientation: Grid, same as room6), not
     // this prefab; Grid is also what makes the hot join below possible. Only 2 players are
-    // scene-authored; slots 2/3 are filled live by Action::JoinPlayer.
+    // scene-authored; seats p3/p4 are filled live by Action::JoinPlayer.
     (
       id: "player_01",
       prefab: "player_p1_grid",
+      seat: "p1",
       transform: (
         translation: (-2.5, 0.5, -2.5),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -88,6 +89,7 @@
     (
       id: "player_02",
       prefab: "player_p2_grid",
+      seat: "p2",
       transform: (
         translation: (2.5, 0.5, -2.5),
         rotation_euler_deg: (0.0, 0.0, 0.0),

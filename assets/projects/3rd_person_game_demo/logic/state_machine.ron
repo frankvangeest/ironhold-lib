@@ -92,7 +92,7 @@
                 // Fallback: main scene loaded directly (e.g. browser screenshot test bypassing
                 // character select). Spawn the male character so the scene is never playerless.
                 ( event: "scene.ready:main", do_actions: [
-                    Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start"),
+                    Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
             ],
         ),
@@ -134,7 +134,7 @@
             exit_actions: [],
             on: [
                 ( event: "scene.ready:main", do_actions: [
-                    Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start"),
+                    Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
             ],
         ),
@@ -144,7 +144,7 @@
             exit_actions: [],
             on: [
                 ( event: "scene.ready:main", do_actions: [
-                    Spawn(prefab: "player_female", id: "player_01", spawn_point: "player_start"),
+                    Spawn(prefab: "player_female", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
             ],
         ),
