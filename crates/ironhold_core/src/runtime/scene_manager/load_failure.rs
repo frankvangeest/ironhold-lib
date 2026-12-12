@@ -110,6 +110,10 @@ pub enum HintCase {
     SplitPartyMovedToScene,
     /// `split:` / `party:` written at the top level of a scene (`validate` only).
     SplitPartyOnScene,
+    /// `player_index:` on a prefab (replaced by `seat:` on the scene entity or `Spawn`).
+    PlayerIndexMovedToSeat,
+    /// `owner_player:` on an `ActionBar`, `CameraShake` or `SetCameraMode` (renamed `seat:`).
+    OwnerPlayerRenamedToSeat,
 }
 
 pub struct Hint {
@@ -153,6 +157,16 @@ pub const HINTS: &[Hint] = &[
         docs: "docs/20_data_formats.md, Removed: split/party on the player prefab",
     },
     Hint {
+        case: HintCase::PlayerIndexMovedToSeat,
+        text: "player_index was removed: write seat: \"p1\" to \"p4\" on each player entity in the scene (and on Spawn); player_index 0 is \"p1\", 1 is \"p2\"",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::OwnerPlayerRenamedToSeat,
+        text: "owner_player was renamed seat: write seat: \"p1\" to \"p4\" (owner_player 0 is \"p1\", 1 is \"p2\")",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
         case: HintCase::SplitPartyOnScene,
         text: "split / party are not scene fields: write screen_layout: Split(...) or Shared(...) at the top level of the scene instead",
         docs: "docs/20_data_formats.md, Camera layout (screen_layout)",
@@ -163,12 +177,20 @@ pub const HINTS: &[Hint] = &[
 /// this text: the error screen (`classify_ron_error`) and the `ironhold validate` parse-error path both call it, so the
 /// two cannot drift.
 ///
-/// Three keys, all required: `file_kind` (what is being parsed: `"prefab_catalog"` is the project field name the error
+/// The seat hints (`player_index`, `owner_player`) are keyed on `outer` alone and work in every file kind (`SEAT_HINTS`).
+///
+/// The split/party hints need three keys, all required: `file_kind` (what is being parsed: `"prefab_catalog"` is the project field name the error
 /// screen already has, `"scene"` is passed by `validate` only, the error screen does not cover scenes yet), `found` in
 /// `{split, party}` and `outer` (the innermost struct RON reports): `{PrefabComponents, CameraConfig}` for a prefab
 /// catalog (`camera_mode: Orbit((split: ..))` also reports `CameraConfig`), `GameSceneV2` for a scene. Matching on
 /// `found` alone would put a wrong hint on any other struct that gains a same-named field.
 pub fn removed_field_hint(file_kind: &str, found: &str, outer: Option<&str>) -> Option<String> {
+    // The seat hints are keyed on the unique `outer` struct (or action variant) name, in any file kind: the same `Action` sits in five kinds of file
+    // (state machine, behaviors, dialogues, items, project), so a file-kind key would miss most of them. `SEAT_HINTS` is checked for unique `outer` names.
+    if let Some((_, _, case)) = SEAT_HINTS.iter().find(|(f, o, _)| *f == found && Some(*o) == outer) {
+        let hint = HINTS.iter().find(|h| h.case == *case).expect("every HintCase has a table entry");
+        return Some(format!("{} (see {})", hint.text, hint.docs));
+    }
     if !matches!(found, "split" | "party") {
         return None;
     }
@@ -183,6 +205,15 @@ pub fn removed_field_hint(file_kind: &str, found: &str, outer: Option<&str>) -> 
     let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
     Some(format!("{} (see {}){}", hint.text, hint.docs, tail))
 }
+
+/// `(removed field, the struct or action variant RON reports as `outer`, hint)`. Every `outer` name is unique across the engine's schema (a test
+/// checks the table: no `outer` twice, none shared with the split/party hints), so a same-named field on another struct never gets the wrong hint.
+pub const SEAT_HINTS: &[(&str, &str, HintCase)] = &[
+    ("player_index", "PrefabDef", HintCase::PlayerIndexMovedToSeat),
+    ("owner_player", "ActionBarDef", HintCase::OwnerPlayerRenamedToSeat),
+    ("owner_player", "CameraShake", HintCase::OwnerPlayerRenamedToSeat),
+    ("owner_player", "SetCameraMode", HintCase::OwnerPlayerRenamedToSeat),
+];
 
 pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
     let hint = HINTS.iter().find(|h| h.case == case).expect("every HintCase has a table entry");
@@ -683,6 +714,8 @@ mod tests {
             HintCase::Download,
             HintCase::SplitPartyMovedToScene,
             HintCase::SplitPartyOnScene,
+            HintCase::PlayerIndexMovedToSeat,
+            HintCase::OwnerPlayerRenamedToSeat,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -695,6 +728,80 @@ mod tests {
         // The pointers name headings that exist.
         assert!(hint_for(HintCase::Download, "", &ctx()).contains("The error screen"));
         assert!(!hint_for(HintCase::Download, "", &ctx()).contains("section 7"));
+    }
+
+    /// Parses `text` as `T` the way the engine does (`implicit_some`) and returns the error's `(found, outer)` pair.
+    fn no_such_field<T: serde::de::DeserializeOwned>(text: &str) -> (String, Option<String>) {
+        let err = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str::<T>(text)
+            .err()
+            .unwrap_or_else(|| panic!("`{text}` should not parse"));
+        match err.code {
+            ron::Error::NoSuchStructField { found, outer, .. } => (found, outer),
+            other => panic!("expected an unknown field, got {other:?}"),
+        }
+    }
+
+    /// One test per `outer`: real RON for each removed seat field, parsed by the real type, must report the `outer` the table keys on and get the hint.
+    #[test]
+    fn each_removed_seat_field_gets_its_hint_from_the_real_parse_error() {
+        use crate::schema::{actions::Action, catalog::PrefabCatalog};
+        let cases: Vec<(&str, (String, Option<String>), &str)> = vec![
+            (
+                "PrefabDef",
+                no_such_field::<PrefabCatalog>("(schema_version: 1, prefabs: {\"p\": (kind: Actor, player_index: 1)})"),
+                "player_index was removed: write seat:",
+            ),
+            (
+                "ActionBarDef",
+                no_such_field::<crate::schema::scene_v2::ActionBarDef>("(id: \"bar\", owner_player: 1)"),
+                "owner_player was renamed seat:",
+            ),
+            (
+                "CameraShake",
+                no_such_field::<Action>("CameraShake(duration_secs: 0.4, intensity: 0.1, owner_player: 1)"),
+                "owner_player was renamed seat:",
+            ),
+            (
+                "SetCameraMode",
+                no_such_field::<Action>("SetCameraMode(mode: \"x\", owner_player: 1)"),
+                "owner_player was renamed seat:",
+            ),
+        ];
+        for (outer, (found, reported_outer), text) in cases {
+            assert_eq!(reported_outer.as_deref(), Some(outer), "RON reports this outer for {found}");
+            // Any file kind gets the hint: the same `Action` sits in five kinds of file.
+            for kind in ["", "prefab_catalog", "state_machine_path", "items_path", "scene"] {
+                let hint = removed_field_hint(kind, &found, Some(outer)).unwrap_or_else(|| panic!("no hint for {found} in {outer} ({kind})"));
+                assert!(hint.contains(text) && hint.is_ascii() && hint.contains("\"p1\""), "{hint}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_seat_hint_does_not_fire_on_another_struct_or_field() {
+        assert!(removed_field_hint("scene", "player_index", Some("GameSceneV2")).is_none());
+        assert!(removed_field_hint("prefab_catalog", "player_index", Some("PrefabComponents")).is_none());
+        assert!(removed_field_hint("prefab_catalog", "player_index", None).is_none());
+        assert!(removed_field_hint("scene", "owner_player", Some("SceneEntityDef")).is_none());
+        assert!(removed_field_hint("scene", "owner_player", Some("PrefabDef")).is_none(), "player_index lives on PrefabDef, owner_player does not");
+        assert!(removed_field_hint("scene", "player_index", Some("ActionBarDef")).is_none());
+    }
+
+    /// The seat hints are keyed on `outer` alone (any file kind), so no `outer` may appear twice in the table or collide with a split/party key.
+    #[test]
+    fn the_seat_hint_outer_names_are_unique() {
+        for (i, (found, outer, _)) in SEAT_HINTS.iter().enumerate() {
+            for (found2, outer2, _) in &SEAT_HINTS[i + 1..] {
+                assert!(outer != outer2 || found != found2, "({found}, {outer}) is listed twice");
+            }
+            assert!(!["PrefabComponents", "CameraConfig", "GameSceneV2"].contains(outer), "{outer} is a split/party key");
+        }
+        // Each `outer` maps to one hint case.
+        for (_, outer, case) in SEAT_HINTS {
+            assert!(SEAT_HINTS.iter().filter(|(_, o, _)| o == outer).all(|(_, _, c)| c == case), "{outer} maps to two hints");
+        }
     }
 
     #[test]
