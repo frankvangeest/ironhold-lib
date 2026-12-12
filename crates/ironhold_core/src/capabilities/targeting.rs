@@ -208,7 +208,7 @@ pub(crate) fn clear_player_target(
 /// `CameraTargets` is used directly** — bug fix: a party camera's `CameraTargets` holds every
 /// player, not zero, so naively taking `.first()` would attribute every click to whichever player
 /// happened to spawn first, silently diverging from the primary-player convention whenever scene
-/// entity order and `player_index` disagree (found by post-implementation review).
+/// entity order and seat order disagree (found by post-implementation review).
 pub fn click_select_capture_system(
     mouse: Res<ButtonInput<MouseButton>>,
     clock: Res<SimClock>,

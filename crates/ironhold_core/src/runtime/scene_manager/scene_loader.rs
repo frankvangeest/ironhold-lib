@@ -258,6 +258,12 @@ pub fn spawn_scene_v2(
 
             let is_flycam = prefab.is_flycam();
             let is_player = prefab.is_player();
+            if entity_def.seat.is_some() && !is_player {
+                warn!(
+                    "entity '{}': `seat:` is only for a player (a prefab tagged \"player\"), and prefab '{}' is not one; the seat is ignored.",
+                    entity_def.id, entity_def.prefab
+                );
+            }
 
             // Build transform early — needed before model lookup so flycam can early-out.
             let t = &entity_def.transform;
@@ -398,6 +404,7 @@ pub fn spawn_scene_v2(
                         None,
                         (translation.x, translation.y, translation.z),
                         show_player_nameplate,
+                        entity_def.seat,
                     ));
                     continue;
                 }
@@ -783,6 +790,7 @@ pub fn spawn_scene_v2(
                     Some(model_path),
                     (translation.x, translation.y, translation.z),
                     show_player_nameplate,
+                    entity_def.seat,
                 ));
             } else {
                 let parent = spawn_prefab_instance(
@@ -856,17 +864,19 @@ pub fn spawn_scene_v2(
             && player_configs.len() >= 2
             && camera_layout.split().is_some();
 
-        // Decide every player's slot now, once, in entity order (`PlayerSlots`): the authored `player_index` is only the request, a duplicate gets the
-        // next free slot with a warning. Immediate and terrain-deferred players alike reserve here, before any of them spawns.
+        // Decide every player's seat now, once (`PlayerSlots`): explicit `seat:` values first, then seatless players take the lowest free seats. Immediate
+        // and terrain-deferred players alike reserve here, before any of them spawns. Then ONE sort by seat, so everything downstream (the viewport order,
+        // the camera tuning source `first`, the `Single` target, the terrain-deferred `PendingPlayerConfig`s) follows seat order, never `entities:` order.
         {
-            let requested: Vec<u32> = player_configs.iter().map(|pc| pc.player_index).collect();
+            let requested: Vec<Option<u32>> = player_configs.iter().map(|pc| pc.seat.map(|s| s.index())).collect();
             let assigned = params.replace.player_slots.reserve_scene(&requested, scene.terrain.is_some());
-            for (pc, (slot, duplicate)) in player_configs.iter_mut().zip(assigned) {
-                if duplicate {
-                    warn!("{}", crate::capabilities::player::duplicate_player_index_message(&format!("player '{}'", pc.spawn_id), pc.player_index, slot));
+            for ((pc, (slot, how)), requested) in player_configs.iter_mut().zip(assigned).zip(requested) {
+                if let Some(msg) = crate::capabilities::player::seat_assignment_message(&format!("player '{}'", pc.spawn_id), requested, slot, how) {
+                    warn!("{msg}");
                 }
                 pc.slot = slot;
             }
+            player_configs.sort_by_key(|pc| pc.slot);
         }
 
         warn_missing_player_stat_templates(scene, &player_configs);
@@ -939,7 +949,7 @@ pub fn spawn_scene_v2(
                 crate::capabilities::camera::FlycamCameraMode,
                 crate::capabilities::camera::CameraTargets::default(),
                 // Without this, Action::SetCameraMode's `all_cameras` query (which requires
-                // &AuthoredCameraMode) can never see this camera — owner_player: None would
+                // &AuthoredCameraMode) can never see this camera — seat: None would
                 // silently skip it with zero warning (found in camera_modes.md v2's
                 // post-implementation review; every other camera-spawn site already has this).
                 crate::capabilities::camera::AuthoredCameraMode(
@@ -1451,8 +1461,8 @@ fn warn_cross_bar_duplicate_keys(scene: &GameSceneV2) {
 /// above: the intent/cooldown pipeline is never keyed by `gamepad_key`, so there's no cross-bar
 /// pipeline entanglement to warn about — the risk here is a same-player **double-fire** (one
 /// physical button press activating two different slots for the same player). Keyed by
-/// `(owner_player.unwrap_or(0), GamepadButton)` — matching `owns_slot`'s and
-/// `warn_missing_player_stat_templates`'s existing "`None`/`Some(0)` both mean the primary player"
+/// `(seat index, GamepadButton)` (no `seat:` counts as p1) — matching `owns_slot`'s and
+/// `warn_missing_player_stat_templates`'s existing "no seat and p1 both mean the primary player"
 /// normalization — so two *different* players' bars sharing a button name (expected: each has
 /// their own physical pad) is correctly not flagged. See
 /// `planning/features/gamepad_action_bar_slots.md`.
@@ -1461,19 +1471,19 @@ fn warn_same_player_gamepad_duplicate_slots(scene: &GameSceneV2) {
     let mut seen: HashMap<(u32, GamepadButton), (String, String)> = HashMap::new(); // (player, button) -> (bar id, slot key) // det: lookup-only
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
-        let owner_player = bar.owner_player.unwrap_or(0);
+        let owner_player = bar.seat.map_or(0, |s| s.index());
         for slot in &bar.slots {
             let Some(gk) = slot.gamepad_key.as_ref() else { continue };
             let Some(btn) = InputMap::parse_gamepad_button(gk) else { continue }; // unparseable gamepad_key is already warned per-slot
             match seen.get(&(owner_player, btn)) {
                 Some((prev_bar_id, prev_slot_key)) => {
                     warn!(
-                        "Player {} has 2+ ActionBar slots bound to gamepad button {:?}: bar '{}' \
+                        "Seat {} has 2+ ActionBar slots bound to gamepad button {:?}: bar '{}' \
                          slot '{}' and bar '{}' slot '{}'. One press of this button would activate \
                          both slots for this player. Use disjoint gamepad_key bindings across this \
                          player's own bar(s) (a different player sharing this button name is fine \
                          — that's a different physical pad).",
-                        owner_player, btn, prev_bar_id, prev_slot_key, bar.id, slot.key
+                        crate::capabilities::player::PlayerSlot(owner_player).seat_name(), btn, prev_bar_id, prev_slot_key, bar.id, slot.key
                     );
                 }
                 None => {
@@ -1710,17 +1720,17 @@ fn warn_missing_interactable_item_key(
 /// unchanged fallback (every ActionBar/single-player project without an opt-in `stat_templates`
 /// block behaves exactly as before this feature), not a mistake.
 ///
-/// `bar.owner_player.unwrap_or(0)` — **not** an early-continue on `None` — matches `owns_slot`'s
-/// own "`None`/`Some(0)` both mean the primary player" resolution exactly (debug-detective
+/// a bar with no `seat:` counting as p1 (**not** an early-continue on `None`) matches `owns_slot`'s
+/// own "no seat and p1 both mean the primary player" resolution exactly (debug-detective
 /// finding): the primary player's own `stat_templates` are just as reachable via a default
-/// (`owner_player` omitted) bar as via an explicit `owner_player: 0`, so this check must cover
+/// (`seat` omitted) bar as via an explicit `seat: "p1"`, so this check must cover
 /// both the same way the runtime does, or the most common single-bar authoring form would get no
 /// diagnostic coverage at all. See `planning/features/per_player_stat_pools.md`.
 fn warn_missing_player_stat_templates(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
     use crate::schema::scene_v2::UiNodeDef;
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
-        let owner_player = bar.owner_player.unwrap_or(0);
+        let owner_player = bar.seat.map_or(0, |s| s.index());
         let Some(player_config) = player_configs.iter().find(|p| p.slot == owner_player)
         else { continue };
         if player_config.stat_templates.is_empty() { continue; }
@@ -1728,12 +1738,12 @@ fn warn_missing_player_stat_templates(scene: &GameSceneV2, player_configs: &[Pla
             let Some(cost) = &slot.cost else { continue };
             if !player_config.stat_templates.iter().any(|t| t.key == cost.stat) {
                 warn!(
-                    "ActionBar '{}' slot '{}' costs stat '{}', but player_index {}'s prefab \
+                    "ActionBar '{}' slot '{}' costs stat '{}', but seat {}'s prefab \
                      declares stat_templates without that key — this slot's cost will silently \
                      fall back to the shared global LoadedStats pool instead of this player's own \
                      pool. Add a stat_templates entry for '{}' to this player's prefab, or remove \
                      the cost if the shared pool is intended.",
-                    bar.id, slot.key, cost.stat, owner_player, cost.stat
+                    bar.id, slot.key, cost.stat, crate::capabilities::player::PlayerSlot(owner_player).seat_name(), cost.stat
                 );
             }
         }
@@ -1745,25 +1755,25 @@ fn warn_missing_player_stat_templates(scene: &GameSceneV2, player_configs: &[Pla
 /// — so a slot that declares
 /// `gamepad_key` for a player whose prefab sets no `gamepad_index` at all is silently inert: no
 /// crash, no warning, the slot simply never fires from gamepad (its `key` binding, if any, still
-/// works). Mirrors `warn_missing_player_stat_templates`'s owner_player -> player_config
-/// cross-check exactly, including the `unwrap_or(0)` "None/Some(0) both mean the primary player"
+/// works). Mirrors `warn_missing_player_stat_templates`'s seat -> player_config
+/// cross-check exactly, including the "no seat and p1 both mean the primary player"
 /// normalization. See `planning/features/gamepad_action_bar_slots.md`.
 fn warn_gamepad_key_without_gamepad_index(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
     use crate::schema::scene_v2::UiNodeDef;
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
-        let owner_player = bar.owner_player.unwrap_or(0);
+        let owner_player = bar.seat.map_or(0, |s| s.index());
         let Some(player_config) = player_configs.iter().find(|p| p.slot == owner_player)
         else { continue };
         if player_config.inputs.gamepad_index.is_some() { continue; }
         for slot in &bar.slots {
             let Some(gamepad_key) = &slot.gamepad_key else { continue };
             warn!(
-                "ActionBar '{}' slot '{}' declares gamepad_key '{}', but player_index {}'s prefab \
+                "ActionBar '{}' slot '{}' declares gamepad_key '{}', but seat {}'s prefab \
                  sets no inputs.gamepad_index — this binding will never fire from gamepad (the \
                  slot's keyboard key, if any, still works). Add gamepad_index to this player's \
                  prefab, or remove gamepad_key if a gamepad binding isn't intended.",
-                bar.id, slot.key, gamepad_key, owner_player
+                bar.id, slot.key, gamepad_key, crate::capabilities::player::PlayerSlot(owner_player).seat_name()
             );
         }
     }
@@ -2496,7 +2506,7 @@ fn spawn_ui_element_node(
                                     do_actions: slot_actions,
                                     cooldown_secs: slot.cooldown_secs,
                                     cost: slot.cost.clone(),
-                                    owner_player: bar.owner_player,
+                                    owner_slot: bar.seat.map(crate::capabilities::player::PlayerSlot::from),
                                 },
                             ));
                         if let Some(item) = &initial_item {

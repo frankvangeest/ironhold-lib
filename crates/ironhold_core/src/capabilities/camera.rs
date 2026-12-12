@@ -723,9 +723,9 @@ pub struct FlycamState {
 /// is the worst case this engine has validated) and avoids degenerate slivers on a misconfigured
 /// scene. Extra players beyond this cap spawn cameraless, matching the existing (pre-Stage-6)
 /// behavior when a 3rd player exists in a `Vertical`/`Horizontal` (always-2-way) scene.
-pub const MAX_SPLIT_PLAYERS: u32 = 4;
+pub const MAX_SPLIT_PLAYERS: u32 = crate::schema::seat::MAX_SEATS;
 
-/// The single reserved `RenderLayers` layer index for `player_index`'s target-indicator ring
+/// The single reserved `RenderLayers` layer index for the player slot's target-indicator ring
 /// under `SplitScreenDef.own_viewport_only` — layers 1..=`MAX_SPLIT_PLAYERS`, indexed identically
 /// to `PLAYER_LABEL_COLORS`'s own scheme (same modulo-collision behavior that palette already
 /// has). The sole owner of this arithmetic — every insertion site (both split-camera spawn sites,

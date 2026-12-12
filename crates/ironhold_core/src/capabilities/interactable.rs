@@ -62,7 +62,7 @@ pub fn interactable_system(
     }
     *blocked_logged = false;
 
-    // D4/R2: players that pressed this tick are visited in player-number order (`player_index`, P1 first, then `SpawnId`), never query order; nothing is
+    // D4/R2: players that pressed this tick are visited in player-number order (seat order, p1 first, then `SpawnId`), never query order; nothing is
     // collected or sorted unless a press happened.
     // R1: each pressing player acts on the NEAREST interactable in range only (a tie goes to the id that sorts first); one hidden by `SetEntityVisible` is skipped.
     let mut pressed_players: Vec<(&Transform, Option<&SpawnId>, u32)> = Vec::new();

@@ -66,11 +66,11 @@ pub struct PlayerConfig {
     /// `FirstPerson` camera): `Visibility::Hidden` on the player root, plus no nameplate, stat label
     /// or world stat bar (all of which would hover over an invisible body). See `OwnBodyHidden`.
     pub hide_own_body: bool,
-    /// Forwarded from `PrefabDef.player_index`. Distinguishes local co-op players (P1/P2/...)
-    /// from a single-player scene, where it stays `0` and is unused.
-    pub player_index: u32,
-    /// The slot this player was **assigned** (`PlayerSlots`, S1a): decided when the spawn is collected or queued, never when it spawns. Starts out equal
-    /// to `player_index` (the request) in `assemble_player_config`; the assignment site overwrites it (a duplicate request gets the next free slot).
+    /// The seat the designer wrote on the scene entity or `Action::Spawn` (`seat: "p2"`), the *request*; `None` when none was written.
+    /// The assignment site (`PlayerSlots`) turns it into `slot`.
+    pub seat: Option<crate::schema::seat::SeatRef>,
+    /// The slot this player was **assigned** (`PlayerSlots`, S1a): decided when the spawn is collected or queued, never when it spawns. Starts at `0`
+    /// in `assemble_player_config`; the assignment site overwrites it (explicit seats first, then seatless players take the lowest free seats).
     /// `spawn_player_entity_core` writes it as `PlayerSlot`, and `LocalSeat.local_index` equals it while every player is local.
     pub slot: u32,
     /// Pre-resolved gamepad `Entity` for a hot-joined player only (`Action::JoinPlayer`'s

@@ -14,13 +14,14 @@ pub(crate) fn rewrite_self(action: Action, spawn_id: &str) -> Action {
     fn sub(v: &str, id: &str) -> String { v.replace("{self}", id) }
     match action {
         // ── Entity-address fields: substitution applies ──────────────────────────────
-        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity } => Action::Spawn {
+        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity, seat } => Action::Spawn {
             prefab,
             id: id.map(|i| sub(&i, spawn_id)),
             position,
             spawn_point: spawn_point.map(|s| sub(&s, spawn_id)),
             yaw_deg,
             at_entity: at_entity.map(|e| sub(&e, spawn_id)),
+            seat,
         },
         Action::Despawn(id) => Action::Despawn(sub(&id, spawn_id)),
         Action::SetDespawnTimer { entity, delay_secs } => Action::SetDespawnTimer {
@@ -113,9 +114,9 @@ pub(crate) fn rewrite_self(action: Action, spawn_id: &str) -> Action {
         Action::ApplyModifier { modifier_key } => Action::ApplyModifier { modifier_key },
         Action::RemoveModifier { modifier_key } => Action::RemoveModifier { modifier_key },
         Action::SetParticleQuality(level) => Action::SetParticleQuality(level),
-        Action::SetCameraMode { mode, owner_player } => Action::SetCameraMode { mode, owner_player },
-        Action::CameraShake { duration_secs, intensity, owner_player } =>
-            Action::CameraShake { duration_secs, intensity, owner_player },
+        Action::SetCameraMode { mode, seat } => Action::SetCameraMode { mode, seat },
+        Action::CameraShake { duration_secs, intensity, seat } =>
+            Action::CameraShake { duration_secs, intensity, seat },
         Action::BuyItem(item_key) => Action::BuyItem(item_key),
         Action::UseItem(item_key) => Action::UseItem(item_key),
         Action::SellItem { item_key, count, all } => Action::SellItem { item_key, count, all },
@@ -211,13 +212,14 @@ pub(crate) fn rewrite_target(action: Action, target_id: &str) -> Action {
             Action::EmitEventAfterDelay { event: sub(&event, target_id), delay_secs },
         Action::StartDialogue { npc_id, dialogue_path } =>
             Action::StartDialogue { npc_id: sub(&npc_id, target_id), dialogue_path },
-        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity } => Action::Spawn {
+        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity, seat } => Action::Spawn {
             prefab,
             id: id.map(|i| sub(&i, target_id)),
             position,
             spawn_point: spawn_point.map(|sp| sub(&sp, target_id)),
             yaw_deg,
             at_entity: at_entity.map(|e| sub(&e, target_id)),
+            seat,
         },
         Action::PlayAnimationOn { target, clip, start_at_fraction, freeze } => Action::PlayAnimationOn {
             target: sub(&target, target_id),
@@ -254,9 +256,9 @@ pub(crate) fn rewrite_target(action: Action, target_id: &str) -> Action {
         Action::ApplyModifier { modifier_key } => Action::ApplyModifier { modifier_key },
         Action::RemoveModifier { modifier_key } => Action::RemoveModifier { modifier_key },
         Action::SetParticleQuality(level) => Action::SetParticleQuality(level),
-        Action::SetCameraMode { mode, owner_player } => Action::SetCameraMode { mode, owner_player },
-        Action::CameraShake { duration_secs, intensity, owner_player } =>
-            Action::CameraShake { duration_secs, intensity, owner_player },
+        Action::SetCameraMode { mode, seat } => Action::SetCameraMode { mode, seat },
+        Action::CameraShake { duration_secs, intensity, seat } =>
+            Action::CameraShake { duration_secs, intensity, seat },
         Action::BuyItem(item_key) => Action::BuyItem(item_key),
         Action::UseItem(item_key) => Action::UseItem(item_key),
         Action::SellItem { item_key, count, all } => Action::SellItem { item_key, count, all },
