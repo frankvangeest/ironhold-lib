@@ -160,10 +160,11 @@ impl PlayerSlot {
 
     /// The RON spelling of this seat, `"p1"` for slot 0 (designer messages say "seat p1", never "slot 0"). Past p4 it keeps counting (`p5`).
     pub fn seat_name(self) -> String {
-        format!("p{}", self.0 + 1)
+        crate::schema::seat::seat_name(self.0)
     }
 
-    /// The designer-facing name: `"P1"` for slot 0. **The only place the `+1` lives**; every HUD label and warning goes through it.
+    /// The on-screen HUD text: `"P1"` for slot 0 (capital P, as the player sees it). The RON and message spelling is `seat_name` (`p1`), and
+    /// `schema::seat::seat_name` is the one place the `+1` lives.
     pub fn label(self) -> String {
         format!("P{}", self.0 + 1)
     }

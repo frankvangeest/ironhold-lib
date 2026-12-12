@@ -199,6 +199,29 @@ pub fn action_executor_system(
                         format!("{}_{}", prefab, spawn_params.registry.counter)
                     }
                 };
+                // The seat is decided here, first, before anything else is logged about this spawn (`PlayerSlots`, one table for live and reserved seats).
+                // `Spawn` without `seat:` means p1. A seat that is filled or reserved (a live player, an earlier `Spawn` in this action list, a
+                // terrain-deferred player) refuses the spawn: a spawn never moves to another seat. `Action::Despawn` frees its seat at once, so
+                // Despawn-then-Spawn in one list works.
+                let player_slot: Option<u32> = if prefab_def.is_player() {
+                    let wanted = seat.map(|s| s.index()).unwrap_or(0);
+                    if !spawn_params.player_slots.reserve(wanted) {
+                        warn!(
+                            "Action::Spawn: seat {} is already filled, so '{}' (prefab '{prefab}') is not spawned. Despawn that player first, or give the Spawn another seat.",
+                            crate::schema::seat_name(wanted),
+                            spawn_id
+                        );
+                        continue;
+                    }
+                    Some(wanted)
+                } else {
+                    if let Some(seat) = seat {
+                        warn!(
+                            "Action::Spawn: seat: \"{seat}\" is only for a player (a prefab tagged \"player\"), and prefab '{prefab}' is not one; the seat is ignored."
+                        );
+                    }
+                    None
+                };
                 // A leftover `{` means a substitution token was never resolved -- most likely
                 // `{new_id}` misspelled, or `{self}`/`{target}` authored somewhere that doesn't
                 // resolve them (e.g. a dialogue choice's do_actions, or a global
@@ -312,27 +335,10 @@ pub fn action_executor_system(
                         seat,
                     ))
                 } else {
-                    if seat.is_some() {
-                        warn!(
-                            "Action::Spawn: `seat:` is only for a player (a prefab tagged \"player\"), and prefab '{prefab}' is not one; the seat is ignored."
-                        );
-                    }
                     None
                 };
 
-                if let Some(pc) = player_config.as_mut() {
-                    // The seat is decided here, when the spawn is queued (`PlayerSlots`, one table for live and reserved seats). `Spawn` without `seat:`
-                    // means p1. A seat that is filled or reserved (a live player, an earlier `Spawn` in this action list, a terrain-deferred player) refuses
-                    // the spawn: a spawn never moves to another seat. `Action::Despawn` frees its seat at once, so Despawn-then-Spawn in one list works.
-                    let wanted = seat.map(|s| s.index()).unwrap_or(0);
-                    if !spawn_params.player_slots.reserve(wanted) {
-                        warn!(
-                            "Action::Spawn: seat {} is already filled; '{}' (prefab '{prefab}') is not spawned. Despawn that player first, or give the spawn another seat:.",
-                            crate::capabilities::player::PlayerSlot(wanted).seat_name(),
-                            spawn_id
-                        );
-                        continue;
-                    }
+                if let (Some(pc), Some(wanted)) = (player_config.as_mut(), player_slot) {
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
                     pc.slot = wanted;
                 }

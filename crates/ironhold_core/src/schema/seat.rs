@@ -6,6 +6,12 @@ use serde::Deserialize;
 /// split-screen cap can never drift apart).
 pub const MAX_SEATS: u32 = 4;
 
+/// The RON spelling of the seat with this 0-based index: `"p1"` for `0`. **The one place the `+1` of seat names lives**: every message, the `SeatRef`
+/// spelling and `PlayerSlot::seat_name` go through it. Past p4 it keeps counting (`p5`), so a message about a bad value never panics.
+pub fn seat_name(index: u32) -> String {
+    format!("p{}", index.saturating_add(1))
+}
+
 /// A seat named in RON: `seat: "p2"`. Parses `"p1"` to `"p4"` (lowercase, exact); anything else is a parse error that says what to write.
 /// `index()` is 0-based (`"p1"` is `0`), the number `PlayerSlot` carries at runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
@@ -38,7 +44,7 @@ impl SeatRef {
 
     /// The RON spelling: `"p1"` for index 0.
     pub fn name(self) -> String {
-        format!("p{}", self.0 + 1)
+        seat_name(self.0)
     }
 }
 
@@ -51,7 +57,7 @@ impl TryFrom<String> for SeatRef {
 
 impl std::fmt::Display for SeatRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "p{}", self.0 + 1)
+        write!(f, "{}", seat_name(self.0))
     }
 }
 

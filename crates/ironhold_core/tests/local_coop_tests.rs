@@ -2089,7 +2089,7 @@ fn minimal_player_config(gamepad_index: Option<usize>, slot: u32, bound_gamepad:
         nameplate_display_name: None,
         nameplate_override: None,
         hide_own_body: false,
-        seat: ironhold_core::schema::SeatRef::from_index(slot),
+        requested_seat: ironhold_core::schema::SeatRef::from_index(slot),
         slot,
         bound_gamepad,
         material: None,
@@ -7791,11 +7791,11 @@ fn test_s1a_the_seat_warning_texts_name_the_seat_never_the_slot() {
     use ironhold_core::capabilities::player::{seat_assignment_message, SeatAssignment};
     assert_eq!(
         seat_assignment_message("player 'p1'", Some(0), 2, SeatAssignment::Duplicate).as_deref(),
-        Some("player 'p1': seat p1 is already taken in this scene; this player takes seat p3. Give each player its own seat:.")
+        Some("player 'p1': seat p1 is already taken in this scene; this player takes seat p3. Give each player its own seat.")
     );
     assert_eq!(
         seat_assignment_message("player 'p1'", None, 1, SeatAssignment::Seatless).as_deref(),
-        Some("player 'p1': no seat: written; this player takes seat p2. Write seat: \"p1\" to \"p4\" on every player.")
+        Some("player 'p1': no seat written; this player takes seat p2. Write seat: \"p1\" to \"p4\" on every player.")
     );
     // Silent: an explicit seat that was free, and a lone seatless player that lands on p1.
     assert_eq!(seat_assignment_message("player 'p1'", Some(1), 1, SeatAssignment::Explicit), None);

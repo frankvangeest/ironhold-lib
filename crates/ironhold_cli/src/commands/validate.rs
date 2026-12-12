@@ -1545,7 +1545,7 @@ fn bar_slot(seat: Option<SeatRef>) -> u32 {
 }
 
 fn seat_text(slot: u32) -> String {
-    PlayerSlot(slot).seat_name()
+    ironhold_core::schema::seat_name(slot)
 }
 
 /// How a message names a scene: its `name:`, or its file path when it has none.
@@ -1599,7 +1599,7 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
                 errors.push(CrossFileError {
                     source_file: scene_path.clone(),
                     message: format!(
-                        "seat \"{seat}\" is filled twice in scene {label:?} (entity {first}, entity {}); give each seat one occupant",
+                        "two players in scene {label:?} ask for seat {seat} (entity {first} and entity {}); give each player its own seat:",
                         p.entity_id
                     ),
                     error_type: "duplicate_seat",
@@ -1608,25 +1608,15 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
                 seen.insert(seat.index(), p.entity_id);
             }
         }
-        // missing_seat: with two or more players every player needs a seat. Players a seatless `Spawn` adds count when the scene already places one.
-        let seatless_spawns: Vec<_> = if players.is_empty() { Vec::new() } else { spawns.iter().filter(|(_, _, s)| s.is_none()).collect() };
-        let total = players.len() + seatless_spawns.len();
-        if total >= 2 {
+        // missing_seat: with two or more placed players every player needs a seat. (A seatless `Spawn` of a player prefab is a `--strict` warning,
+        // see `seat_warnings`: a `Spawn` is not tied to one scene.)
+        if players.len() >= 2 {
             for p in players.iter().filter(|p| p.seat.is_none()) {
                 errors.push(CrossFileError {
                     source_file: scene_path.clone(),
                     message: format!(
-                        "scene {label:?} has {total} players and entity {} has no seat:; write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\" on every player",
-                        p.entity_id
-                    ),
-                    error_type: "missing_seat",
-                });
-            }
-            for (src, prefab, _) in &seatless_spawns {
-                errors.push(CrossFileError {
-                    source_file: (*src).to_string(),
-                    message: format!(
-                        "Spawn of player prefab {prefab:?} has no seat:, and scene {label:?} already places a player; a Spawn without seat: means p1. Write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\""
+                        "scene {label:?} has {} players and entity {} has no seat (write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\" on every player)",
+                        players.len(), p.entity_id
                     ),
                     error_type: "missing_seat",
                 });
@@ -1640,7 +1630,7 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
             if catalog.prefabs.get(prefab).is_some_and(|p| !p.is_player()) {
                 errors.push(CrossFileError {
                     source_file: src.clone(),
-                    message: format!("Spawn of prefab {prefab:?} has seat: \"{seat}\", but the prefab is not a player (no `tags: [\"player\"]`); remove the seat or tag the prefab"),
+                    message: format!("Spawn of prefab {prefab:?} has seat: \"{seat}\", but the prefab is not a player (no `tags: [\"player\"]`); remove the seat: or tag the prefab"),
                     error_type: "seat_on_non_player",
                 });
             }
@@ -1657,7 +1647,7 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
                 if !filled.contains(&seat.index()) {
                     errors.push(CrossFileError {
                         source_file: scene_path.clone(),
-                        message: format!("ActionBar {:?} has seat: \"{seat}\", but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)", bar.id),
+                        message: format!("ActionBar {:?} is for seat {seat}, but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)", bar.id),
                         error_type: "unknown_seat_ref",
                     });
                 }
@@ -1673,7 +1663,7 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
         if !filled.contains(&seat.index()) {
             errors.push(CrossFileError {
                 source_file: src.clone(),
-                message: format!("{name} has seat: \"{seat}\", but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)"),
+                message: format!("{name} is for seat {seat}, but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)"),
                 error_type: "unknown_seat_ref",
             });
         }
@@ -1705,8 +1695,22 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
     for (scene_path, scene) in scenes {
         let label = scene_label(scene, scene_path);
         let players = scene_players(scene, catalog);
-        // seat_gap: p1 and p3 placed, nobody in p2. A seat a `Spawn(seat:)` fills is not a gap; a seatless player takes the lowest gap itself.
-        if players.iter().all(|p| p.seat.is_some()) {
+        // missing_seat, the `Spawn` half: a seatless `Spawn` of a player prefab means p1, and this scene already places a player. A `Spawn` is not tied to
+        // one scene, so this is a project-wide guess and only a warning.
+        if !players.is_empty() {
+            for (src, prefab, _) in spawns.iter().filter(|(_, _, s)| s.is_none()) {
+                out.push(StrictWarning {
+                    source_file: (*src).to_string(),
+                    message: format!(
+                        "Spawn of player prefab {prefab:?} has no seat, and scene {label:?} already places a player; a Spawn without a seat means p1. Write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\" on the Spawn"
+                    ),
+                    kind: "missing_seat",
+                });
+            }
+        }
+        // seat_gap: p1 and p3 placed, nobody in p2. A seat a `Spawn(seat:)` fills is not a gap; a seatless player takes the lowest gap itself. A scene with
+        // no placed players has nothing to leave a gap in.
+        if !players.is_empty() && players.iter().all(|p| p.seat.is_some()) {
             let mut seats: std::collections::BTreeSet<u32> = players.iter().map(|p| p.slot).collect();
             seats.extend(spawns.iter().filter(|(_, _, s)| s.is_some()).map(|(_, _, s)| bar_slot(*s)));
             if let Some(&max) = seats.iter().next_back() {
@@ -1715,8 +1719,8 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "scene {label:?} fills seat {} but leaves {} empty; the viewports follow seat order, so a gap leaves a blank place. Fill the gap or move the player down",
-                            seat_text(max), gaps.join(", ")
+                            "scene {label:?} fills seat {} but leaves {} empty; the viewports stay next to each other, the viewport of the seat {} player is labelled {}, and a player who joins {} later lands in a later quadrant. Fill the gap or move the player down",
+                            seat_text(max), gaps.join(", "), seat_text(max), PlayerSlot(max).label(), gaps.join(", ")
                         ),
                         kind: "seat_gap",
                     });
@@ -1731,7 +1735,7 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "ActionBar {:?} has no seat: in a scene with {} players, so it belongs to p1; write seat: \"p1\" to say so, or give each player their own bar",
+                            "ActionBar {:?} has no seat in a scene with {} players, so it belongs to p1; write seat: \"p1\" to say so, or give each player their own bar",
                             bar.id, players.len()
                         ),
                         kind: "action_bar_without_seat",

@@ -83,7 +83,7 @@ fn minimal_player_config(gamepad_index: Option<usize>, slot: u32, bound_gamepad:
         nameplate_display_name: None,
         nameplate_override: None,
         hide_own_body: false,
-        seat: ironhold_core::schema::SeatRef::from_index(slot),
+        requested_seat: ironhold_core::schema::SeatRef::from_index(slot),
         slot,
         bound_gamepad,
         material: None,

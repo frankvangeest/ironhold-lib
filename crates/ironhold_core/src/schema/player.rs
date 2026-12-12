@@ -68,7 +68,7 @@ pub struct PlayerConfig {
     pub hide_own_body: bool,
     /// The seat the designer wrote on the scene entity or `Action::Spawn` (`seat: "p2"`), the *request*; `None` when none was written.
     /// The assignment site (`PlayerSlots`) turns it into `slot`.
-    pub seat: Option<crate::schema::seat::SeatRef>,
+    pub requested_seat: Option<crate::schema::seat::SeatRef>,
     /// The slot this player was **assigned** (`PlayerSlots`, S1a): decided when the spawn is collected or queued, never when it spawns. Starts at `0`
     /// in `assemble_player_config`; the assignment site overwrites it (explicit seats first, then seatless players take the lowest free seats).
     /// `spawn_player_entity_core` writes it as `PlayerSlot`, and `LocalSeat.local_index` equals it while every player is local.

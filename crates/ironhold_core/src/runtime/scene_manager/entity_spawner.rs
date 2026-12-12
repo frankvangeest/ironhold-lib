@@ -802,11 +802,11 @@ pub(crate) fn spawn_players_and_camera(
                 let layer = crate::capabilities::camera::ring_layer_for_player(pc.local_index());
                 if let Some(&other_index) = seen_layers.get(&layer) {
                     warn!(
-                        "Scene has `screen_layout: Split(own_viewport_only: true)`, but seat {} and seat {}                          both resolve to reserved layer {} (seat number % {}                          collides) — their rings/cameras will be indistinguishable from                          `own_viewport_only: false` for this pair; each will still see the                          other's ring. Use only the seats p1 to p{} to fix.",
-                        crate::capabilities::player::PlayerSlot(other_index).seat_name(),
-                        crate::capabilities::player::PlayerSlot(pc.local_index()).seat_name(),
-                        layer,
+                        "Scene has `screen_layout: Split(own_viewport_only: true)` and more than {} players, so seat {} and seat {} share ring layer {}: their rings and cameras cannot be told apart from `own_viewport_only: false` for this pair, and each still sees the other's ring. Use at most {} players.",
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
+                        crate::schema::seat_name(other_index),
+                        crate::schema::seat_name(pc.local_index()),
+                        layer,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                     );
                 }
@@ -1784,7 +1784,7 @@ pub(crate) fn assemble_player_config(
         movement: prefab.components.movement.clone(),
         spawn_id: spawn_id.to_string(),
         prefab_key: prefab_key.to_string(),
-        seat,
+        requested_seat: seat,
         slot: 0,
         bound_gamepad: None,
         hide_own_body,

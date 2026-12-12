@@ -26,5 +26,5 @@ pub use stats::{
     StatCatalog, StatDef, StatThreshold, ThresholdCondition, LiveStat, LoadedStats,
     ModifierDef, ModifierKind, StackRule, ActiveModifier, LoadedModifiers,
 };
-pub use seat::{SeatRef, MAX_SEATS};
+pub use seat::{seat_name, SeatRef, MAX_SEATS};
 pub use items::{ItemCatalog, ItemDef, ItemStack};

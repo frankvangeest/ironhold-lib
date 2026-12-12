@@ -258,11 +258,18 @@ pub fn spawn_scene_v2(
 
             let is_flycam = prefab.is_flycam();
             let is_player = prefab.is_player();
-            if entity_def.seat.is_some() && !is_player {
-                warn!(
-                    "entity '{}': `seat:` is only for a player (a prefab tagged \"player\"), and prefab '{}' is not one; the seat is ignored.",
-                    entity_def.id, entity_def.prefab
-                );
+            if let Some(seat) = entity_def.seat {
+                if !is_player {
+                    warn!(
+                        "entity '{}': seat: \"{seat}\" is only for a player (a prefab tagged \"player\"), and prefab '{}' is not one; the seat is ignored.",
+                        entity_def.id, entity_def.prefab
+                    );
+                } else if is_flycam {
+                    warn!(
+                        "entity '{}': seat: \"{seat}\" is ignored, because prefab '{}' is tagged both \"player\" and \"flycam\" and spawns as a flycam, not as a player.",
+                        entity_def.id, entity_def.prefab
+                    );
+                }
             }
 
             // Build transform early — needed before model lookup so flycam can early-out.
@@ -868,7 +875,7 @@ pub fn spawn_scene_v2(
         // and terrain-deferred players alike reserve here, before any of them spawns. Then ONE sort by seat, so everything downstream (the viewport order,
         // the camera tuning source `first`, the `Single` target, the terrain-deferred `PendingPlayerConfig`s) follows seat order, never `entities:` order.
         {
-            let requested: Vec<Option<u32>> = player_configs.iter().map(|pc| pc.seat.map(|s| s.index())).collect();
+            let requested: Vec<Option<u32>> = player_configs.iter().map(|pc| pc.requested_seat.map(|s| s.index())).collect();
             let assigned = params.replace.player_slots.reserve_scene(&requested, scene.terrain.is_some());
             for ((pc, (slot, how)), requested) in player_configs.iter_mut().zip(assigned).zip(requested) {
                 if let Some(msg) = crate::capabilities::player::seat_assignment_message(&format!("player '{}'", pc.spawn_id), requested, slot, how) {
@@ -879,6 +886,9 @@ pub fn spawn_scene_v2(
             player_configs.sort_by_key(|pc| pc.slot);
         }
 
+        for msg in action_bar_seat_warnings(scene, &player_configs.iter().map(|p| p.slot).collect::<Vec<_>>()) {
+            warn!("{msg}");
+        }
         warn_missing_player_stat_templates(scene, &player_configs);
         warn_gamepad_key_without_gamepad_index(scene, &player_configs);
         warn_duplicate_gamepad_index(scene, &player_configs);
@@ -1454,6 +1464,29 @@ fn warn_cross_bar_duplicate_keys(scene: &GameSceneV2) {
         }
         bar_index += 1;
     }
+}
+
+/// A scene that places players and has an `ActionBar` for a seat nobody sits in (and no `join_prefab_keys` entry can fill): that bar never fires. A scene with
+/// no placed player is skipped on purpose: its players come from `Action::Spawn`, which this load cannot see. Pure, so a test can read the texts.
+pub(crate) fn action_bar_seat_warnings(scene: &GameSceneV2, placed_slots: &[u32]) -> Vec<String> {
+    use crate::schema::scene_v2::UiNodeDef;
+    let mut out = Vec::new();
+    if placed_slots.is_empty() {
+        return out;
+    }
+    for el in walk_ui_nodes(&scene.ui) {
+        let UiNodeDef::ActionBar(bar) = el else { continue };
+        let Some(seat) = bar.seat else { continue };
+        let placed = placed_slots.contains(&seat.index());
+        let joinable = scene.join_prefab_keys.get(seat.index() as usize).is_some_and(|k| k.is_some());
+        if !placed && !joinable {
+            out.push(format!(
+                "ActionBar '{}' is for seat {seat} (seat: \"{seat}\"), but nobody is in seat {seat} in this scene and no join_prefab_keys entry can fill it, so this bar will not fire unless a Spawn puts a player there.",
+                bar.id
+            ));
+        }
+    }
+    out
 }
 
 /// Warns when the **same player** has 2+ `gamepad_key`-bound slots resolving to the same
@@ -3935,5 +3968,47 @@ mod tests {
         let mat = primitive_material(&p, None);
         assert!((mat.perceptual_roughness - 0.1).abs() < 1e-6);
         assert!((mat.metallic - 0.9).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod seat_warning_tests {
+    use super::*;
+
+    fn scene(ron_text: &str) -> GameSceneV2 {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(ron_text)
+            .expect("scene parses")
+    }
+
+    const BAR_P2: &str = r#"(schema_version: 2, entities: [], ui: [ActionBar((id: "bar", seat: "p2", slots: []))]"#;
+
+    #[test]
+    fn a_bar_for_a_seat_nobody_fills_warns_naming_the_seat() {
+        let s = scene(&format!("{BAR_P2})"));
+        let w = action_bar_seat_warnings(&s, &[0]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("ActionBar 'bar' is for seat p2") && w[0].contains("seat: \"p2\""), "{}", w[0]);
+    }
+
+    #[test]
+    fn a_placed_player_in_the_seat_silences_it() {
+        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[0, 1]).is_empty());
+    }
+
+    /// The seat fills later through `JoinPlayer`: a `join_prefab_keys` entry for p2 is enough, so no warning.
+    #[test]
+    fn a_seat_a_hot_join_can_fill_later_does_not_warn() {
+        let s = scene(&format!(r#"{BAR_P2}, join_prefab_keys: [None, Some("hero")])"#));
+        assert!(action_bar_seat_warnings(&s, &[0]).is_empty());
+        let no_entry = scene(&format!(r#"{BAR_P2}, join_prefab_keys: [None, None])"#));
+        assert_eq!(action_bar_seat_warnings(&no_entry, &[0]).len(), 1, "an entry-less join slot cannot fill it");
+    }
+
+    /// A scene that places no player (its players come from `Spawn`) is not judged here.
+    #[test]
+    fn a_scene_without_placed_players_is_skipped() {
+        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[]).is_empty());
     }
 }
