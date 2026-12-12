@@ -276,7 +276,7 @@ _Used in: `SceneEntityDef.seat`, `Action::Spawn.seat`, `ActionBar.seat`, `Action
 
 A **seat** is a player's place at the table: `"p1"`, `"p2"`, `"p3"` or `"p4"` (at most 4 local players). You name the seat a player takes, and everything that belongs to one player (their viewport, their action bar, their camera actions, their corner label) names the same seat. Seats never change by themselves: p2 stays p2 whatever order the entities are listed in.
 
-RON always writes the seat in lowercase, `"p2"`. The screen shows it as `P2` (the corner label of a split-screen viewport). Anything else (`"P2"`, `"p0"`, `"p5"`, `"2"`) is a parse error that says what to write.
+RON always writes the seat as a quoted lowercase string, `"p2"` (never `p2` or `2` without quotes). The screen shows it as `P2` (the corner label of a split-screen viewport). Anything else (`"P2"`, `"p0"`, `"p5"`, `"2"`) is a parse error that says what to write.
 
 Viewports follow seat order, not the order of `entities:`: p1 is the left (or top) viewport, p2 the next, and so on. The player in the lowest seat (p1 in any normal scene) also supplies the camera tuning (the prefab's `camera:` block) and is the target of a `Single` layout.
 
@@ -305,17 +305,17 @@ SetCameraMode(mode: "topdown", seat: "p2")
 | Where | `seat:` left out means | Why |
 |---|---|---|
 | Scene entity (`entities:`) | The lowest free seat. Every player with an explicit `seat:` is placed first, then players without one fill the lowest seats still free. The engine warns only when such a player ends up anywhere but p1, so a one-player scene without `seat:` stays silent. `ironhold validate` reports `missing_seat` (an error) as soon as a scene has two or more players and one of them has no `seat:` | A scene is a fixed cast, so "who is p2" should be written down. With one player there is nothing to mix up. |
-| `Spawn` | p1. The spawn is **refused** (with a warning, nothing appears) when that seat is already filled, also by a `Spawn` earlier in the same action list; `Despawn` the old player first | A runtime spawn is usually a character select or a respawn, which replaces the one player. It never moves to another seat by itself, because that would hide a wrong seat. |
-| `ActionBar` | p1 (a player with no seat at all also counts as p1) | A single-player bar needs no seat. In a scene with two or more players, `ironhold validate --strict` warns (`action_bar_without_seat`) in case the bar was meant for someone else. |
-| `CameraShake`, `SetCameraMode` | Every camera in the scene | A shake or a camera switch is usually for the whole scene. Name a seat to affect only that player's viewport (nothing happens, with a warning, if nobody holds that seat). |
+| `Spawn` | p1. The spawn is **refused** (with a warning, nothing appears) when that seat is already filled, also by a `Spawn` earlier in the same action list; `Despawn` the old player first. `ironhold validate --strict` warns (`missing_seat`) about a `Spawn` of a player without a seat when a scene already places a player | A runtime spawn is usually a character select or a respawn, which replaces the one player. It never moves to another seat by itself, because that would hide a wrong seat. |
+| `ActionBar` | p1 (a bar without a seat belongs to the player in seat p1) | A single-player bar needs no seat. In a scene with two or more players, `ironhold validate --strict` warns (`action_bar_without_seat`) in case the bar was meant for someone else. |
+| `CameraShake`, `SetCameraMode` | Every camera in the scene | A shake or a camera switch is usually for the whole scene. Left out, `CameraShake` shakes every orbit or shared camera, and `SetCameraMode` switches every camera except a shared (`Shared`) camera, which cannot be switched. Name a seat to affect only that player's viewport (nothing happens, with a warning, if nobody is in that seat in the scene). |
 
 Note the difference in the last row: for an `ActionBar` the missing seat means p1, for camera actions it means everybody.
 
-**Two players, one seat.** Give each player their own seat. If two entities in a scene ask for the same seat, `ironhold validate` reports `duplicate_seat` (an error). At run time the first one keeps the seat, the later one takes the lowest free seat instead, and the console warns `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat:.` Its label, bar and camera actions then follow the new seat, not the one you wrote.
+**Two players, one seat.** Give each player their own seat. If two entities in a scene ask for the same seat, `ironhold validate` reports `duplicate_seat` (an error). At run time the first one keeps the seat, the later one takes the lowest free seat instead, and the console warns `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat.` Its label, bar and camera actions then follow the new seat, not the one you wrote.
 
 **Ties go by seat.** When two players are equally near, p1 comes before p2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates, and the order simultaneous interact presses are handled in (both players act).
 
-**Seat gaps.** Players in p1 and p3 with nobody in p2 leave a blank place in the viewport order; `ironhold validate --strict` warns (`seat_gap`). A seat that a `Spawn(seat: ..)` fills later does not count as a gap.
+**Seat gaps.** Players in p1 and p3 with nobody in p2 still get adjacent viewports (the second one is labelled P3), and a player who joins seat p2 later lands in the third quadrant; `ironhold validate --strict` warns (`seat_gap`) for a scene that places players. A seat that a `Spawn(seat: ..)` fills later does not count as a gap.
 
 A `seat:` on a prefab that is not tagged `"player"` is an `ironhold validate` error (`seat_on_non_player`) and ignored at run time with a warning. Seat checks are listed in [15_authoring_tools.md](15_authoring_tools.md) under "Players, items and dialogue" (`duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`) and the strict-only checks (`seat_gap`, `action_bar_without_seat`).
 
@@ -658,9 +658,7 @@ all today (blank legacy vars, no replacement) — a known Phase 1 gap, not yet b
 scenes are unaffected** — the vars keep populating exactly as before.
 
 **Only the primary player's selection drives `state_machine.ron`/behavior `do_actions`
-through the shared pipeline.** The player in seat p1 (or a player with no seat at all — a case only reachable via the
-terrain-deferred or character-select spawn paths, since neither currently spawns primitive-shaped
-players; every player spawned via the ordinary scene-load path, GLB or primitive, gets a seat) is "primary". `{target}`
+through the shared pipeline.** The player in seat p1 is "primary". `{target}`
 substitution in `state_machine.ron`/behaviors still resolves against the
 primary player's target only — a second (or third, or fourth) player's selection drives their own
 visual feedback (ring, HUD readout) but has no effect on those global `do_actions`.
@@ -1167,7 +1165,7 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > copy the pairing from `action_bar_p1`/`action_bar_p2` there and `player_p1_split`/
 > `player_p2_split` in `prefabs/prefabs.ron`:
 > ```ron
-> // prefabs.ron — the player placed in seat p2 reads from gamepad slot 1 (pad numbering is
+> // prefabs.ron — the player placed in seat p2 reads from gamepad number 1 (pad numbering is
 > // independent of the seat — with a single controller attached, use gamepad_index: 0 instead)
 > "player_p2": (
 >   kind: Actor,
@@ -3311,7 +3309,7 @@ explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing join
    seat number wrong and a joiner silently lands on an existing player's position instead of
    their own. Falls back to the primary player's current position + a small
    `(1.5 * (seat number - 1), 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
-   this at design time for every reachable `join_prefab_keys` slot — a missing `player_{N}_start`
+   this at design time for every reachable `join_prefab_keys` entry — a missing `player_{N}_start`
    is a hard error, not just a runtime fallback discovered during a playtest.
 
 Typically bound via a scene-scoped key and a binding:
@@ -3339,7 +3337,7 @@ scene_key_bindings: {
 > **`SetEntityVisible` only works on spawned 3D entities, not on `ui:` nodes** — UI nodes are never registered in
 > the spawn registry. To hide a "press to join" prompt when the lobby fills, give the `Label` an `id` and bind
 > `( event: "coop.lobby_full", do_actions: [SetUiVisible(id: "join_prompt", visible: false)] )` (see
-> [`SetUiVisible`](#setuivisible)). `room8.scene.ron` does this. If no free slot has an entry from the moment the scene loads, `coop.lobby_full` never fires (it fires only after a join).
+> [`SetUiVisible`](#setuivisible)). `room8.scene.ron` does this. If no free seat has an entry from the moment the scene loads, `coop.lobby_full` never fires (it fires only after a join).
 
 A full working example (2-player start, grows to 4 via hot-join) lives in
 `assets/projects/local_coop_demo/scenes/room8.scene.ron`.
@@ -3487,7 +3485,7 @@ Events emitted:
 
 **Hidden NPCs.** An NPC hidden with `SetEntityVisible(visible: false)` stands still and ignores the hits, `npc.dead` and `npc.revive` signals sent to it while hidden; NPCs still detect a player who is hidden this way. See the `SetEntityVisible` row under Actions for the trap (a hidden NPC cannot leave its attack state). An NPC whose model is still loading is not hidden in this sense: it acts at once, and on a slow load it can miss its first `npc.player_reached`.
 
-**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the the lower seat wins (p1 before p2), here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
+**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the lower seat wins (p1 before p2), here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
 
 **`NpcDef` fields** (`components.npc`):
 

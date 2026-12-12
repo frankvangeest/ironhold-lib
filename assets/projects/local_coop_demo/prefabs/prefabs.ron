@@ -335,9 +335,9 @@
     // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
     // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
     // for the shared camera the tuning comes from the player in seat p1 (the scene entity's `seat:`).
-    // The seat is written on the scene entity, not on the prefab, and the engine stores it on the player
-    // as its `PlayerSlot`, read by the split-screen "P{n}" corner HUD label, per-player targeting
-    // (which player is "primary") and per-player `ActionBar(seat: "p2")` bars (see room3.scene.ron).
+    // The seat is written on the scene entity, not on the prefab. It decides the player's number on the
+    // split-screen corner label ("P1", "P2", ...), which player is the primary one for targeting, and
+    // which player a per-seat `ActionBar(seat: "p2")` belongs to (see room3.scene.ron).
     "player_p1": (
       kind: Actor,
       model: "character_male",

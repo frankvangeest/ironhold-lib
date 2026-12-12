@@ -63,9 +63,8 @@
       ),
     ),
 
-    // Split-screen is the `screen_layout` field above, not this prefab. player_p1_camera_switch
-    // is seat p1. This is
-    // the player Action::SetCameraMode(seat: "p1") retargets.
+    // Split-screen is the `screen_layout` field above, not this prefab. This player (player_p1_camera_switch)
+    // sits in seat p1, the one Action::SetCameraMode(seat: "p1") retargets.
     (
       id: "player_01",
       prefab: "player_p1_camera_switch",

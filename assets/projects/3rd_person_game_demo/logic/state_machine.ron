@@ -91,6 +91,8 @@
                 ( event: "ui.button_pressed:quit",       do_actions: [ Quit ] ),
                 // Fallback: main scene loaded directly (e.g. browser screenshot test bypassing
                 // character select). Spawn the male character so the scene is never playerless.
+                // `seat: "p1"` says which player this is; it is the default, written out here so the
+                // example shows it (a second player would be `seat: "p2"`).
                 ( event: "scene.ready:main", do_actions: [
                     Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
@@ -134,6 +136,7 @@
             exit_actions: [],
             on: [
                 ( event: "scene.ready:main", do_actions: [
+                    // The chosen character takes seat p1 (the first player).
                     Spawn(prefab: "player_male", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
             ],
@@ -144,6 +147,7 @@
             exit_actions: [],
             on: [
                 ( event: "scene.ready:main", do_actions: [
+                    // The chosen character takes seat p1 (the first player).
                     Spawn(prefab: "player_female", id: "player_01", spawn_point: "player_start", seat: "p1"),
                 ]),
             ],
