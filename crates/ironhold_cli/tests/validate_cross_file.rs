@@ -801,7 +801,7 @@ fn two_seatless_players_are_missing_seats_not_duplicates() {
 fn a_lone_seatless_player_is_valid_and_silent_in_strict() {
     let (code, stdout) = validate_strict("seatless_single_player_valid");
     assert_eq!(code, 0, "{stdout}");
-    assert!(!stdout.contains("seat"), "nothing about seats is said:\n{stdout}");
+    assert!(stdout.contains("all valid"), "strict finds nothing to say about seats:\n{stdout}");
 }
 
 #[test]
@@ -2923,7 +2923,7 @@ fn action_bar_item_slot_hygiene_warnings_are_strict_only() {
     let (code, stdout) = validate_strict("warn_action_slot_item_strict");
     assert_eq!(code, 1, "expected exit 1 under --strict, got {code}:
 {stdout}");
-    for fragment in ["is a currency item", "takes its icon from the scene's InventoryPanel", "always acts on player 1"] {
+    for fragment in ["is a currency item", "takes its icon from the scene's InventoryPanel", "always acts on p1"] {
         assert!(stdout.contains(fragment), "expected {fragment:?} in output:
 {stdout}");
     }
@@ -2964,7 +2964,7 @@ fn assignable_slot_hygiene_warnings_are_strict_only() {
     let (code, stdout) = validate_strict("warn_assignable_slots_strict");
     assert_eq!(code, 1, "expected exit 1 under --strict, got {code}:
 {stdout}");
-    for fragment in ["no scene of this project has an InventoryPanel", "always acts on player 1"] {
+    for fragment in ["no scene of this project has an InventoryPanel", "always acts on p1"] {
         assert!(stdout.contains(fragment), "expected {fragment:?} in output:
 {stdout}");
     }

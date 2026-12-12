@@ -12,17 +12,6 @@
                 height: 1.8,
             ),
         ),
-        "coop_player_b": (
-            kind: Primitive,
-            shape: Cuboid,
-            components: (
-                tags: ["player"],
-            ),
-            primitive: (
-                radius: 0.4,
-                height: 1.8,
-            ),
-        ),
         "crate": (
             kind: Primitive,
             shape: Cuboid,

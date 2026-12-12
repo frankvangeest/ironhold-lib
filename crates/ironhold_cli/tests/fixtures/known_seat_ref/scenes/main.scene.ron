@@ -28,7 +28,7 @@
             id: "bar_p2",
             seat: "p2",
             slots: [
-                (key: "KeyQ", do_actions: [Log("x")]),
+                (key: "KeyE", do_actions: [Log("x")]),
             ],
         )),
     ],

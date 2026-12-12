@@ -437,4 +437,24 @@ mod tests {
         assert_eq!(rewrite_target(Action::CloseContainer, "x"), Action::CloseContainer);
         assert_eq!(rewrite_self(Action::JoinPlayer, "x"), Action::JoinPlayer);
     }
+
+    /// A rewrite rebuilds the `Spawn`, `CameraShake` and `SetCameraMode` variants field by field: a field left out of the rebuild would silently drop the
+    /// designer's `seat:` (the player would spawn into p1). Both rewrites keep it.
+    #[test]
+    fn rewrite_self_and_rewrite_target_keep_the_seat() {
+        let seat = crate::schema::SeatRef::from_index(2);
+        assert!(seat.is_some());
+        let spawn = Action::Spawn {
+            prefab: "hero".to_string(), id: Some("{self}_hero".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat,
+        };
+        for rewritten in [rewrite_self(spawn.clone(), "p"), rewrite_target(spawn.clone(), "p")] {
+            assert!(matches!(rewritten, Action::Spawn { seat: s, .. } if s == seat), "Spawn keeps its seat: {rewritten:?}");
+        }
+        let shake = Action::CameraShake { duration_secs: 0.3, intensity: 0.1, seat };
+        let mode = Action::SetCameraMode { mode: "m".to_string(), seat };
+        for action in [shake, mode] {
+            assert_eq!(rewrite_self(action.clone(), "p"), action);
+            assert_eq!(rewrite_target(action.clone(), "p"), action);
+        }
+    }
 }

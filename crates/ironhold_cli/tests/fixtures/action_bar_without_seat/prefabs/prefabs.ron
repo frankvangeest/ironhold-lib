@@ -23,13 +23,5 @@
                 height: 1.8,
             ),
         ),
-        "crate": (
-            kind: Primitive,
-            shape: Cuboid,
-            primitive: (
-                radius: 0.4,
-                height: 1.0,
-            ),
-        ),
     },
 )
