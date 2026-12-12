@@ -757,8 +757,8 @@ fn duplicate_seat_is_an_error_without_strict() {
     let (code, stdout) = validate("duplicate_seat_same_scene");
     assert_eq!(code, 1, "two explicit equal seats are a hard error:\n{stdout}");
     assert!(
-        stdout.contains("duplicate_seat") && stdout.contains("seat \"p1\" is filled twice") && stdout.contains("player_01") && stdout.contains("player_02")
-            && stdout.contains("give each seat one occupant"),
+        stdout.contains("duplicate_seat") && stdout.contains("two players in scene") && stdout.contains("ask for seat p1") && stdout.contains("player_01") && stdout.contains("player_02")
+            && stdout.contains("give each player its own seat"),
         "expected the seat, both entity ids and the fix in output:\n{stdout}"
     );
 }
@@ -782,7 +782,7 @@ fn missing_seat_on_the_second_player_is_an_error() {
     let (code, stdout) = validate("missing_seat_second_player");
     assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("missing_seat") && stdout.contains("has 2 players") && stdout.contains("player_02 has no seat:") && !stdout.contains("player_01 has no seat"),
+        stdout.contains("missing_seat") && stdout.contains("has 2 players") && stdout.contains("player_02 has no seat") && !stdout.contains("player_01 has no seat"),
         "expected the scene, the player count and only the seatless entity in output:\n{stdout}"
     );
 }
@@ -792,7 +792,7 @@ fn missing_seat_on_the_second_player_is_an_error() {
 fn two_seatless_players_are_missing_seats_not_duplicates() {
     let (code, stdout) = validate("missing_seat_two_seatless");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("player_01 has no seat:") && stdout.contains("player_02 has no seat:"), "{stdout}");
+    assert!(stdout.contains("player_01 has no seat") && stdout.contains("player_02 has no seat"), "{stdout}");
     assert!(!stdout.contains("duplicate_seat"), "{stdout}");
 }
 
@@ -815,7 +815,7 @@ fn a_seat_on_a_prop_is_an_error() {
 fn an_action_bar_for_a_seat_nobody_fills_is_an_error_and_a_filled_seat_passes() {
     let (code, stdout) = validate("unknown_seat_ref");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("unknown_seat_ref") && stdout.contains("bar_p2") && stdout.contains("\"p2\""), "{stdout}");
+    assert!(stdout.contains("unknown_seat_ref") && stdout.contains("bar_p2") && stdout.contains("for seat p2"), "{stdout}");
     let (code, stdout) = validate_strict("known_seat_ref");
     assert_eq!(code, 0, "bars for filled seats pass:\n{stdout}");
 }
@@ -826,7 +826,45 @@ fn a_seat_gap_is_a_strict_warning_only() {
     assert_eq!(code, 0, "a gap is only a strict warning:\n{stdout}");
     let (code, stdout) = validate_strict("seat_gap");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("seat_gap") && stdout.contains("p3") && stdout.contains("p2"), "{stdout}");
+    assert!(stdout.contains("seat_gap") && stdout.contains("p3") && stdout.contains("p2") && stdout.contains("labelled P3") && !stdout.contains("blank"), "{stdout}");
+}
+
+#[test]
+fn passing_twins_of_the_seat_checks_exit_0_even_strict() {
+    for fixture in [
+        "seat_on_player_valid",                         // seat only on players, a prop without one
+        "seat_gap_filled_by_spawn",                     // p1 and p3 placed, a Spawn(seat: "p2") fills the gap
+        "seat_gap_scene_without_players",               // no placed player: nothing to leave a gap in
+        "action_bar_single_player_without_seat_valid",  // one player, a bar without a seat
+    ] {
+        let (code, stdout) = validate_strict(fixture);
+        assert_eq!(code, 0, "{fixture} must pass --strict, got {code}:
+{stdout}");
+    }
+}
+
+/// The `Spawn` half of `missing_seat` is a `--strict` warning only (a `Spawn` is not tied to one scene); the scene-placed half is an error.
+#[test]
+fn a_seatless_spawn_of_a_player_next_to_a_placed_player_is_a_strict_warning_only() {
+    let (code, stdout) = validate("missing_seat_spawn_strict");
+    assert_eq!(code, 0, "an error would be a false positive across scenes:
+{stdout}");
+    let (code, stdout) = validate_strict("missing_seat_spawn_strict");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("coop_player_b") && stdout.contains("has no seat") && stdout.contains("means p1"), "{stdout}");
+}
+
+/// `player_index` in a prefab and `owner_player` in a state machine are parse errors that carry the removal hint (the CLI prints it in every file kind).
+#[test]
+fn the_removed_seat_fields_get_their_hint_in_the_cli() {
+    let (code, stdout) = validate("removed_player_index_hint");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("prefabs/prefabs.ron") && stdout.contains("Unexpected field named `player_index`"), "{stdout}");
+    assert!(stdout.contains("player_index was removed: write seat:") && stdout.contains("docs/20_data_formats.md, Players and seats"), "{stdout}");
+    let (code, stdout) = validate("removed_owner_player_hint");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("logic/state_machine.ron") && stdout.contains("Unexpected field named `owner_player`"), "{stdout}");
+    assert!(stdout.contains("owner_player was renamed seat:"), "{stdout}");
 }
 
 #[test]

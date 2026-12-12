@@ -1577,11 +1577,11 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
         for e in &scene.entities {
             let Some(prefab) = catalog.prefabs.get(&e.prefab) else { continue };
             if let Some(seat) = e.seat {
-                if !prefab.is_player() {
+                if !prefab.is_player() || prefab.is_flycam() {
                     errors.push(CrossFileError {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "entity {:?} has seat: \"{seat}\", but prefab {:?} is not a player (no `tags: [\"player\"]`); a seat belongs on a player. Remove the seat or tag the prefab",
+                            "entity {:?} has seat: \"{seat}\", but prefab {:?} is not a player (no `tags: [\"player\"]`); a seat belongs on a player (a prefab tagged both \"player\" and \"flycam\" spawns as a flycam). Remove the seat: or fix the tags",
                             e.id, e.prefab
                         ),
                         error_type: "seat_on_non_player",

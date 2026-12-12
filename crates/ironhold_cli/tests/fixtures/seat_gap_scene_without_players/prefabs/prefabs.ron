@@ -1,0 +1,20 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "coop_player_a": (
+            kind: Actor,
+            model: "hero_model",
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "crate": (
+            kind: Primitive,
+            shape: Cuboid,
+            primitive: (
+                radius: 0.4,
+                height: 1.0,
+            ),
+        ),
+    },
+)
