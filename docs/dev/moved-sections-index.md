@@ -61,7 +61,7 @@ On 2026-10-08 the 1,752-line `crates/ironhold_core/src/CLAUDE.md` was split by d
 | `b:144` | 144-187 | `{new_id}` semantics, collisions, resolved at executor | `runtime/scene_manager/CLAUDE.md` |
 | `b:188` | 188-189 | `{target}` substitution via `CurrentTarget` | `runtime/scene_manager/CLAUDE.md` |
 | `b:190` | 190-205 | Per-player targeting Phase 1: `PlayerTarget` vs `CurrentTarget` | [`docs/dev/action-bar-input-routing.md`](action-bar-input-routing.md) |
-| `b:206` | 206-246 | Per-player action bars Phase 2: `owner_player`, `owns_slot`, cost pool | [`docs/dev/action-bar-input-routing.md`](action-bar-input-routing.md) |
+| `b:206` | 206-246 | Per-player action bars Phase 2: bar `seat` (was `owner_player`), `owns_slot`, cost pool | [`docs/dev/action-bar-input-routing.md`](action-bar-input-routing.md) |
 | `b:247` | 247-255 | `action_bar_input_system` requires `PlayerTarget` on every `CharacterC | `capabilities/CLAUDE.md`; `runtime/scene_manager/CLAUDE.md` |
 | `b:256` | 256-283 | Gamepad-routed action-bar slots (`gamepad_key`, `BoundGamepad`) | [`docs/dev/action-bar-input-routing.md`](action-bar-input-routing.md) |
 | `b:284` | 284 | Mouse-click action-bar slots (`Option<Ref<Interaction>>`, `InspectorEn | `capabilities/CLAUDE.md`; [`docs/dev/action-bar-input-routing.md`](action-bar-input-routing.md) |
@@ -73,7 +73,7 @@ On 2026-10-08 the 1,752-line `crates/ironhold_core/src/CLAUDE.md` was split by d
 | `b:396` | 396-405 | Orbit camera / ring layer assignment | [`docs/dev/split-screen-cameras-and-widgets.md`](split-screen-cameras-and-widgets.md) |
 | `b:406` | 406-413 | Party camera must carry `all_ring_layers()` | `capabilities/CLAUDE.md` |
 | `b:414` | 414-423 | `TargetRingVisibilityMode` lifecycle | [`docs/dev/split-screen-cameras-and-widgets.md`](split-screen-cameras-and-widgets.md) |
-| `b:424` | 424-431 | Warnings: `player_index` collision, non-hot-join Spawn | cut (derivable or duplicate; text archived in the owning plan) |
+| `b:424` | 424-431 | Warnings: seat collision (was `player_index`), non-hot-join Spawn | cut (derivable or duplicate; text archived in the owning plan) |
 | `b:433` | 433-437 | `pipeline_warmup_system` doesn't touch RenderLayers | `capabilities/CLAUDE.md` |
 | `b:439` | 439-444 | Light visibility intersects light RenderLayers (shadowless lit mesh) | `capabilities/CLAUDE.md` |
 | `b:446` | 446-450 | "Reader-facing entry points" for the ring feature | cut (derivable or duplicate; text archived in the owning plan) |
@@ -144,7 +144,7 @@ On 2026-10-08 the 1,752-line `crates/ironhold_core/src/CLAUDE.md` was split by d
 | `b:1511` | 1511-1528 | Split-screen player HUD labels (P{n}) | [`docs/dev/split-screen-cameras-and-widgets.md`](split-screen-cameras-and-widgets.md) |
 | `b:1530` | 1530-1574 | Gamepad routing: `BoundGamepad`, `claimed` invariant | [`docs/dev/gamepad-routing.md`](gamepad-routing.md); `capabilities/CLAUDE.md`; `runtime/CLAUDE.md` |
 | `b:1576` | 1576-1587 | Gamepad button/axis RON mapping, parity gap | [`docs/dev/gamepad-routing.md`](gamepad-routing.md) |
-| `b:1589` | 1589-1604 | Duplicate `gamepad_index`/`player_index` validation scope | `schema/CLAUDE.md` |
+| `b:1589` | 1589-1604 | Duplicate `gamepad_index`/seat (`duplicate_seat`, was `player_index`) validation scope | `schema/CLAUDE.md` |
 | `b:1606` | 1606-1636 | Gamepad-triggered hot join: `PendingJoinGamepad` | [`docs/dev/gamepad-routing.md`](gamepad-routing.md); `runtime/CLAUDE.md`; `runtime/scene_manager/CLAUDE.md` |
 | `b:1638` | 1638-1644 | View-box clamp | `capabilities/CLAUDE.md` |
 | `b:1646` | 1646-1655 | Spawn queue: `SPAWNS_PER_FRAME = 2` | `runtime/scene_manager/CLAUDE.md` |

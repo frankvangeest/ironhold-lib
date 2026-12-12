@@ -38,7 +38,7 @@ A slot click is a third fire source in `action_bar_input_system` (a tick system)
 (`action_bar_click_capture_system`): `i.is_changed() && *i == Interaction::Pressed` on `Ref<Interaction>` (the `Ref` change flag is the edge detector), recorded in
 `SimInput` as `(bar id, slot key)` (cleared after every active tick and by a Replace load); the capture applies the inspector, assign-mode and mouse-button-slot
 checks and keeps running while the clock is held, so a slot still `Pressed` after Resume does not fire. Click and key collapse into one `keyboard_fired`
-decision (a click plus a key on one frame activates once), and a click acts for the slot's own `owner_player` whichever viewport the cursor is in. In tests, write `Interaction::Pressed` once after a warm-up update, never every frame.
+decision (a click plus a key on one frame activates once), and a click acts for the bar's own `seat` (`ActionSlotUi.owner_slot`) whichever viewport the cursor is in. In tests, write `Interaction::Pressed` once after a warm-up update, never every frame.
 
 <!-- b:323 -->
 ## The bag slot menu (`slot_menu.rs`, item system S4)

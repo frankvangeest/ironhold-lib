@@ -69,14 +69,24 @@ meant to affect rendering or visuals must be forwarded the same way, for GLB and
 player-construction sites in `docs/dev/player-spawn-sites.md`).
 
 <!-- b:1589 -->
-## Duplicate `gamepad_index` / `player_index` checks are scoped to `entities:` on purpose
+## Duplicate `gamepad_index` / seat checks are scoped to `entities:` on purpose
 
 Do not widen them. `warn_duplicate_gamepad_index` (`scene_loader.rs`) and the matching `ironhold_cli validate`
 error cover only the scene's instantiated `entities:`, not the prefab catalog: `local_coop_demo` legitimately
 reuses a `gamepad_index` across rooms' player variants that are never co-instantiated. The sibling
-`duplicate_player_index` (`validate --strict`) is also `entities:`-only and is deliberately not extended to
-`join_prefab_keys`: `Action::JoinPlayer` overwrites a hot-joined player's `player_index` with the join slot, so a
-join prefab's authored value is dead data and checking it would false-positive on prefabs reused across slots.
+`duplicate_seat` (a `validate` error since S1b-1a; it replaced the strict-only `duplicate_player_index`) is also `entities:`-only
+(two explicit equal `seat:` values) and is deliberately not extended to `join_prefab_keys`: `Action::JoinPlayer` gives a hot-joined player the
+join seat itself, so a join prefab has no seat of its own to collide and checking it would false-positive on prefabs reused across seats.
+`missing_seat` (2+ players, one without `seat:`) is the separate check for the seatless case and also counts a seatless `Spawn` of a player prefab.
+
+## Seats are `SeatRef` and the designer text says "seat p2", never "slot" or a number
+
+`seat:` (`schema/seat.rs`, `SeatRef`, `"p1"` to `"p4"`, lowercase, exact) is the only way RON names a player; `player_index` and `owner_player` are
+removed (`deny_unknown_fields` plus the `SEAT_HINTS` table in `runtime/scene_manager/load_failure.rs` turn a leftover into a hint naming `seat:`).
+`MAX_SEATS` is the one constant `capabilities::camera::MAX_SPLIT_PLAYERS` aliases, so the seat names and the split cap cannot drift. Every
+designer-visible message (warning, `validate` message, doc) says "seat p2": use `PlayerSlot::seat_name()` and `seat_assignment_message`
+instead of formatting a slot number. A new removed field that must keep a hint goes in `SEAT_HINTS` keyed on the unique `outer` struct or
+action-variant name (a test checks the names stay unique).
 
 <!-- b:769 -->
 ## `ProjectConfig.max_frame_delta_secs`

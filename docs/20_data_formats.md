@@ -176,7 +176,7 @@ File extension must be `.scene.ron`.
 | `show_nameplates` | `bool` | Enable the nameplate system for NPCs/props in this scene. Default: `false`. When `true`, entities tagged at spawn time display a floating name + pixel stat-bar widget above them. Individual prefabs can override this per-entity via `PrefabDef.nameplate`. Does **not** govern the player's own nameplate — see `show_player_nameplate` below. |
 | `nameplate_options` | `Option<NameplateOptionsDef>` | Scene-wide nameplate display configuration. Cosmetic fields (offset, font, colors, bars) apply regardless of `show_nameplates`/`show_player_nameplate`; `faction_filter` only matters when `show_nameplates: true`. Omit to use all defaults. See [Nameplate system](#nameplate-system-nameplateoptionsdef-) below. |
 | `max_view_box` | `Option<(f32,f32,f32,f32)>` | Hard XZ movement boundary `(min_x, min_z, max_x, max_z)` in world units. Every player's position is clamped inside this box each physics tick (vertical movement/jumping is unaffected); velocity on the clamped axis is zeroed so the player doesn't jitter against the edge. Intended for local co-op scenes with a shared camera, so players can't wander out of frame — but works for any scene. Omit to disable (most scenes have no boundary). |
-| `join_prefab_keys` | `Vec<Option<String>>` | Player prefab per seat, indexed by `player_index` (P1 = `0`), for `Action::JoinPlayer` hot-join; a joiner takes the lowest free number **that has an entry** here. See [Local co-op hot join](#local-co-op-hot-join) below. |
+| `join_prefab_keys` | `Vec<Option<String>>` | Player prefab per seat, in seat order (the first entry is p1, the second p2, ...), for `Action::JoinPlayer` hot-join; a joiner takes the lowest free seat **that has an entry** here. See [Local co-op hot join](#local-co-op-hot-join) below. |
 
 **Example:**
 ```ron
@@ -248,6 +248,7 @@ Each entry in the `entities` list places one prefab instance into the scene.
 | `prefab` | `String` | required | Key into `PrefabCatalog.prefabs` |
 | `transform` | `SceneTransformV2` | `()` | Position, rotation, and scale. All sub-fields optional; defaults to origin, no rotation, scale `(1,1,1)`. |
 | `label` | `Option<EntityLabelDef>` | `None` | Floating text annotation above the entity. See [Label depth scaling](#label-depth-scaling-labeldepthscaledef) for per-label `depth_scale` options. |
+| `seat` | `Option<SeatRef>` | `None` | Which seat this player takes: `"p1"` to `"p4"`, lowercase. Only for a prefab tagged `"player"` (on any other prefab it is an `ironhold validate` error, `seat_on_non_player`, and the engine ignores it with a warning). Left out means the lowest free seat; write it on every player in a scene with two or more. See [Players and seats](#players-and-seats). |
 | `stat_overrides` | `Map<String, f32>` | `{}` | Override the initial value for named stats from the prefab's `stat_templates`. Keys are stat names; unknown keys log a warning. `min`/`max`/`regen`/`thresholds` are unchanged — only the starting value differs. |
 
 **`stat_overrides` example** — place a wounded enemy and an inactive shrine from the same prefabs, without forking them:
@@ -268,6 +269,68 @@ entities: [
 ```
 
 > **Note:** `stat_overrides` only applies to scene-placed entities. Dynamically spawned entities via `Action::Spawn` always start at the template `base` value.
+
+### Players and seats
+
+_Used in: `SceneEntityDef.seat`, `Action::Spawn.seat`, `ActionBar.seat`, `Action::CameraShake.seat`, `Action::SetCameraMode.seat`_
+
+A **seat** is a player's place at the table: `"p1"`, `"p2"`, `"p3"` or `"p4"` (at most 4 local players). You name the seat a player takes, and everything that belongs to one player (their viewport, their action bar, their camera actions, their corner label) names the same seat. Seats never change by themselves: p2 stays p2 whatever order the entities are listed in.
+
+RON always writes the seat in lowercase, `"p2"`. The screen shows it as `P2` (the corner label of a split-screen viewport). Anything else (`"P2"`, `"p0"`, `"p5"`, `"2"`) is a parse error that says what to write.
+
+Viewports follow seat order, not the order of `entities:`: p1 is the left (or top) viewport, p2 the next, and so on. The player in the lowest seat (p1 in any normal scene) also supplies the camera tuning (the prefab's `camera:` block) and is the target of a `Single` layout.
+
+```ron
+// scene.ron: two players, each with a seat; their bars name the same seats
+entities: [
+    (id: "player_01", prefab: "hero_blue",     seat: "p1", transform: (translation: (-2.0, 0.0, 0.0))),
+    (id: "player_02", prefab: "heroine_pink",  seat: "p2", transform: (translation: ( 2.0, 0.0, 0.0))),
+],
+ui: [
+    ActionBar((id: "bar_p1", seat: "p1", position: (200.0, 560.0), slots: [(key: "KeyG", do_actions: [/* ... */])])),
+    ActionBar((id: "bar_p2", seat: "p2", position: (900.0, 560.0), slots: [(key: "KeyL", do_actions: [/* ... */])])),
+],
+```
+
+```ron
+// logic/state_machine.ron: a character-select screen puts the chosen hero into seat p1
+Spawn(prefab: "player_male", id: "player_01", spawn_point: "start", seat: "p1")
+// camera actions can target one seat
+CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "p2")
+SetCameraMode(mode: "topdown", seat: "p2")
+```
+
+**What "left out" means.** A seat is optional everywhere, but each place reads a missing `seat:` differently, because each has a different job:
+
+| Where | `seat:` left out means | Why |
+|---|---|---|
+| Scene entity (`entities:`) | The lowest free seat. Every player with an explicit `seat:` is placed first, then players without one fill the lowest seats still free. The engine warns only when such a player ends up anywhere but p1, so a one-player scene without `seat:` stays silent. `ironhold validate` reports `missing_seat` (an error) as soon as a scene has two or more players and one of them has no `seat:` | A scene is a fixed cast, so "who is p2" should be written down. With one player there is nothing to mix up. |
+| `Spawn` | p1. The spawn is **refused** (with a warning, nothing appears) when that seat is already filled, also by a `Spawn` earlier in the same action list; `Despawn` the old player first | A runtime spawn is usually a character select or a respawn, which replaces the one player. It never moves to another seat by itself, because that would hide a wrong seat. |
+| `ActionBar` | p1 (a player with no seat at all also counts as p1) | A single-player bar needs no seat. In a scene with two or more players, `ironhold validate --strict` warns (`action_bar_without_seat`) in case the bar was meant for someone else. |
+| `CameraShake`, `SetCameraMode` | Every camera in the scene | A shake or a camera switch is usually for the whole scene. Name a seat to affect only that player's viewport (nothing happens, with a warning, if nobody holds that seat). |
+
+Note the difference in the last row: for an `ActionBar` the missing seat means p1, for camera actions it means everybody.
+
+**Two players, one seat.** Give each player their own seat. If two entities in a scene ask for the same seat, `ironhold validate` reports `duplicate_seat` (an error). At run time the first one keeps the seat, the later one takes the lowest free seat instead, and the console warns `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat:.` Its label, bar and camera actions then follow the new seat, not the one you wrote.
+
+**Ties go by seat.** When two players are equally near, p1 comes before p2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates, and the order simultaneous interact presses are handled in (both players act).
+
+**Seat gaps.** Players in p1 and p3 with nobody in p2 leave a blank place in the viewport order; `ironhold validate --strict` warns (`seat_gap`). A seat that a `Spawn(seat: ..)` fills later does not count as a gap.
+
+A `seat:` on a prefab that is not tagged `"player"` is an `ironhold validate` error (`seat_on_non_player`) and ignored at run time with a warning. Seat checks are listed in [15_authoring_tools.md](15_authoring_tools.md) under "Players, items and dialogue" (`duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`) and the strict-only checks (`seat_gap`, `action_bar_without_seat`).
+
+#### Removed: `player_index` and `owner_player`
+
+Seats replace two numeric fields. Both fail to load with a hint that names `seat:`; the number maps to a seat name by adding one (`0` was the first player, which is `"p1"`).
+
+| Old | New |
+|---|---|
+| `player_index: N` on a player prefab (`prefabs.ron`) | no field on the prefab; write `seat: "p{N+1}"` on the scene entity (and on a `Spawn` of that prefab) |
+| `owner_player: N` on an `ActionBar`, `CameraShake` or `SetCameraMode` | `seat: "p{N+1}"` |
+
+Example: `player_index: 1` becomes `seat: "p2"` on the scene entity, `owner_player: 0` becomes `seat: "p1"`.
+
+Where you see the hint depends on the file. `ironhold validate` prints it for every file kind. The in-game error screen shows it only for the project file and the catalogs it loads (the prefab catalog, the state machine and the items); a leftover field in a scene, a behavior or a dialogue is not shown there. If a scene does not load and the error screen has no hint, run `ironhold validate` or open the browser console.
 
 ### Tonemapping (`TonemappingOption`)
 
@@ -595,16 +658,15 @@ all today (blank legacy vars, no replacement) — a known Phase 1 gap, not yet b
 scenes are unaffected** — the vars keep populating exactly as before.
 
 **Only the primary player's selection drives `state_machine.ron`/behavior `do_actions`
-through the shared pipeline.** The first player-tagged scene entity (matching `PlayerSlot(0)`, or
-no `PlayerSlot` at all — a case only reachable via the terrain-deferred or character-select spawn
-paths, since neither currently spawns primitive-shaped players; every player spawned via the
-ordinary scene-load path, GLB or primitive, gets a `PlayerSlot`) is "primary". `{target}`
+through the shared pipeline.** The player in seat p1 (or a player with no seat at all — a case only reachable via the
+terrain-deferred or character-select spawn paths, since neither currently spawns primitive-shaped
+players; every player spawned via the ordinary scene-load path, GLB or primitive, gets a seat) is "primary". `{target}`
 substitution in `state_machine.ron`/behaviors still resolves against the
 primary player's target only — a second (or third, or fourth) player's selection drives their own
 visual feedback (ring, HUD readout) but has no effect on those global `do_actions`.
 
 **Action bars are the one exception, as of per-player action bars (below).** A bar tagged with
-`owner_player` resolves its own slots' `{target}` (the rewrite and the no-target gate) against
+`seat:` resolves its own slots' `{target}` (the rewrite and the no-target gate) against
 *that bar's own player's* selection, not the primary player's — see "Per-player action bars
 (split-screen)" under `ActionBar` for the field and its scope boundaries (a rule that overrides a
 slot's intent is the one path that still falls back to the primary player's target).
@@ -1009,12 +1071,12 @@ StatSpread((
 
 #### `ActionBar((...))` ✅
 
-A row of skill slots, each bound to a keyboard key and, optionally, a gamepad button (see `gamepad_key` below). Pressing a slot's bound key or button fires its `do_actions` through the existing `Action` pipeline. Slots show a cooldown fill overlay while on cooldown and dim when the cost stat is insufficient. Always positioned absolutely. Left-clicking the slot fires it too - see "Activating slots" below. `owner_player` (below) controls the *acting* player (target/cost resolution) for a slot, not *which device* may press it: `key` is genuinely shared keyboard hardware, so any player's keyboard can press it regardless of `owner_player` — this has always been true and isn't new. `gamepad_key` is different: it only fires from the *owning* player's own controller (`owner_player` → that player's own controller), since a gamepad is not shared hardware the same way. This makes the realistic "one keyboard player + one gamepad player" split-screen pairing fully usable — see the worked example under `gamepad_key` below.
+A row of skill slots, each bound to a keyboard key and, optionally, a gamepad button (see `gamepad_key` below). Pressing a slot's bound key or button fires its `do_actions` through the existing `Action` pipeline. Slots show a cooldown fill overlay while on cooldown and dim when the cost stat is insufficient. Always positioned absolutely. Left-clicking the slot fires it too - see "Activating slots" below. `seat` (below) controls the *acting* player (target/cost resolution) for a slot, not *which device* may press it: `key` is genuinely shared keyboard hardware, so any player's keyboard can press it regardless of `seat` — this has always been true and isn't new. `gamepad_key` is different: it only fires from the *owning* player's own controller (`seat` → that seat's own controller), since a gamepad is not shared hardware the same way. This makes the realistic "one keyboard player + one gamepad player" split-screen pairing fully usable — see the worked example under `gamepad_key` below.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `id` | `String` | required | Unique identifier |
-| `owner_player` | `Option<u32>` | `None` | Which player this bar belongs to — set to the same value as that player's `player_index` field (`PrefabDef.player_index`, see `PrefabDef`'s field table). `None` (default): resolves against the primary player (`player_index: 0` or the field omitted entirely) — unchanged single-bar behavior. `Some(n)`: this bar's slots act on whichever player prefab has `player_index: n` — a split-screen scene authors one `ActionBar` per player, each positioned in that player's own half, each `owner_player` matching that player's `player_index`. A slot whose `owner_player` matches no player present in the scene never fires. Edge cases and the full RON example are under "Per-player action bars" below. **Item slots and co-op:** using an item always acts on player 1 (`{self}` in an item's `use:` is the primary player), also from a bar owned by player 2, so a potion on player 2's bar heals player 1 (`ironhold validate --strict` warns). |
+| `seat` | `Option<SeatRef>` | `None` | Which seat's player this bar belongs to: `"p1"` to `"p4"` (see [Players and seats](#players-and-seats)). Left out: the bar belongs to p1 (in a scene with two or more players, `ironhold validate --strict` warns about that, `action_bar_without_seat`: write `seat: "p1"` to say it is deliberate). `seat: "p2"`: this bar's slots act on the player in seat p2 — a split-screen scene authors one `ActionBar` per player, each positioned in that player's own half and tagged with that player's seat. A slot whose seat nobody holds in the scene never fires; a seat no scene, `Spawn` or hot join in the whole project can fill is an `ironhold validate` error (`unknown_seat_ref`). Edge cases and the full RON example are under "Per-player action bars" below. **Item slots and co-op:** using an item always acts on player 1 (`{self}` in an item's `use:` is the primary player), also from a bar in seat p2, so a potion on player 2's bar heals player 1 (`ironhold validate --strict` warns). |
 | `position` | `(f32, f32)` | `(0.0, 0.0)` | Top-left corner in pixels (always absolute) |
 | `slot_size` | `f32` | `64.0` | Width and height of each slot square in pixels |
 | `slot_gap` | `f32` | `4.0` | Pixel gap between slots |
@@ -1030,8 +1092,8 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `key` | `String` | required | Key that activates the slot — see "Accepted key names" below. Also the slot's identity: cooldown tracking and every emitted `action_bar.*:{key}` event use this string verbatim, so rebinding a slot (changing `key`) also renames its event contract — update any `state_machine.ron` wired to the old key string. Stays keyboard-only and required even for a gamepad-routed slot — see `gamepad_key` below |
-| `gamepad_key` | `Option<String>` | `None` | Gamepad button that **also** activates this slot, in addition to `key` — see "Valid gamepad button names" in the `InputMap` section below. Resolved against the slot's **owning player's own** controller (`owner_player` → that player's own controller), never any connected pad — a gamepad is not shared hardware the way a keyboard is. An unrecognised name warns at scene load (bar + slot named) and an `ironhold_cli validate` error; the slot's `key` binding, if any, still works. Omit for a keyboard-only slot (default) |
-| `mouse_button` | `Option<String>` | `None` | Mouse button that **also** activates this slot: `"Left"`, `"Right"` or `"Middle"`. A fire slot is e.g. `key: "1", mouse_button: "Left", gamepad_key: "RightTrigger2"` (`key` stays required: it is the slot's name, and also a keyboard fallback). Fires **only while the mouse is captured** (a first-person camera with `capture_cursor: true`), so a click on an in-game panel never also shoots, and the click that captures the mouse is swallowed. One shot per press, at most one per `cooldown_secs`. The mouse is shared hardware: the press acts for the slot's own `owner_player`. An unrecognised name warns at scene load and is an `ironhold validate` error |
+| `gamepad_key` | `Option<String>` | `None` | Gamepad button that **also** activates this slot, in addition to `key` — see "Valid gamepad button names" in the `InputMap` section below. Resolved against the slot's **owning player's own** controller (`seat` → that seat's own controller), never any connected pad — a gamepad is not shared hardware the way a keyboard is. An unrecognised name warns at scene load (bar + slot named) and an `ironhold_cli validate` error; the slot's `key` binding, if any, still works. Omit for a keyboard-only slot (default) |
+| `mouse_button` | `Option<String>` | `None` | Mouse button that **also** activates this slot: `"Left"`, `"Right"` or `"Middle"`. A fire slot is e.g. `key: "1", mouse_button: "Left", gamepad_key: "RightTrigger2"` (`key` stays required: it is the slot's name, and also a keyboard fallback). Fires **only while the mouse is captured** (a first-person camera with `capture_cursor: true`), so a click on an in-game panel never also shoots, and the click that captures the mouse is swallowed. One shot per press, at most one per `cooldown_secs`. The mouse is shared hardware: the press acts for the bar's own `seat`. An unrecognised name warns at scene load and is an `ironhold validate` error |
 | `icon` | `String` | `""` | Per-slot texture catalog key override (overrides `icon_sheet` for this slot). `ironhold_cli validate` checks the key exists in `assets.ron`'s textures when non-empty. On an [item slot](#item-slots-on-the-action-bar), `icon:` replaces the item's own picture (cell `icon_index`, read with the bar's grid). |
 | `icon_index` | `u32` | `0` | Zero-based atlas cell (row-major) in the bar's `icon_sheet` or the slot's own `icon:`. On an [item slot](#item-slots-on-the-action-bar) it is used only together with `icon:`; without `icon:` the item's own icon shows and `icon_index` is ignored |
 | `icon_color` | `Option<(f32,f32,f32,f32)>` | `None` | sRGB RGBA multiplicative tint for the icon. White pixels show the exact specified color; dark pixels stay dark. Omit to render the icon untinted (see note below) |
@@ -1071,7 +1133,6 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > "player_p1": (
 >   kind: Actor,
 >   model: "character_male",
->   player_index: 0,
 >   stat_templates: [
 >     ( key: "mana", base: 100.0, min: 0.0, max: 100.0, regen_rate: 5.0, regen_delay: 1.0 ),
 >   ],
@@ -1079,10 +1140,11 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > ),
 > ```
 > ```ron
-> // scene.ron — this bar's cost now resolves against player_p1's own "mana" pool above
+> // scene.ron — this bar's cost now resolves against the "mana" pool of whoever sits in seat p1
+> // (the player_p1 prefab above, placed with seat: "p1")
 > ActionBar((
 >   id: "action_bar_p1",
->   owner_player: 0,
+>   seat: "p1",
 >   slots: [ ( key: "KeyG", cost: (stat: "mana", amount: 20.0), do_actions: [ /* ... */ ] ) ],
 > )),
 > ```
@@ -1099,18 +1161,17 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > differently. Keyboard is genuinely shared hardware: `key` fires from the one global keyboard
 > input regardless of which player is "supposed" to press it — unchanged, pre-existing behavior.
 > A gamepad is not shared the same way, so `gamepad_key` only fires from the slot's **owning
-> player's own** controller (`owner_player` → that player's own controller), never any other
+> player's own** controller (`seat` → that seat's own controller), never any other
 > connected pad. Bind both on the same slot to let a mixed keyboard+gamepad local-coop pairing use
 > either device. `local_coop_demo`'s `scenes/room3.scene.ron` has both halves live and working —
 > copy the pairing from `action_bar_p1`/`action_bar_p2` there and `player_p1_split`/
 > `player_p2_split` in `prefabs/prefabs.ron`:
 > ```ron
-> // prefabs.ron — the P2 player (player_index: 1) reads from gamepad slot 1 (pad numbering is
-> // independent of player_index — with a single controller attached, use gamepad_index: 0 instead)
+> // prefabs.ron — the player placed in seat p2 reads from gamepad slot 1 (pad numbering is
+> // independent of the seat — with a single controller attached, use gamepad_index: 0 instead)
 > "player_p2": (
 >   kind: Actor,
 >   model: "character_female",
->   player_index: 1,
 >   components: ( tags: ["player"], inputs: ( /* ...movement keys... */ gamepad_index: 1 ), /* ... */ ),
 > ),
 > ```
@@ -1118,14 +1179,14 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > // scene.ron
 > ActionBar((
 >   id: "action_bar_p2",
->   owner_player: 1,
+>   seat: "p2",
 >   slots: [
 >     ( key: "KeyL", gamepad_key: "RightTrigger", do_actions: [ /* ... */ ] ),
 >   ],
 > )),
 > ```
-> Pressing `L` on the keyboard **or** the right trigger (Xbox RB / PlayStation R1) on player 1's
-> own gamepad fires this slot; player 0 pressing the same button on a *different* pad never does.
+> Pressing `L` on the keyboard **or** the right trigger (Xbox RB / PlayStation R1) on the pad bound to
+> seat p2 fires this slot; the player in seat p1 pressing the same button on a *different* pad never does.
 > Pick a button the owning player's own `InputMap` isn't already using — `gamepad_jump`/
 > `gamepad_run`/`gamepad_interact`/`gamepad_target_next` default to South/East/West/North, and a
 > slot sharing one of those fires the ability **and** the movement action on a single press; this
@@ -1153,13 +1214,13 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > flagged in the browser console at scene load and by `ironhold_cli validate`:
 > ```ron
 > // Fine — different players, different physical pads. No warning, no validate error.
-> ActionBar((id: "bar_p1", owner_player: 0, slots: [(key: "KeyG", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
-> ActionBar((id: "bar_p2", owner_player: 1, slots: [(key: "KeyL", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
+> ActionBar((id: "bar_p1", seat: "p1", slots: [(key: "KeyG", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
+> ActionBar((id: "bar_p2", seat: "p2", slots: [(key: "KeyL", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
 > ```
 > ```ron
-> // Error — same player (owner_player: 0 twice), same button: one press fires both slots.
-> ActionBar((id: "bar_a", owner_player: 0, slots: [(key: "KeyG", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
-> ActionBar((id: "bar_b", owner_player: 0, slots: [(key: "KeyH", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
+> // Error — same player (seat: "p1" twice), same button: one press fires both slots.
+> ActionBar((id: "bar_a", seat: "p1", slots: [(key: "KeyG", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
+> ActionBar((id: "bar_b", seat: "p1", slots: [(key: "KeyH", gamepad_key: "RightTrigger", do_actions: [/*...*/])])),
 > ```
 
 **Same-step order** (the full picture: [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)): when several slots fire in the same step (e.g. two players' bars, or a chord of keys), they are processed in **slot-key text order**: the exact `key` string you wrote, compared character by character, with digits before capital letters and capital letters before lower-case. So `"0"` comes before `"1"` (a 1-2-...-9-0 hotbar processes its `"0"` slot first), `"F10"` before `"F2"`, and `"KeyQ"` before `"i"` (and `"q"` and `"KeyQ"`, the same physical key, rank differently). The order of the slots in the `slots:` list does not matter. Their events are emitted, and their `do_actions` queued relative to each other, in that order, regardless of the order the slots were authored or spawned in. This matters when actions interact, e.g. a heal (`+50`) on slot `"1"` and a sacrifice (`-60`) on slot `"2"` against a clamped stat always resolve heal first.
@@ -1180,7 +1241,7 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 | `action_bar.slot_cleared:{key}` | `ClearBarSlot`, Remove from bar, or the player **moving** the slot's item to another slot emptied the slot (a move emits `slot_cleared` for the slot it left and `slot_assigned` for the target) |
 | `action_bar.assign_failed:{key}` | `AssignBarSlot` / `ClearBarSlot` changed nothing: no slot with that bar and key in the scenes loaded now, the slot is not `assignable`, or the item is not in `items.ron`, has no `use:` block or is a currency item |
 
-> **Activating slots.** A slot fires from any of three sources: its keyboard `key`, its optional `gamepad_key`, or a **left-click on the slot itself** (whole slot square; only the left mouse button activates - right/middle click does nothing). Every ActionBar is clickable by default; a purely decorative bar needs slots with empty `do_actions` and no `cooldown_secs`/`cost` (a clicked slot still emits its `action_bar.*` events, starts its cooldown and deducts its cost). A click behaves exactly like a key press: same cooldown, `cost`, `{target}` gate and `intent.slot.*` override, and the same `action_bar.*` events (which always use the slot's `key` in their name, whichever device fired it). The mouse is shared hardware like the keyboard, so a click acts for the slot's own `owner_player` regardless of which split-screen half the cursor is in - unlike a *world* click (target selection), which uses the viewport under the cursor. Clicks are ignored while the debug inspector is enabled (debug builds only; the web release build has none), and are ignored while the game is paused (same as keyboard presses); a slot under an open panel or overlay backdrop is naturally blocked. There is no hover or pressed highlight in this version (unlike `IconButton`'s `hover_color`/`click_color`). Touch is not verified: a tap is expected to behave like a click, but confirm that tap-to-target works in your scene before relying on it for `{target}` slots.
+> **Activating slots.** A slot fires from any of three sources: its keyboard `key`, its optional `gamepad_key`, or a **left-click on the slot itself** (whole slot square; only the left mouse button activates - right/middle click does nothing). Every ActionBar is clickable by default; a purely decorative bar needs slots with empty `do_actions` and no `cooldown_secs`/`cost` (a clicked slot still emits its `action_bar.*` events, starts its cooldown and deducts its cost). A click behaves exactly like a key press: same cooldown, `cost`, `{target}` gate and `intent.slot.*` override, and the same `action_bar.*` events (which always use the slot's `key` in their name, whichever device fired it). The mouse is shared hardware like the keyboard, so a click acts for the bar's own `seat` regardless of which split-screen half the cursor is in - unlike a *world* click (target selection), which uses the viewport under the cursor. Clicks are ignored while the debug inspector is enabled (debug builds only; the web release build has none), and are ignored while the game is paused (same as keyboard presses); a slot under an open panel or overlay backdrop is naturally blocked. There is no hover or pressed highlight in this version (unlike `IconButton`'s `hover_color`/`click_color`). Touch is not verified: a tap is expected to behave like a click, but confirm that tap-to-target works in your scene before relying on it for `{target}` slots.
 
 **Intent event layer:** When a slot is activated (key, `gamepad_key` or click) and passes all checks (cooldown, cost, target), the action bar emits `intent.slot.{key}:{entity}` (e.g. `intent.slot.1:player_01`) before committing the slot's `do_actions`. If any binding in `state_machine.ron`, or a `.behavior.ron` file matches this event, its `do_actions` run **and the slot's built-in `do_actions` are suppressed — including the cooldown and `action_bar.activated` event**. If no rule matches, the slot's `do_actions` fire unchanged, the cooldown starts, and `activated` fires — so existing projects with no intent rules behave identically to before.
 
@@ -1214,7 +1275,7 @@ states: [
 // run as normal.
 ```
 
-> **In a split-screen scene with per-player `owner_player` bars, a rule that intercepts a
+> **In a split-screen scene with per-player `seat:` bars, a rule that intercepts a
 > non-primary player's slot intent (like the "rage-strike" example above) still resolves `{target}`
 > against the **primary player's** target, not the firing player's own selection.** The slot's own
 > built-in `do_actions` (bypassed when a rule handles the intent) do resolve per-owning-player — only
@@ -1280,10 +1341,10 @@ Wire feedback events in `state_machine.ron` to surface cooldown or low-mana mess
 ( event: "action_bar.insufficient_resource:1", do_actions: [ SetVariable("status", "Not enough mana") ] ),
 ```
 
-**Per-player action bars (split-screen):** *(clicking a bar's slot acts for that bar's `owner_player`, whichever half of the screen the cursor is in - see "Activating slots".)* Author one `ActionBar` block per player, each tagged
+**Per-player action bars (split-screen):** *(clicking a bar's slot acts for that bar's `seat`, whichever half of the screen the cursor is in - see "Activating slots".)* Author one `ActionBar` block per player, each tagged
 
-> **Item slots on a player-2 bar.** An `item:` slot (see [Item slots](#item-slots-on-the-action-bar)) on a bar with `owner_player` above 0 still acts on player 1: `{self}` in an item's `use:` is always the primary player, so a potion on player 2's bar heals player 1 (`ironhold validate --strict` warns); the same goes for [assignable slots](#assignable-slots). Item slots are fine on player 1's bar.
-with `owner_player` and positioned in that player's own half of the screen. No new engine
+> **Item slots on a player-2 bar.** An `item:` slot (see [Item slots](#item-slots-on-the-action-bar)) on a bar in seat p2 or higher still acts on player 1: `{self}` in an item's `use:` is always the primary player, so a potion on player 2's bar heals player 1 (`ironhold validate --strict` warns); the same goes for [assignable slots](#assignable-slots). Item slots are fine on player 1's bar.
+with that player's `seat:` and positioned in that player's own half of the screen. No new engine
 duplication mechanism is involved — `position` is always absolute, so this is manual authoring
 the same way a split-screen scene already authors two corner-label-adjacent UI elements per
 player. Give each bar's slots disjoint `key`s — two bars sharing a key are flagged by both a
@@ -1297,7 +1358,7 @@ routed action bar slots" above.
 ```ron
 ActionBar((
   id: "action_bar_p1",
-  owner_player: 0,           // matches the player prefab with player_index: 0 (or omitted)
+  seat: "p1",                // the player placed with seat: "p1" (left out means p1 too, but write it in a co-op scene)
   position: (200.0, 560.0),  // left half of a vertical split
   slot_size: 56.0,
   slots: [
@@ -1313,7 +1374,7 @@ ActionBar((
 )),
 ActionBar((
   id: "action_bar_p2",
-  owner_player: 1,           // matches the player prefab with player_index: 1
+  seat: "p2",                // the player placed with seat: "p2"
   position: (900.0, 560.0),  // right half of a vertical split
   slot_size: 56.0,
   slots: [
@@ -1335,7 +1396,7 @@ so player 1 pressing `G` only ever affects whichever entity player 1 has selecte
 what player 2 currently has targeted. A `cost:`-gated slot resolves per-player too, as long as the
 owning player's own prefab declares a matching `stat_templates` entry (see `SlotCost` above) —
 otherwise it falls back to the shared global pool. See the rule-override caveat above for the one
-thing that stays *not* per-player even with `owner_player` set.
+thing that stays *not* per-player even with `seat:` set.
 
 #### `DialoguePanel((...))` ✅
 
@@ -2092,7 +2153,6 @@ Named entity templates. Scenes reference prefabs by key; the runtime resolves th
 | `dialogue` | `Option<String>` | Project-relative path to a `.dialogue.ron` conversation file. When combined with `interactable`, pressing the interact key auto-fires `StartDialogue`. See [`dialogues/*.dialogue.ron`](#dialoguesnamedialogueron--dialoguedef-). |
 | `display_name` | `Option<String>` | `None` | Human-readable name shown in the nameplate widget above this entity. Falls back to the prefab catalog key (e.g. `"enemy_orc_melee"`) when absent. Only meaningful when the nameplate system is active. |
 | `nameplate` | `Option<bool>` | `None` | Per-prefab nameplate visibility override. `true` = always show (bypasses scene faction filter; still respects `max_distance`). `false` = never show, even when the scene has `show_nameplates`/`show_player_nameplate: true`. Absent = inherit from the scene default — `show_nameplates` + `faction_filter` for NPCs/props, or `show_player_nameplate` for the player prefab (whichever the entity is). |
-| `player_index` | `u32` | `0` | **Local co-op only.** Which seat (player number) this prefab controls (P1 = `0`, P2 = `1`, ...) when a scene has 2+ entities tagged `"player"`. Meaningless for single-player scenes. Ties between players go by this number, P1 before P2 ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)): the player a monster sees or investigates when two are equally near, and the order simultaneous interact presses are handled in (both players act). A hot-joined player takes the lowest free number that has a `join_prefab_keys` entry. The number is only your **request**: the engine decides each player's actual slot when the spawn is collected or queued (unique among the live players), forwards it onto the spawned entity as a queryable `PlayerSlot` component, and reads it for: the split-screen "P{n}" corner HUD label; per-player targeting (which player is "primary" — see the Targeting section); `ActionBar((owner_player: n))`, which matches a bar's slots to whichever player entity carries this value (see `ActionBar`'s "Per-player action bars" subsection); and `SplitScreenDef.own_viewport_only`'s ring/camera layer assignment (keys on `player_index % 4` — see [Per-viewport target ring visibility](#per-viewport-target-ring-visibility-own_viewport_only)). Always assign a unique index in `0..4` per player. A duplicate request (including omitting it on 2+ players, which means `0` for each) is **not kept**: the later player is given the lowest free number and the runtime `warn!` reads `player_index N is already taken in this scene; this player becomes P{M+1} (player_index M). Give each player its own player_index.` (at scene load and for an `Action::Spawn` of a player prefab whose number a live or queued player already holds). Two players therefore never share a number, label or primary status, but the number you asked for is not the one you get: its P-label, and any `owner_player` bar or camera action, follow the NEW number. A duplicate (cannot happen any more) or out-of-range value under `own_viewport_only` (index 4 or higher) is separately warned about too. Any duplicate `player_index` (not just `0`) among 2+ player-tagged entities in one scene is additionally caught at design time by `ironhold_cli validate --strict` (`duplicate_player_index`). |
 
 ### Special tag: `"flycam"` ✅
 
@@ -2258,9 +2318,9 @@ See `assets/projects/camera_modes/scenes/flycam_spectator_test.scene.ron` for a 
 - Dynamically spawning a `tags: ["player"]` prefab at runtime (`Action::Spawn`, e.g. character
   select or hot-join) always gives that player its own full-window camera, even in a scene that
   started in spectator mode — this priority rule only applies to entities present at scene load.
-- `Action::SetCameraMode` with `owner_player` omitted targets every camera in the scene, including
+- `Action::SetCameraMode` with `seat` omitted targets every camera in the scene, including
   the flycam itself — it's possible to accidentally convert the flycam into a targetless `Orbit`
-  camera this way. Use `"default"` to recover, or pass an explicit `owner_player` targeting only
+  camera this way. Use `"default"` to recover, or pass an explicit `seat` targeting only
   the player's own camera when one exists.
 - Once suppressed, the player's camera has no in-scene way back — there's no action that re-spawns
   a player's own camera mid-scene. The only way to restore it is `LoadScene` (removing the flycam
@@ -2272,7 +2332,7 @@ A prefab with `components.tags: ["player"]` spawns a third-person character cont
 
 **Which top-level `PrefabDef` fields take effect on a `tags: ["player"]` prefab** (same for `kind: "actor"` and `kind: "primitive"`, except where noted):
 
-- **Work:** `player_index` (split-screen "P{n}" HUD label, per-player targeting's primary-player check, `ActionBar.owner_player` matching), `material` (visual override, applies after the body is built regardless of model source — **note:** it replaces the material on *every* mesh under the player, including any `children:` parts, so combining `material:` with `children:` flattens all of them to one uniform tone; give the composed parts their own distinct look via each child's own `primitive.color`/`roughness`/`metallic` instead, and put the body's own tone on the top-level `primitive.color` rather than a `material:` key), `stat_templates` (per-player `StatMap`, see "Per-player stat pools" below), `stat_label`/`world_stat_bar` (floating widgets bound to `{self}.<stat>`), `children` (cosmetic composed-body parts on a `kind: "primitive"` player — the physics capsule still comes entirely from `primitive.radius`/`primitive.height`, unaffected by `children`; a child with `physics: true` or `sensor: true` is rejected with a load-time error and skipped rather than spawned, since it would conflict with the player's own `RigidBody`).
+- **Work:** `material` (visual override, applies after the body is built regardless of model source — **note:** it replaces the material on *every* mesh under the player, including any `children:` parts, so combining `material:` with `children:` flattens all of them to one uniform tone; give the composed parts their own distinct look via each child's own `primitive.color`/`roughness`/`metallic` instead, and put the body's own tone on the top-level `primitive.color` rather than a `material:` key), `stat_templates` (per-player `StatMap`, see "Per-player stat pools" below), `stat_label`/`world_stat_bar` (floating widgets bound to `{self}.<stat>`), `children` (cosmetic composed-body parts on a `kind: "primitive"` player — the physics capsule still comes entirely from `primitive.radius`/`primitive.height`, unaffected by `children`; a child with `physics: true` or `sensor: true` is rejected with a load-time error and skipped rather than spawned, since it would conflict with the player's own `RigidBody`).
 - **Still silently no-op regardless of `kind`:** `behavior`, `interactable`, `dialogue`, `inventory`, `trigger_zone` — none of these are wired onto either player spawn path; this is a deliberate scope boundary (a player is input-driven, not state-machine-driven like an NPC), not a bug, and not blocked on anything above.
 - **`kind: "primitive"` only, not yet supported at all:** a primitive-shaped player prefab combined with `scene.terrain: Some(...)` (validate error + runtime warning, not silent), referenced from a character-select `Action::Spawn` call (runtime warning, not silent), or listed in a scene's `join_prefab_keys` for gamepad/keyboard hot-join (runtime warning, not silent — hot-join only supports GLB/`Actor`-kind players as of this writing) — only a scene placed directly in a scene's `entities:` list spawns a primitive player today.
 
@@ -2300,7 +2360,7 @@ See `local_coop_demo`'s `player_p1_primitive`/`player_p2_primitive` prefabs (`pr
 | `strafe_mouse_button` | `Option<String>` | `Some("Left")` (`FirstPerson`: `None`) | Mouse button that enables strafe-mode (the `left`/`right` keys strafe instead of turn): `"Left"`, `"Right"`, or `None` to disable entirely |
 | `target_next` | `Option<String>` | `"Tab"` | Key to cycle to the next nearest `targetable: true` entity (an exact tie in distance goes to the spawn `id` that sorts first; Shift reverses the whole order, ties included). Hold Shift while pressing to cycle in reverse. `None` turns keyboard cycling off (the gamepad button still works); an unrecognised name falls back to `"Tab"`. **Note:** `"Tab"` is intercepted by browsers for focus navigation in WASM builds — prefer another key such as `"KeyT"` (as `3rd_person_game_demo` does). |
 | `target_range` | `f32` | `30.0` | Maximum world-space distance (units) for Tab targeting. Entities beyond this range are excluded. |
-| `gamepad_index` | `Option<usize>` | `None` | **Required for any gamepad input, single-player included** (it is also how local co-op seeds each player's pad). When set, this player **additionally** reads movement/camera input from a connected gamepad: left stick = move/strafe, right stick X = turn, right stick Y = camera pitch (through a `FirstPerson` camera the right stick instead looks: X turns the player, Y pitches the camera), jump/run/interact/target-cycle use the buttons below (all overridable, not fixed), and any `ActionSlotDef.gamepad_key` on a bar owned by this player (`owner_player` matching this player's `player_index`) resolves against this same gamepad. **This is additive, not a replacement** — the player's keyboard bindings stay fully active; gamepad input is layered on top, so one player can freely mix both at once (e.g. move with the stick, jump with the keyboard). `None` (default) means no gamepad is bound; keyboard behaves exactly as before. **Note:** this is a one-time *seed*, not a live slot — see "How a controller gets assigned to a player" below for exactly what it means and what it doesn't. |
+| `gamepad_index` | `Option<usize>` | `None` | **Required for any gamepad input, single-player included** (it is also how local co-op seeds each player's pad). When set, this player **additionally** reads movement/camera input from a connected gamepad: left stick = move/strafe, right stick X = turn, right stick Y = camera pitch (through a `FirstPerson` camera the right stick instead looks: X turns the player, Y pitches the camera), jump/run/interact/target-cycle use the buttons below (all overridable, not fixed), and any `ActionSlotDef.gamepad_key` on a bar for this player's seat (the bar's `seat:` matching the seat this player takes) resolves against this same gamepad. **This is additive, not a replacement** — the player's keyboard bindings stay fully active; gamepad input is layered on top, so one player can freely mix both at once (e.g. move with the stick, jump with the keyboard). `None` (default) means no gamepad is bound; keyboard behaves exactly as before. **Note:** this is a one-time *seed*, not a live slot — see "How a controller gets assigned to a player" below for exactly what it means and what it doesn't. |
 | `gamepad_jump` | `String` | `"South"` | Gamepad button for jump — Xbox **A** / PlayStation **Cross**. |
 | `gamepad_run` | `String` | `"East"` | Gamepad button to run (toggle or hold, see `run_mode`) — Xbox **B** / PlayStation **Circle**. |
 | `gamepad_interact` | `String` | `"West"` | Gamepad button to interact with the nearest `interactable` in range — Xbox **X** / PlayStation **Square**, the genre-conventional "use/interact/action" face button. Works in local co-op (each player's own gamepad button is checked independently). |
@@ -2711,7 +2771,7 @@ camera_modes: {
 ( event: "ui.button_pressed:enter_cutscene", do_actions: [SetCameraMode(mode: "cutscene_fixed")] ),
 ( event: "dialogue.ended:dialogue/boss_intro.ron", do_actions: [SetCameraMode(mode: "default")] ),
 // Local co-op: retarget only player 2's viewport — player 1 keeps playing uninterrupted.
-( event: "entity.entered:puzzle_room", do_actions: [SetCameraMode(mode: "topdown", owner_player: 1)] ),
+( event: "entity.entered:puzzle_room", do_actions: [SetCameraMode(mode: "topdown", seat: "p2")] ),
 ```
 
 **`"default"` is a reserved key, not a preset you define.** `SetCameraMode(mode: "default")`
@@ -2720,18 +2780,18 @@ or the legacy `camera:`/`flycam:` tag-driven fallback — resolved to when that 
 `camera_modes:` entry literally named `"default"` is rejected: a load-time `warn!` and an
 `ironhold_cli validate` error, since it would never be reachable under that name anyway.
 
-**`owner_player`** (`SetCameraMode`, and `CameraShake` — see the actions table below) targets one
-local-coop player's camera instead of every active camera. `n` matches the `player_index:` field
-on a player prefab (see `PrefabDef` above) — `local_coop_demo` room11's `player_p1_camera_switch`
-sets `player_index: 0`, which is exactly what `SetCameraMode(mode: "cinematic_fixed", owner_player:
-0)` targets:
+**`seat`** (`SetCameraMode`, and `CameraShake` — see the actions table below) targets one
+local-coop player's camera instead of every active camera. It names the seat the player takes
+(`"p1"` to `"p4"`, see [Players and seats](#players-and-seats)) — `local_coop_demo` room11's
+`player_p1_camera_switch` acts on the player in seat p1, which is exactly what
+`SetCameraMode(mode: "cinematic_fixed", seat: "p1")` targets:
 
-| `owner_player` | Behavior |
+| `seat` | Behavior |
 |---|---|
-| omitted | Every active camera except a shared (`Shared`) camera (it can never round-trip back to `"default"`, so it's simply left alone — see `Some(n)`'s last row for why) |
-| `Some(n)`, that player has a single-owner camera of their own | Only that camera (even in a `Split(.., dynamic: ..)` scene, where the same player is also a member of the merged camera's ownership — that shared camera is skipped, not the whole action) |
-| `Some(n)`, player hasn't joined yet, or `n` is out of range | `warn!` + no-op |
-| `Some(n)`, but that player owns only a shared (`Shared`) camera | `warn!` + no-op — no single per-player camera to retarget |
+| omitted | Every active camera except a shared (`Shared`) camera (it can never round-trip back to `"default"`, so it's simply left alone — see the last row for why) |
+| a seat whose player has a single-owner camera of their own | Only that camera (even in a `Split(.., dynamic: ..)` scene, where the same player is also a member of the merged camera's ownership — that shared camera is skipped, not the whole action) |
+| a seat nobody has joined yet | `warn!` + no-op (`ironhold validate` reports a seat that nothing in the project can fill, `unknown_seat_ref`) |
+| a seat whose player owns only a shared (`Shared`) camera | `warn!` + no-op — no single per-player camera to retarget |
 
 **`transition:`** (present on every `CameraModeDef` variant except `Party`) blends the switch
 instead of cutting instantly:
@@ -2769,7 +2829,7 @@ fallback/hold-current-rotation behavior, not broken config).
 **Worked examples:** `entity_logic_demo/scenes/main.scene.ron` (single-player — press C/V to
 round-trip through a `"birdseye"` `Fixed` preset and back to `"default"`) and
 `local_coop_demo/scenes/room11.scene.ron` (split-screen — `Digit1`/`Digit2` retarget only player
-1's camera via `owner_player: 0`, proving the switch is per-player, not scene-wide, while the
+1's camera via `seat: "p1"`, proving the switch is per-player, not scene-wide, while the
 split viewport layout stays unaffected).
 
 ### Camera layout (`screen_layout`) ✅
@@ -2782,15 +2842,15 @@ A scene says how its screen is shared between its players with **one top-level s
 // scenes/room3.scene.ron
 screen_layout: Split(orientation: Vertical),     // one viewport per player
 // screen_layout: Shared(zoom_margin: 6.0),      // one camera follows everyone
-// screen_layout: Single,                        // one camera on the first player, on purpose
-entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab: "player_p2", ..) ],
+// screen_layout: Single,                        // one camera on the p1 player, on purpose
+entities: [ (id: "player_01", prefab: "player_p1", seat: "p1", ..), (id: "player_02", prefab: "player_p2", seat: "p2", ..) ],
 ```
 
 | Variant | Fields | What it does |
 |---------|--------|--------------|
 | `Split(..)` | `orientation: Vertical \| Horizontal \| Grid` (default `Vertical`), `dynamic: Option<DynamicSplitDef>` (default none), `own_viewport_only: bool` (default `false`) | One real camera per player, each in its own part of the window. See [Split-screen camera](#split-screen-camera-screen_layout-split-) below. |
 | `Shared(..)` | `zoom_margin: f32` (**required**), `allow_manual_zoom: bool` (default `false`) | One camera that frames every player and zooms with their distance. See [Shared camera](#shared-camera-screen_layout-shared-) below. |
-| `Single` | none | One camera, following the first player only, deliberately. No warning. |
+| `Single` | none | One camera, following the player in the lowest seat (p1) only, deliberately. No warning. |
 
 The variants use **single parentheses** (`Split(orientation: Vertical)`, never `Split((orientation: Vertical))`) and reject unknown fields: `Split(orientaton: Horizontal)` or `Shared(min_radius: 4.0)` is a scene load error, not a silently applied default, and an unknown variant name lists the valid ones.
 
@@ -2800,9 +2860,9 @@ The variants use **single parentheses** (`Split(orientation: Vertical)`, never `
 |---|---|
 | The layout: `Split`, `Shared`, `Single` | The camera tuning: `offset`, `look_at_offset`, `min_radius` / `max_radius`, `zoom_speed`, `orbit_speed`, `orbit_button`, `character_rotate_button`, pitch limits, `fov`, `look_speed` |
 | `Split`: `orientation`, `dynamic` (`split_distance`, `merge_distance`, `merged_zoom_margin`, `merged_allow_manual_zoom`), `own_viewport_only` | `Split`: every player's own prefab tuning drives that player's own camera |
-| `Shared`: `zoom_margin`, `allow_manual_zoom` | `Shared` and the merged camera of a `dynamic` split: the **first player's** prefab (until the planned seat redesign) |
+| `Shared`: `zoom_margin`, `allow_manual_zoom` | `Shared` and the merged camera of a `dynamic` split: the prefab of the player in the lowest seat (p1) |
 
-**Leaving it out.** A scene with one player needs no layout. A scene with **two or more players and no `screen_layout:`** keeps one orbit camera on the first player and logs a warning naming `screen_layout:`; `ironhold validate` reports it as an error (`missing_screen_layout`; a scene with a flycam entity is exempt). Write `Single` if one camera on the first player is what you want.
+**Leaving it out.** A scene with one player needs no layout. A scene with **two or more players and no `screen_layout:`** keeps one orbit camera on the p1 player and logs a warning naming `screen_layout:`; `ironhold validate` reports it as an error (`missing_screen_layout`; a scene with a flycam entity is exempt). Write `Single` if one camera on the p1 player is what you want.
 
 **Checks (`ironhold validate`).** `missing_screen_layout` (2+ players, no field; error), `join_prefab_keys_without_grid` (a hot-join list on a scene whose layout is not `Split(orientation: Grid, ..)`; error), `grid_with_dynamic` (`Split(orientation: Grid, dynamic: ..)`; error, dynamic split is always 2-way) and, with `--strict`, `screen_layout_needs_two_players` (a `Split` or `Shared` layout on a scene with fewer than 2 players: the runtime ignores it). A typo inside the field is a scene parse error.
 
@@ -2825,7 +2885,7 @@ The field names inside the block are unchanged, so the move is a mechanical rewr
 
 ### Shared camera (`screen_layout: Shared(..)`) ✅
 
-For local co-op scenes with two or more `"player"`-tagged entities, `screen_layout: Shared(..)` switches from one-orbit-camera-per-player to a single shared camera. The shared camera looks at the midpoint of all players and automatically zooms out as they spread apart: its distance is `clamp(max_pairwise_separation + zoom_margin, min_radius, max_radius)`, using the `min_radius`/`max_radius` of the **first player's** `camera` block.
+For local co-op scenes with two or more `"player"`-tagged entities, `screen_layout: Shared(..)` switches from one-orbit-camera-per-player to a single shared camera. The shared camera looks at the midpoint of all players and automatically zooms out as they spread apart: its distance is `clamp(max_pairwise_separation + zoom_margin, min_radius, max_radius)`, using the `min_radius`/`max_radius` of the `camera` block of the player in seat p1.
 
 **`Shared` fields** (`screen_layout: Shared(..)`, in the scene):
 
@@ -2836,7 +2896,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 
 > **Dynamic split-screen (`Split(.., dynamic: ..)`) reuses these same two fields** under the names `merged_zoom_margin`/`merged_allow_manual_zoom` — dynamic split spawns its own internal shared camera for its merged state, tuned identically to `zoom_margin`/`allow_manual_zoom` above. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below.
 
-> **The shared camera's tuning comes from the first player's prefab.** The first `"player"`-tagged entity in the scene's `entities` list supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Put the player whose prefab you tuned first; the layout itself is not affected by entity order.
+> **The shared camera's tuning comes from the p1 player's prefab.** The player in the lowest seat (p1 in any normal scene) supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Give the player whose prefab you tuned `seat: "p1"`; the order of `entities:` does not matter.
 
 **Example** — two-player scene with one shared camera:
 
@@ -2853,7 +2913,6 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
-  player_index: 0,
   components: (
     tags: ["player"],
     camera: (   // the shared camera's tuning: radius = clamp(max player separation + zoom_margin, min, max)
@@ -2873,12 +2932,11 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
 ),
 
 // player_p2 — no `camera` block at all; with a shared camera only player_p1's camera
-// (the first "player"-tagged entity in the scene) is read.
+// (the player in seat p1) is read.
 "player_p2": (
   kind: Actor,
   model: "character_female",
   display_name: "Player 2",
-  player_index: 1,
   components: (
     tags: ["player"],
     inputs: (
@@ -2897,7 +2955,7 @@ This is **local, same-machine co-op** — same scope note as the layout section 
 
 For local co-op scenes with two or more `"player"`-tagged entities, `screen_layout: Split(..)` switches from "one shared camera framing everyone" to **one real camera per player**, each locked to its own rectangle of the window. Unlike `Shared`, split-screen does not derive a shared midpoint/zoom — every player gets a fully independent `OrbitCamera` built from their **own** `camera` block, so `offset`, `zoom_speed`, `orbit_button`, etc. need to be authored correctly on **every** player's prefab, not just player 1's.
 
-> **What each player sees in a split-screen scene.** These appear in **every** viewport that can see the entity: portal room-name labels (`world_labels:`), per-entity `label:`, `stat_label`, all four `world_stat_bar` styles, `ShowDamagePopup` and `ShowFloatingText`. **Nameplates are the one exception:** a nameplate shows in only one viewport, the first one in which the entity is on screen, checking the views in the order the players are listed under `entities:` in the scene (the first player's view first), so the second player will often not see a nameplate on an enemy both players are looking at. For a readout every player must see, use a `world_stat_bar` or `stat_label` on the prefab. Target rings appear in every viewport by default (see [`own_viewport_only`](#per-viewport-target-ring-visibility-own_viewport_only)).
+> **What each player sees in a split-screen scene.** These appear in **every** viewport that can see the entity: portal room-name labels (`world_labels:`), per-entity `label:`, `stat_label`, all four `world_stat_bar` styles, `ShowDamagePopup` and `ShowFloatingText`. **Nameplates are the one exception:** a nameplate shows in only one viewport, the first one in which the entity is on screen, checking the views in seat order (the view of the player in seat p1 first), so the second player will often not see a nameplate on an enemy both players are looking at. For a readout every player must see, use a `world_stat_bar` or `stat_label` on the prefab. Target rings appear in every viewport by default (see [`own_viewport_only`](#per-viewport-target-ring-visibility-own_viewport_only)).
 
 **`Split` fields** (`screen_layout: Split(..)`, in the scene):
 
@@ -2931,7 +2989,6 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
-  player_index: 0,
   components: (
     tags: ["player"],
     camera: (
@@ -2958,7 +3015,6 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
   kind: Actor,
   model: "character_female",
   display_name: "Player 2",
-  player_index: 1,
   components: (
     tags: ["player"],
     camera: (
@@ -3013,19 +3069,17 @@ read, no warning is logged at runtime, and this is a documented no-op, not a bug
 > you want rings to stay visually distinguishable across viewports, that tinting already happens
 > automatically once 2+ players are present — no extra field needed for that part.
 
-> **Give every player a unique `player_index` (0 through 3).** Ring/camera visibility is keyed on
-> `player_index % 4` — two players whose index collides under that modulo (a duplicate value, or
-> any index of 4 or higher) end up sharing a reserved viewport, silently defeating this field for
-> that pair. A duplicate value can no longer share a viewport (the engine moves the later player to the lowest free number); the sharing is now only possible for an index of 4 or higher. The engine logs a warning for that only when `own_viewport_only: true` is set; without it there is no warning, because nothing then depends on the layer. A hot join never duplicates a number: it takes the lowest free number that has a `join_prefab_keys` entry. `own_viewport_only: true` combined
-> with a non-hot-join `Action::Spawn` of a new `"player"`-tagged prefab is also warned rather than
+> **Every player has their own seat, so every player has their own ring layer.** Ring/camera visibility is
+> keyed on the player's seat (p1 to p4), and the engine gives each seat its own layer. Two players can
+> never share a seat in one scene (a second player asking for a taken seat is moved to the lowest free
+> seat, and `ironhold validate` reports `duplicate_seat`), so two players can never share a viewport layer
+> and silently defeat this field. A hot join never duplicates a seat: it takes the lowest free seat that has
+> a `join_prefab_keys` entry. `own_viewport_only: true` combined
+> with a non-hot-join `Action::Spawn` of a new `"player"`-tagged prefab is warned rather than
 > silently mishandled: that spawn path's camera never restricts its own viewport, so the new player
-> would otherwise see no rings at all, not even their own. A plain duplicate `player_index` (not
-> just a same-modulo collision) among 2+ player-tagged prefabs placed in the same scene's
-> `entities:` list — including the common case where both simply omit it, since it defaults to
-> `0` — is separately flagged by `ironhold_cli validate --strict` (`duplicate_player_index`).
-> Scoped to `entities:` only, unlike the sibling `duplicate_gamepad_index` check: a hot-joined player's `player_index` is always overwritten with the lowest free number that has an entry at join
-> (`Action::JoinPlayer`), so a join prefab's own authored `player_index` is never actually used
-> and checking `join_prefab_keys` here would false-positive on reusing one prefab across slots.
+> would otherwise see no rings at all, not even their own. `duplicate_seat` is scoped to `entities:`
+> only, unlike the sibling `duplicate_gamepad_index` check: a hot-joined player always takes the join
+> seat, so checking `join_prefab_keys` here would false-positive on reusing one prefab across seats.
 
 **Example** — same two-player vertical split as above, with rings restricted to each player's own viewport. Only the scene changes; the prefabs are the same `player_p1_split`/`player_p2_split` as above:
 
@@ -3035,7 +3089,7 @@ screen_layout: Split(
   orientation: Vertical,
   own_viewport_only: true,  // P1 no longer sees P2's ring, and vice versa
 ),
-entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", prefab: "player_p2_split", ..) ],
+entities: [ (id: "player_01", prefab: "player_p1_split", seat: "p1", ..), (id: "player_02", prefab: "player_p2_split", seat: "p2", ..) ],
 ```
 
 A full working example lives in `assets/projects/local_coop_demo/` — see `scenes/room9.scene.ron`
@@ -3049,7 +3103,7 @@ This is **local, same-machine co-op** — same scope note as the two sections ab
 
 `screen_layout: Split(.., dynamic: ..)` makes the view start **merged** — one shared camera framing both players, just like `Shared` — and automatically **split** into two independent per-player cameras once the players separate beyond `split_distance`. It automatically **merges back** once they come within `merge_distance` of each other. The two thresholds are deliberately different (hysteresis) so the view doesn't flicker back and forth for players hovering right at one boundary.
 
-Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `Shared`. Internally it spawns its own shared camera for the merged state, tuned by `merged_zoom_margin`/`merged_allow_manual_zoom` — these mirror `Shared`'s `zoom_margin`/`allow_manual_zoom` exactly (see [Shared camera](#shared-camera-screen_layout-shared-) above). The merged camera's tuning (offset, radii) comes from the first player's prefab.
+Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `Shared`. Internally it spawns its own shared camera for the merged state, tuned by `merged_zoom_margin`/`merged_allow_manual_zoom` — these mirror `Shared`'s `zoom_margin`/`allow_manual_zoom` exactly (see [Shared camera](#shared-camera-screen_layout-shared-) above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
 
 **`DynamicSplitDef` fields** (`screen_layout: Split(.., dynamic: (..))`, in the scene):
 
@@ -3064,7 +3118,7 @@ Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `
 
 > **All three cameras exist for the whole scene.** Dynamic mode does not spawn or despawn cameras as the view merges/splits — the shared camera and both per-player cameras are created once, up front, and the engine simply toggles which ones are active. This avoids any pop or snap when switching: the inactive cameras keep tracking their targets in the background the entire time.
 
-> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the first player's prefab.
+> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
 
 **Example** — two-player scene that starts merged and splits once the players are more than 10 m apart, merging back under 6 m:
 
@@ -3079,7 +3133,7 @@ screen_layout: Split(
     merged_allow_manual_zoom: false,
   ),
 ),
-entities: [ (id: "player_01", prefab: "player_p1_dynamic", ..), (id: "player_02", prefab: "player_p2_dynamic", ..) ],
+entities: [ (id: "player_01", prefab: "player_p1_dynamic", seat: "p1", ..), (id: "player_02", prefab: "player_p2_dynamic", seat: "p2", ..) ],
 ```
 
 ```ron
@@ -3088,7 +3142,6 @@ entities: [ (id: "player_01", prefab: "player_p1_dynamic", ..), (id: "player_02"
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
-  player_index: 0,
   components: (
     tags: ["player"],
     camera: (
@@ -3116,7 +3169,7 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 
 `screen_layout: Split(orientation: Grid)` generalizes fixed-orientation `Split` (`Vertical`/`Horizontal`, always exactly 2-way) to any player count from 2 up to `MAX_SPLIT_PLAYERS` (4). Quadrant/cell layout is computed automatically from however many `"player"`-tagged entities the scene has: `cols = ceil(sqrt(count))`, `rows = ceil(count / cols)`. For `count == 4` this produces a clean 2×2 quadrant grid — the only player count this engine's example content actually ships. **Static only** — `Grid` does not support `dynamic` (no merge/split-by-distance for 3+ players).
 
-**Quadrant assignment is entity order, not an authored field.** Slot `0` is the first `"player"`-tagged entity in the scene's `entities` list, slot `1` the second, and so on — entity order also determines every player's on-screen position. Cells fill row-major: for a 4-player grid, slot `0` = top-left, `1` = top-right, `2` = bottom-left, `3` = bottom-right.
+**Quadrant assignment follows the seats.** The player in seat p1 gets the first cell, p2 the second, and so on, whatever the order of `entities:`. Cells fill row-major: for a 4-player grid, p1 = top-left, p2 = top-right, p3 = bottom-left, p4 = bottom-right.
 
 > **`count == 3` leaves one grid cell empty.** There is no special-cased 3-way layout (e.g. one wide top pane + two bottom panes) — a 3-player `Grid` scene still computes a 2×2 grid and simply never assigns a camera to the 4th cell, which renders as the window's clear color.
 
@@ -3129,7 +3182,7 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 ```ron
 // scenes/room6.scene.ron
 screen_layout: Split(orientation: Grid),   // the player count is read from the entities, not authored here
-entities: [ (id: "player_01", prefab: "player_p1_grid", ..), /* ... player_02 .. player_04 */ ],
+entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... player_02 .. player_04 with seat: "p2" .. "p4" */ ],
 ```
 
 ```ron
@@ -3139,7 +3192,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", ..), /* ... player_02 ..
   model: "character_male",
   material: "tint_blue",   // solid-color tint — see `PrefabDef.material` / `AssetCatalog.materials` above
   display_name: "Player 1",
-  player_index: 0,
   components: (
     tags: ["player"],
     camera: (
@@ -3167,7 +3219,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", ..), /* ... player_02 ..
   model: "character_male",
   material: "tint_dark_green",
   display_name: "Player 3",
-  player_index: 2,
   components: (
     tags: ["player"],
     camera: (
@@ -3195,7 +3246,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", ..), /* ... player_02 ..
   model: "character_female",
   material: "tint_red",
   display_name: "Player 4",
-  player_index: 3,
   components: (
     tags: ["player"],
     camera: (
@@ -3232,41 +3282,37 @@ from a single-player scene, or hot-**leaving**, are not supported in v1 — see
 (`join_prefab_keys_without_grid`), because no player could ever join.
 
 **`join_prefab_keys: Vec<Option<String>>`** (scene-level field, see the fields table above) maps
-each **`player_index`** (0-based; the player's seat, P1 = `0`)
+each **seat** (the first entry is p1, the second p2, ...)
 to the prefab a joiner taking that seat should use. A scene's `entities:`-declared players already
-hold their own numbers, so a 2-player scene that wants a 3rd/4th hot-join seat writes:
+hold their own seats, so a 2-player scene that wants a 3rd/4th hot-join seat writes:
 
 ```ron
 // scenes/my_scene.scene.ron
 join_prefab_keys: [None, None, "player_p3_grid", "player_p4_grid"],
 ```
 
-Entries `0`/`1` are `None` because those players are already scene-authored — only the *free*
-seats need an entry. A join into a seat with no entry (index past the end of the list, or an
-explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing joins either. A free number with no entry is **skipped**, not a stop: with players at `0` and `2` and entries only at `3`, a join takes `3` (it shows as `P4`). Add an entry at index `1` if you want the gap filled first. The P-number and the quadrant can then drift apart (see the label note below).
+The first two entries (p1 and p2) are `None` because those players are already scene-authored — only the *free*
+seats need an entry. A join into a seat with no entry (past the end of the list, or an
+explicit `None`) is a no-op with a `warn!` — nothing crashes, but nothing joins either. A free seat with no entry is **skipped**, not a stop: with players in p1 and p3 and an entry only for p4, a join takes p4 (it shows as `P4`). Add an entry for p2 (the second entry) if you want the gap filled first. The P-number and the quadrant can then drift apart (see the label note below).
 
 **`Action::JoinPlayer`** (no payload) spawns the next joiner:
 
-1. Takes the **lowest free `player_index` that has a `join_prefab_keys` entry**: the lowest number that no live player and no already-queued player spawn holds and for which the scene lists a prefab. A gap that has an entry is filled before the count grows (scene players at `0` and `2`, entries at `1` and `3`: a join gives `1`); a gap without an entry is skipped. A join never duplicates a number, and two joins processed in one step never collide. The joiner's camera takes the next contiguous viewport slot, which is layout and is not the same number as the `player_index`.
-2. No-ops with a `warn!` if the scene is not `Grid`-split, if the split cameras are already at `MAX_SPLIT_PLAYERS` (4), or if no free `player_index` has a `join_prefab_keys` entry (the warning says which). Emits
+1. Takes the **lowest free seat that has a `join_prefab_keys` entry**: the lowest seat that no live player and no already-queued player spawn holds and for which the scene lists a prefab. A gap that has an entry is filled before the count grows (scene players in p1 and p3, entries for p2 and p4: a join gives p2); a gap without an entry is skipped. A join never duplicates a seat, and two joins processed in one step never collide. The joiner's camera takes the next contiguous viewport slot, which is layout and is not necessarily the same place as the seat number.
+2. No-ops with a `warn!` if the scene is not `Grid`-split, if the split cameras are already at `MAX_SPLIT_PLAYERS` (4), or if no free seat has a `join_prefab_keys` entry (the warning says which). Emits
    `coop.lobby_full` after a join that leaves nobody able to join (the cap is reached or no entries are left), so a scene can hide a
    "press to join" prompt on that event (see the caveat below).
-3. Resolves the joiner's prefab from `join_prefab_keys[player_index]`. The joiner's spawn id is `{prefab_key}_{counter}` (for example
-   `player_p3_grid_7`) and is only an address: ties between players go by `player_index` first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
-4. Resolves the joiner's spawn position from `spawn_points["player_{player_index + 1}_start"]` —
-   1-based, matching the `player_1_start"`.."player_4_start"` naming `room6.scene.ron` already
-   uses (`player_index` itself is 0-based). `room6`'s own `spawn_points` are
+3. Resolves the joiner's prefab from the `join_prefab_keys` entry of that seat. The joiner's spawn id is `{prefab_key}_{counter}` (for example
+   `player_p3_grid_7`) and is only an address: ties between players go by seat first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
+4. Resolves the joiner's spawn position from `spawn_points["player_{N}_start"]`, where `N` is the seat
+   number (p1 is `1`, p3 is `3`), matching the `player_1_start"`.."player_4_start"` naming `room6.scene.ron` already
+   uses. `room6`'s own `spawn_points` are
    never actually read by anything — its players are placed via `transform`, not spawn points —
    so this is a fresh live consumer of that naming convention, not a pre-tested one; get the
-   `+ 1` offset wrong and a joiner silently lands on an existing player's position instead of
+   seat number wrong and a joiner silently lands on an existing player's position instead of
    their own. Falls back to the primary player's current position + a small
-   `(1.5 * player_index, 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
+   `(1.5 * (seat number - 1), 0, 0)` offset if that spawn point isn't defined. `ironhold_cli validate` checks
    this at design time for every reachable `join_prefab_keys` slot — a missing `player_{N}_start`
    is a hard error, not just a runtime fallback discovered during a playtest.
-5. **The joiner prefab's own baked `player_index` is ignored.** A prefab reused as a join target for a different seat in a different
-   scene (e.g. `player_p3_grid`'s baked `player_index: 2`) always gets its seat's number at join
-   time, not its own baked value — don't rely on the prefab's own `player_index` for a hot-joined
-   player, only for one placed directly in `entities:`.
 
 Typically bound via a scene-scoped key and a binding:
 
@@ -3400,13 +3446,15 @@ that updates live as the window resizes and hides/shows correctly across a `dyna
 merge/split transitions. `Shared` and single-player scenes never get a label — they have no
 `SplitViewportSlot` camera to attach one to.
 
-> **Label text is driven by `player_index`, not by scene entity/spawn order.** The label reads
-> each split camera's target's `PlayerSlot` component (decided from `PrefabDef.player_index`, the request)
-> — it is NOT derived from the order entities appear in the scene's `entities:` list. Give each
-> player prefab a distinct `player_index` that matches its intended quadrant (as every
-> `local_coop_demo` example already does — `player_p1_grid` through `player_p4_grid` set
-> `player_index: 0` through `3`); otherwise two players could show the same "P" number, or a
-> label that doesn't match its actual quadrant. Keep authored numbers contiguous (`0`, `1`, ...) if you want the P-number to match the quadrant: a hot-joined player takes the lowest free number that has a join entry (its seat) and shows it in the next free quadrant (with authored players at `0` and `2` and an entry at `1`, the joiner shows as `P2` in the third quadrant).
+> **The label shows the player's seat, not the order of `entities:`.** The label reads
+> each split camera's target's seat (`seat: "p2"` shows as `P2`; RON writes the lowercase name,
+> the screen shows the capital letter) — it is NOT derived from the order entities appear in the scene's
+> `entities:` list. Write `seat:` on every player so each one lands in the quadrant you intend
+> (as every `local_coop_demo` scene does); a player without `seat:` takes the lowest free seat and the
+> engine warns when that is not p1. Keep the seats contiguous (p1, p2, ...) if you want the P-number to
+> match the quadrant (`ironhold validate --strict` warns about a gap, `seat_gap`): a hot-joined player takes the
+> lowest free seat that has a join entry and shows it in the next free quadrant (with authored players in p1 and p3 and an
+> entry for p2, the joiner shows as `P2` in the third quadrant).
 
 > **Label color is a fixed engine palette, independent of `material:`.** The four label colors are
 > hardcoded (`PLAYER_LABEL_COLORS` in `capabilities/camera.rs`) to visually match
@@ -3439,7 +3487,7 @@ Events emitted:
 
 **Hidden NPCs.** An NPC hidden with `SetEntityVisible(visible: false)` stands still and ignores the hits, `npc.dead` and `npc.revive` signals sent to it while hidden; NPCs still detect a player who is hidden this way. See the `SetEntityVisible` row under Actions for the trap (a hidden NPC cannot leave its attack state). An NPC whose model is still loading is not hidden in this sense: it acts at once, and on a slow load it can miss its first `npc.player_reached`.
 
-**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the lower `player_index` wins (P1 before P2), here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
+**Reacting to hits.** Emit `EmitEvent("entity.attacked:{target}")` from a skill slot's `do_actions`, next to the `ModifyStat` (see `3rd_person_game_demo`). An NPC with `on_player_near: Chase` or `Interact` that is hit while outside its detection range goes to the Investigating state; `Flee` and `Alert` NPCs ignore it. The event does not say who hit the NPC, so in co-op the NPC walks toward the player standing nearest to it when the hit lands, which is not necessarily the shooter (at exactly equal distances the the lower seat wins (p1 before p2), here and when an NPC picks which player to detect: [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)).
 
 **`NpcDef` fields** (`components.npc`):
 
@@ -4032,7 +4080,7 @@ column.
 | `LoadSceneOverlay("path")` | Load a `.scene.ron` as an overlay on top of the current scene (e.g. a menu; it does **not** pause the game, add `PauseGame` to the state's `entry_actions` for that) without unloading it; only the UI section spawns, tagged `OverlayEntity`; a transparent full-screen backdrop blocks clicks through to the base scene |
 | `UnloadOverlay` | Remove all `OverlayEntity` entities (dismiss the current overlay) |
 | `ToggleOverlay("path")` | If an overlay is active, unload it; otherwise load `path` as an overlay. Use for an ESC-style toggle bound to one key/button |
-| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity }` | Enqueue a prefab spawn (max 2 per 1/64 s step, up to 128 per second on every machine; a `"player"`-tagged prefab keeps its authored `player_index` and warns if a live or queued player already holds that number); `id` auto-generated if omitted (`{prefab}_{counter}`, which sorts like any id: see [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)); supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
+| `Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity, seat }` | Enqueue a prefab spawn (max 2 per 1/64 s step, up to 128 per second on every machine; a `"player"`-tagged prefab takes the seat named by `seat:` (`"p1"` to `"p4"`), p1 when it is left out, and the spawn is **refused with a warning** if that seat is already filled by a live, queued or reserved player: `Despawn` the old player first, or give the spawn another seat. A `seat:` on a prefab that is not a player is an `ironhold validate` error and is ignored at run time. See [Players and seats](#players-and-seats)); `id` auto-generated if omitted (`{prefab}_{counter}`, which sorts like any id: see [When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)); supports `{self}`/`{target}` substitution (`{target}` is not resolved inside a dialogue choice's `do_actions` yet; `{self}` is) plus `{new_id}` — a fresh, monotonically increasing counter value resolved at spawn time (e.g. `id: "{self}_corpse_{new_id}"` avoids reusing the same id per spawn even when `{self}` repeats). `{new_id}` only guarantees no collision against other `{new_id}`/auto-generated ids — it can still collide with a hand-authored literal id of the same shape, and an id built with it can't be referenced by another RON file afterward (only via that entity's own `{self}`, or `{target}`). A `warn!` fires if the resolved id collides with an already-registered one, or if it still contains an unresolved `{...}` token. Resets on `LoadScene`, same as the auto-generated fallback — safe since no spawned entity survives a scene transition anyway. `spawn_point` looks up a scene-defined named point; `yaw_deg` rotates around Y axis; `at_entity: "id"` spawns using a live entity's full current transform — position, rotation, **and scale** (resolved via `SpawnRegistry` → `GlobalTransform::compute_transform()`, same registry lookup `SpawnEffect`'s `entity` field uses) — takes precedence over `position`/`spawn_point` for position and over `yaw_deg` for rotation, supports `{self}`/`{target}`, and **skips the spawn with a warning** (never falls back to the origin) if the named entity can't be resolved and no `position`/`spawn_point` was also given |
 | `PreloadPrefab("key")` | Load a prefab's GLB early and cache the handle; fire on `scene.ready` to eliminate the first-spawn WASM decode stall |
 | `PreloadGlb("key")` | Load a **model catalog** GLB (from `assets.ron` `models:`) early — use for animation-source GLBs that have no prefab entry. The full GLTF including all clips is decoded and cached; the handle is kept alive in `PreloadedGlbHandles` until the next scene load. Validates that the key exists in `assets.ron` |
 | `Despawn("id")` | Remove a previously spawned entity by its spawn ID |
@@ -4067,12 +4115,12 @@ column.
 | `SetTarget("spawn_id")` | Set `CurrentTarget` to the given spawn ID. Emits `target.changed:{id}` and `target.changed`. |
 | `ClearTarget` | Clear `CurrentTarget`. Emits `target.cleared`. Also cleared automatically on `LoadScene`. |
 | `ResetToSpawn("{self}")` | Teleport an NPC entity to its scene-placed origin and zero its velocity. Call before `SetEntityVisible(visible: true)` in respawn entry_actions so the entity appears at its spawn point instead of where it died. Warns and no-ops for non-NPC entities. `{self}` is substituted in behavior files. |
-| `CameraShake(duration_secs: f32, intensity: f32, owner_player: Option<u32>)` | Apply a procedural position shake to every active `Orbit`- or `Party`-mode camera (both split-screen's per-player cameras and a shared party camera shake correctly). `duration_secs` is the shake duration in seconds (typical range 0.2–0.8). `intensity` is the peak camera displacement in world-space metres (typical range 0.05–0.25 — scale with enemy weight: a snake might use 0.10, a heavy boss 0.25). Re-triggering while a shake is active replaces it with the new parameters. No-op (warning logged) in scenes that use a flycam instead — an orbit camera is created by a prefab tagged `"player"` (see the `player` tag description above). `owner_player` (v2, omit for the pre-v2 behavior: every active camera) targets one local-coop player's camera — see the `owner_player` targeting table under [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) above, which this field follows identically. Example: `CameraShake(duration_secs: 0.4, intensity: 0.15)` |
-| `SetCameraMode(mode: "preset_or_default", owner_player: Option<u32>)` | Switch a camera's active mode at runtime (v2). `mode` is either the reserved key `"default"` (restore the camera's own scene-authored starting mode) or a key from the current scene's `camera_modes:` registry. `owner_player` targets one local-coop player's camera; omitted targets every active camera. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) above for the full targeting table, `transition:` blending, and validation rules. Examples: `SetCameraMode(mode: "cutscene_fixed")`, `SetCameraMode(mode: "default", owner_player: 1)` |
+| `CameraShake(duration_secs: f32, intensity: f32, seat: Option<SeatRef>)` | Apply a procedural position shake to every active `Orbit`- or `Party`-mode camera (both split-screen's per-player cameras and a shared party camera shake correctly). `duration_secs` is the shake duration in seconds (typical range 0.2–0.8). `intensity` is the peak camera displacement in world-space metres (typical range 0.05–0.25 — scale with enemy weight: a snake might use 0.10, a heavy boss 0.25). Re-triggering while a shake is active replaces it with the new parameters. No-op (warning logged) in scenes that use a flycam instead — an orbit camera is created by a prefab tagged `"player"` (see the `player` tag description above). `seat` (v2, omit for the pre-v2 behavior: every active camera) targets the camera of the player in that seat (`"p1"` to `"p4"`, see [Players and seats](#players-and-seats)) — see the `seat` targeting table under [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) above, which this field follows identically. Examples: `CameraShake(duration_secs: 0.4, intensity: 0.15)`, `CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "p2")` |
+| `SetCameraMode(mode: "preset_or_default", seat: Option<SeatRef>)` | Switch a camera's active mode at runtime (v2). `mode` is either the reserved key `"default"` (restore the camera's own scene-authored starting mode) or a key from the current scene's `camera_modes:` registry. `seat` targets the camera of the player in that seat; omitted targets every active camera. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) above for the full targeting table, `transition:` blending, and validation rules. Examples: `SetCameraMode(mode: "cutscene_fixed")`, `SetCameraMode(mode: "default", seat: "p2")` |
 | `StartDialogue(npc_id: "id", dialogue_path: "dialogues/npc.dialogue.ron")` | Open the `DialoguePanel` UI for the given NPC and begin playing the `.dialogue.ron` conversation. Emits `dialogue.started:{npc_id}`. Auto-fired when the player interacts with an entity that has `PrefabDef.dialogue` set; can also be fired from `state_machine.ron`. |
 | `AdvanceDialogue` | Advance the current dialogue to the next node. No-op when the current node has visible choices (player must click a choice button). |
 | `EndDialogue` | Close the dialogue panel immediately. Emits `dialogue.ended:{path}`. Cleared automatically on `LoadScene`. |
-| `JoinPlayer` | Hot-join a new player into an already `Grid`-split local co-op scene, growing the split-screen layout live (up to `MAX_SPLIT_PLAYERS`) with no scene reload. The joiner takes the lowest free `player_index` that has a `join_prefab_keys` entry. No-ops with a `warn!` outside a `Grid`-split scene, at the cap, or when no free number has an entry. Emits `coop.lobby_full` after a join that leaves nobody able to join. See [Local co-op hot join](#local-co-op-hot-join) above. |
+| `JoinPlayer` | Hot-join a new player into an already `Grid`-split local co-op scene, growing the split-screen layout live (up to `MAX_SPLIT_PLAYERS`) with no scene reload. The joiner takes the lowest free seat that has a `join_prefab_keys` entry. No-ops with a `warn!` outside a `Grid`-split scene, at the cap, or when no free seat has an entry. Emits `coop.lobby_full` after a join that leaves nobody able to join. See [Local co-op hot join](#local-co-op-hot-join) above. |
 | `SignIn` | Start the online session defined in `backend.ron`. Answers `backend.signed_in`, `backend.sign_in_failed` or `backend.unreachable` later; `backend.status` and `backend.display_name` keep Labels up to date. With no backend it answers `backend.offline`. See [`backend.ron`](#backendron--backendconfig-). |
 | `SignOut` | End the online session. Answers `backend.signed_out`. |
 | `SubmitScore(leaderboard: "id", score_var: "var")` | Send the whole number held in the variable `score_var` to a leaderboard declared in `backend.ron`. Answers `score.submitted:{leaderboard}` or `score.submit_failed:{leaderboard}` (reason in `backend.last_error`). Fails rather than sending 0 if the variable is not a whole number or the leaderboard is not declared. Example: `SubmitScore(leaderboard: "best", score_var: "score")` |
@@ -5293,7 +5341,7 @@ ActionBar((
 - **A bag that is always on screen** (`initially_hidden: false`) is always edit mode: with it open a click on an assignable slot picks its item up instead of using it, so the mouse can never use that slot (keys and the gamepad still do). Keep the bag hidden until the player opens it (`--strict` warns).
 - **Cooldowns belong to the slot's key,** not the item: moving a potion to a fresh slot, or putting the same potion on several slots, gives each slot its own cooldown. A cooldown shared by every slot of an item is not built yet.
 - **Empty slots.** An empty assignable slot shows a faint `+`; pressing it emits `action_bar.empty_slot:{key}` and nothing else (no cooldown). Nothing in the game tells a first-time player the bar can be filled: add a rule on `action_bar.empty_slot:{key}` or a HUD hint, as the demo does.
-- **Co-op.** One bar per player (`owner_player`, each with its own `id`): assignments are kept per bar, and the mouse is shared, so a click assigns to whichever bar it lands on. The bag is shared and `{self}` in an item's `use:` is still player 1, so an assignable slot on player 2's bar heals player 1 (`--strict` warns).
+- **Co-op.** One bar per player (`seat:`, each with its own `id`): assignments are kept per bar, and the mouse is shared, so a click assigns to whichever bar it lands on. The bag is shared and `{self}` in an item's `use:` is still player 1, so an assignable slot on player 2's bar heals player 1 (`--strict` warns).
 
 ---
 

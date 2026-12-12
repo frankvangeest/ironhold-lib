@@ -224,24 +224,30 @@ cross-bar collision).
 
 <!-- b:256 -->
 The same-player gamepad duplicate check (`warn_same_player_gamepad_duplicate_slots` in `scene_loader.rs` and `validate`) keys by
-`(owner_player.unwrap_or(0), GamepadButton)`: `None` and `Some(0)` both mean the primary player, and two different players
+`(seat index, GamepadButton)` (the bar's `seat` as a 0-based index, `0` when it has none): no seat and p1 both mean the primary player, and two different players
 sharing a button name are correctly not flagged.
 
 <!-- b:1261 -->
 ## Local co-op camera rules (`entity_spawner.rs`)
 
 **Never spawn one `ActiveCameraMode::Orbit` per player without split viewports**: the cameras would fight over the full-window
-viewport with no RON-visible symptom (with no `screen_layout:` on a 2+ player scene, warn and fall back to one Orbit camera for the first
-player; `screen_layout: Single` is the silent, deliberate form). The layout is the scene's: `spawn_scene_v2` builds a
+viewport with no RON-visible symptom (with no `screen_layout:` on a 2+ player scene, warn and fall back to one Orbit camera for the player in the lowest seat; `screen_layout: Single` is the silent, deliberate form). The layout is the scene's: `spawn_scene_v2` builds a
 `SceneCameraLayout` from `GameSceneV2.screen_layout` and passes it to `spawn_players_and_camera`; the terrain-deferred path carries
 it inside the `PendingPlayerConfig` component (a `LevelEntity`), never a resource, so a second `LoadScene` cannot leak it. `ActiveSplitSlotCount` is written explicitly (`spawn_players_and_camera` at scene load, and +1 in
 `drain_spawn_queue_system`'s hot-join branch) and **never derived live** from a camera query, which would reflow the grid on
 mid-transition entity churn. `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
 
 <!-- b:383 -->
-`ring_layer_for_player(player_index)` and `all_ring_layers()` (`capabilities/camera.rs`) are the sole owners of the `RenderLayers`
-arithmetic (`1 + player_index % MAX_SPLIT_PLAYERS`): every insertion site (four in `entity_spawner.rs`) calls one of them and never
+`ring_layer_for_player(local_index)` and `all_ring_layers()` (`capabilities/camera.rs`) are the sole owners of the `RenderLayers`
+arithmetic (`1 + local_index % MAX_SPLIT_PLAYERS`; seats are p1 to p4, so the wrap never makes two players share a layer): every insertion site (four in `entity_spawner.rs`) calls one of them and never
 re-derives it, and the components are inserted only when `own_viewport_only` is true.
+
+**A player's seat is decided in `PlayerSlots` only, and the scene's players are sorted by seat once.** `reserve_scene` takes the authored `seat:` per
+player (explicit seats first, then seatless players into the lowest free seats); `scene_loader` then runs `player_configs.sort_by_key(|pc| pc.slot)` right
+after it, for the immediate and the terrain-deferred path alike, so the viewport order, the camera tuning source (`first`) and the `Single` target follow seat
+order, never `entities:` order. Never read a seat from `entities:` order or sort the players a second time elsewhere. `Action::Spawn` reserves its `seat:` (p1
+when left out) with `PlayerSlots::reserve` and refuses the spawn when it is taken; it never moves to another seat. Designer messages name the seat
+("seat p2"), see `schema/CLAUDE.md`.
 
 <!-- b:1383 -->
 ## Camera-mode switching
