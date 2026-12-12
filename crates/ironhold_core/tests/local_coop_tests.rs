@@ -1030,8 +1030,8 @@ fn test_static_split_viewports_and_ring_layers_follow_seat_order_not_entity_orde
     let scene: GameSceneV2 = ron::de::from_str(r#"(
         schema_version: 2,
         entities: [
-            (id: "first_spawned", prefab: "test_player_reversed_1", seat: "p2", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-            (id: "second_spawned", prefab: "test_player_reversed_0", seat: "p1", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "first_spawned", prefab: "test_player_reversed_1", seat: Some("p2"), transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "second_spawned", prefab: "test_player_reversed_0", seat: Some("p1"), transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
     )"#).unwrap();
@@ -1335,8 +1335,8 @@ fn load_n_player_scene(app: &mut App, n: u32) {
     for i in 0..n {
         let x = -4.0 + (i as f32) * 3.0;
         entities_ron.push_str(&format!(
-            r#"(id: "p{i}", prefab: "test_player_{idx}", seat: "p{idx}", transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, x = x
+            r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = x
         ));
     }
     let ron_str = format!(
@@ -1450,8 +1450,8 @@ fn load_grid_scene_with_join_slots(app: &mut App, initial: u32) {
     for i in 0..initial {
         let x = -4.0 + (i as f32) * 3.0;
         entities_ron.push_str(&format!(
-            r#"(id: "p{i}", prefab: "test_player_{idx}", seat: "p{idx}", transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, x = x
+            r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = x
         ));
     }
     let mut spawn_points_ron = String::new();
@@ -1689,7 +1689,7 @@ fn load_grid_scene_entries(app: &mut App, entries: &[(u32, Option<u32>)]) {
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
     let mut entities_ron = String::new();
     for &(i, seat) in entries {
-        let seat_ron = seat.map(|s| format!(r#"seat: "p{}", "#, s + 1)).unwrap_or_default();
+        let seat_ron = seat.map(|s| format!(r#"seat: Some("p{}"), "#, s + 1)).unwrap_or_default();
         entities_ron.push_str(&format!(
             r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
             i = i, idx = i + 1, x = -4.0 + (i as f32) * 3.0
@@ -6875,7 +6875,7 @@ fn test_parse_key_recognizes_new_punctuation_set() {
 // ── player_model_source_unification.md: primitive players through the unified spawn path ───────
 
 fn load_single_entity_scene(app: &mut App, prefab_key: &str, terrain: Option<()>, seat: Option<&str>) {
-    let seat_ron = seat.map(|s| format!(r#"seat: "{s}", "#)).unwrap_or_default();
+    let seat_ron = seat.map(|s| format!(r#"seat: Some("{s}"), "#)).unwrap_or_default();
     let config_handle = app
         .world_mut()
         .resource_mut::<Assets<ProjectConfig>>()
@@ -7869,7 +7869,7 @@ fn test_s1a_action_spawn_of_a_player_into_a_filled_seat_is_refused() {
     assert_eq!(app.world().get::<LocalSeat>(second).unwrap(), &LocalSeat { local_index: 1, viewport: None });
 }
 
-/// Two `Spawn(seat: "p1")` in one action list: the first reserves p1 (no entity yet), the second finds it `Reserved` and is refused.
+/// Two `Spawn(seat: Some("p1"))` in one action list: the first reserves p1 (no entity yet), the second finds it `Reserved` and is refused.
 #[test]
 fn test_s1a_a_second_spawn_of_the_same_seat_in_one_action_list_is_refused() {
     let mut app = setup_test_app();
@@ -7995,8 +7995,8 @@ fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
     let scene: GameSceneV2 = ron::de::from_str(r#"(
         schema_version: 2,
         entities: [
-            (id: "p0", prefab: "test_player_1", seat: "p1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-            (id: "p1", prefab: "test_player_2", seat: "p1", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p0", prefab: "test_player_1", seat: Some("p1"), transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", seat: Some("p1"), transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
         terrain: Some((
@@ -8156,8 +8156,8 @@ fn load_n_player_scene_steps(app: &mut App, n: u32, updates: u32) {
     let mut entities_ron = String::new();
     for i in 0..n {
         entities_ron.push_str(&format!(
-            r#"(id: "p{i}", prefab: "test_player_{idx}", seat: "p{idx}", transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, x = -4.0 + (i as f32) * 3.0
+            r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = -4.0 + (i as f32) * 3.0
         ));
     }
     let scene: GameSceneV2 = ron::de::from_str(&format!("(schema_version: 2, entities: [{entities_ron}], ui: [])")).unwrap();
@@ -8339,6 +8339,43 @@ fn test_screen_layout_single_puts_the_one_camera_on_the_first_player_without_spl
     assert!(app.world().resource::<ActiveSplitScreen>().0.is_none());
     assert!(app.world().resource::<DynamicSplitConfig>().0.is_none());
     assert!(app.world().resource::<ActiveSplitSlotCount>().0.is_none());
+}
+
+/// Seat order, not `entities:` order, decides who the `Single` camera follows: the scene lists the p2 player first and the p1 player second, and the one camera
+/// follows the p1 player (the entity listed second).
+#[test]
+fn test_screen_layout_single_follows_the_p1_seat_not_the_first_listed_entity() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    set_test_screen_layout(&mut app, Some(ScreenLayoutDef::Single));
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene: GameSceneV2 = ron::de::from_str(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "listed_first_seat_p2", prefab: "test_player_1", seat: Some("p2"), transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "listed_second_seat_p1", prefab: "test_player_2", seat: Some("p1"), transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+    )"#).unwrap();
+    let scene_handle = add_scene(app.world_mut(), scene);
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update();
+    app.update();
+    app.update();
+
+    let mut q = app.world_mut().query_filtered::<&CameraTargets, With<OrbitCameraMode>>();
+    let targets: Vec<Vec<Entity>> = q.iter(app.world()).map(|t| t.0.clone()).collect();
+    assert_eq!(targets.len(), 1, "exactly one orbit camera");
+    let p1_player = {
+        let mut p = app.world_mut().query::<(Entity, &SpawnId)>();
+        p.iter(app.world()).find(|(_, id)| id.0 == "listed_second_seat_p1").map(|(e, _)| e).expect("the p1 player spawned")
+    };
+    assert_eq!(targets[0], vec![p1_player], "the single camera follows the p1 seat, not the entity listed first");
 }
 
 /// The layout of a terrain-deferred scene is carried inside the `PendingPlayerConfig` component (torn down with the scene, never

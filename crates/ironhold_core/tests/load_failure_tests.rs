@@ -125,7 +125,7 @@ fn a_prefab_with_the_removed_split_or_party_field_gets_the_screen_layout_hint_in
         assert_eq!(e.path, format!("assets/{case}/prefabs/prefabs.ron"), "{case}");
         assert!(e.line_col.is_some(), "{case}: a parse error has a line and column");
         if case == "removed_split_sibling" {
-            assert_eq!(e.line_col, Some((10, 17)), "{case}: the stray field is on line 10, column 17 of the fixture");
+            assert_eq!(e.line_col, Some((9, 17)), "{case}: the stray field is on line 9, column 17 of the fixture");
         }
         assert!(e.message.contains(&format!("`{found}`")) && e.message.contains(outer), "{case}: {}", e.message);
         let hint = e.hint.as_deref().unwrap_or_else(|| panic!("{case}: the removed field has a hint"));
