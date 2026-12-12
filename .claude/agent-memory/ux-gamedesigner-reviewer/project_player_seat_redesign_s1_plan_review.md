@@ -34,4 +34,6 @@ S1b-1 phased plan review (2026-12-12, player_seat_s1b1.md @dba4098): Needs more 
 - 1a docs list misses docs/30 ~498-514 tie rule ("no player_index = P1"), docs/20 join_prefab_keys passages (~179, ~3235-3268 "indexed by player_index") and RON comments (prefabs ~337-341 "placed first on purpose", ~1004, ~1402; room11 ~29/31/68; room3 ~226; room8 ~60).
 - Facts: local_coop has 17 prefab player_index fields, 24 player entities in 11 scenes, all list P1 first (Decision 5 reorder changes no shipped room). 3rd_person has NO player_index (plan says "drop any").
 
+S1b-1 rev 2 confirmation (2026-12-12, @1b9270a): all r1 items applied; Needs small fixes: duplicate_seat's "seatless" clauses double-report with missing_seat (and misname the case); acceptance grep "only the Removed callout" contradicts the docs/15 rename/hint rows. Error screen covers state machine (a fatal catalog) but not scenes, so ActionBar owner_player hint is CLI/console only (plan states this correctly).
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].

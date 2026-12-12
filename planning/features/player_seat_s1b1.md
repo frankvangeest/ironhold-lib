@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1 (seats and input config), three phases
 
-_Status: Draft, revision 2 (plan-review round 1 findings applied; Frank accepted Decisions 6-9 on 2026-12-12; awaiting a short confirmation review)_
+_Status: Ready (revision 2; confirmation review 2026-12-12, architect and UX reviewer: small wording fixes applied; Frank accepted Decisions 1-9)_
 _Planned at: `d3d8696` (2026-12-12)_
 
 Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay in force; this file refines its S1b-1 task and answers its S1b-1 text items). S1a, S1b-0 and S1b-2 are shipped.
@@ -33,7 +33,7 @@ Round 1 (accepted every recommendation):
 5. **Viewports follow seat order** (p1 left or top), not `entities:` order.
 
 Round 2 (plan-review findings, accepted every recommendation):
-6. **Seatless players: explicit seats reserve first, then seatless players take the lowest free slots in a second pass; a warning fires only when a seatless player ends up anywhere but p1.** A single-player project with no `seat:` stays silent. `validate`: `missing_seat` (error: a scene with 2+ players where one has no `seat:`); `duplicate_seat` also covers "seatless plus explicit p1" and two seatless.
+6. **Seatless players: explicit seats reserve first, then seatless players take the lowest free slots in a second pass; a warning fires only when a seatless player ends up anywhere but p1.** A single-player project with no `seat:` stays silent. `validate`: `missing_seat` (error: a scene with 2+ players where one has no `seat:`; it covers every seatless case, including seatless plus explicit p1 and two seatless; counts `entities:` and a seatless `Spawn` of a player prefab into a scene that already places a player); `duplicate_seat` covers only two explicit equal seats.
 7. **`Spawn` without `seat:` means p1 and is refused if p1 is filled** (Decisions 14, 21), documented in the "left out means" table.
 8. **`--strict` check `action_bar_without_seat`**: an `ActionBar` without `seat:` in a scene with 2+ players (false positive on a deliberate shared bar; the fix is writing `seat: "p1"`).
 9. **Keep the 1a/1b/1c split, and pull three things into 1b:** `JoinPlayer` reads the slot's `seat_inputs:` entry, the p3 and p4 `seat_inputs:` entries (IJKL area and numpad) are added, and a joiner ignores the configured `gamepad:` (Decision 22 applied early; otherwise the default would bind pad 3 or 4 to a keyboard joiner). 1c shrinks to `seats:`, `coop.player_joined` and the `join_prefab_keys` removal.
@@ -78,7 +78,7 @@ CameraShake(.., seat: "p2")
 
 ### validate (identity checks)
 
-`bad_seat_name` is a **parse error with a hint**, not a code (docs/15 words it like the split/party rows); `seat_out_of_range` is dropped (`SeatRef` cannot express it). Checks: `duplicate_seat` (error: `seat "p2" is filled twice in scene "room8" (entity player_02, entity player_03); give each seat one occupant`; also seatless plus explicit p1 and two seatless), `missing_seat` (error, Decision 6), `seat_on_non_player` (error), `seat_gap` (**warning**: p1, p3; a p1 filled by `Spawn(seat:)` while `entities:` holds p2 is not a gap), `unknown_seat_ref` (an `ActionBar`/camera action seat nobody fills; seats filled by any `Spawn` count; walks `walk_ui_nodes` so a bar inside `ui_flex_group` is seen; project-wide "any scene" for now), `action_bar_without_seat` (`--strict`, Decision 8). Re-point `duplicate_player_index` (becomes `duplicate_seat`), `action_slot_item_other_player`, `assignable_slot_other_player`. Fixtures: one failing and one passing per check.
+`bad_seat_name` is a **parse error with a hint**, not a code (docs/15 words it like the split/party rows); `seat_out_of_range` is dropped (`SeatRef` cannot express it). Checks: `duplicate_seat` (error, two explicit equal seats: `seat "p2" is filled twice in scene "room8" (entity player_02, entity player_03); give each seat one occupant`), `missing_seat` (error, Decision 6: `scene "room3" has 2 players and entity player_02 has no seat:; write seat: "p1" to "p4" on every player`), `seat_on_non_player` (error), `seat_gap` (**warning**: p1, p3; a p1 filled by `Spawn(seat:)` while `entities:` holds p2 is not a gap), `unknown_seat_ref` (an `ActionBar`/camera action seat nobody fills; seats filled by any `Spawn` count; walks `walk_ui_nodes` so a bar inside `ui_flex_group` is seen; project-wide "any scene" for now), `action_bar_without_seat` (`--strict`, Decision 8). Re-point `duplicate_player_index` (becomes `duplicate_seat`), `action_slot_item_other_player`, `assignable_slot_other_player`. Fixtures: one failing and one passing per check.
 
 ### Migration
 
@@ -89,7 +89,7 @@ CameraShake(.., seat: "p2")
 
 ### Docs
 
-- `docs/20_data_formats.md` (72 hits): "Players and seats" written in its final shape but **silent about where keys live until 1b**; a 4-row "left out means" table (entity, `Spawn`, `ActionBar`, camera actions, each with its reason); the lowercase "p2" in RON versus "P2" on screen, once next to the numbering paragraph; the `owner_player` table (~l.2723-2729), "indexed by `player_index`" (~l.179), hot-join steps (~l.3235-3268, drop the "baked `player_index` is ignored" passage), ~l.1108-1109, the ring `% 4` passage (~l.3016-3027, now impossible), the HUD label (~l.3403-3408), per-player bars (~l.1283-1338, ~l.5296); a "Removed" callout: the CLI prints the hint in every file kind, the error screen only for the prefab catalog and the state machine (run `ironhold validate` or open the console otherwise).
+- `docs/20_data_formats.md` (72 hits): "Players and seats" written in its final shape but **silent about where keys live until 1b**; a 4-row "left out means" table (entity, `Spawn`, `ActionBar`, camera actions, each with its reason); the lowercase "p2" in RON versus "P2" on screen, once next to the numbering paragraph; the `owner_player` table (~l.2723-2729), "indexed by `player_index`" (~l.179), hot-join steps (~l.3235-3268, drop the "baked `player_index` is ignored" passage), ~l.1108-1109, the ring `% 4` passage (~l.3016-3027, now impossible), the HUD label (~l.3403-3408), per-player bars (~l.1283-1338, ~l.5296); a "Removed" callout: the CLI prints the hint in every file kind, the error screen only for the project file and the catalogs it loads (prefab, state machine, items), not for scenes, behaviors or dialogues (run `ironhold validate` or open the console there).
 - `docs/30_runtime_events_and_logic.md` (tie rule, ~l.498-499, ~l.514), `docs/15_authoring_tools.md` (move `duplicate_player_index` to "Players, items and dialogue" as `duplicate_seat`; reword ~l.126-127; a hint row like ~l.166), `docs/STATUS.md`, `docs/README.md` (link to "Players and seats"), `docs/dev/40_determinism_and_networking.md`, `docs/dev/action-bar-input-routing.md`, `docs/dev/split-screen-cameras-and-widgets.md`, `docs/dev/player-spawn-sites.md`, `docs/dev/moved-sections-index.md`, and the `capabilities/`, `runtime/scene_manager/`, `schema/` and `crates/ironhold_core/tests/` `CLAUDE.md` files.
 
 ### Acceptance (1a)
@@ -97,8 +97,8 @@ CameraShake(.., seat: "p2")
 - A scene listing `seat: "p2"` first still puts P2 in the second viewport; the p1-seated player's prefab drives camera tuning and the `Single` target.
 - Explicit `seat: "p1"` listed after a seatless player is not bumped (test); a lone seatless player is p1 with no warning (test).
 - `Spawn(.., seat:)` into a filled, `Reserved` or terrain-deferred seat is refused; Despawn-then-Spawn in one action list succeeds (tests).
-- `player_index` or `owner_player` in any file loads as a `removed_field` hint naming `seat:` in the CLI for every file kind; the error screen shows it for the prefab catalog and state machine.
-- `grep -rn "player_index\|owner_player" docs/*.md assets/projects/` returns only the docs/20 "Removed" callout; every shipped project validates; `cargo check -p ironhold_cli` clean; golden digest unchanged.
+- `player_index` or `owner_player` in any file loads as a `removed_field` hint naming `seat:` in the CLI for every file kind; the error screen shows it for the project file and the catalogs it loads (prefab, state machine, items), not for scenes, behaviors or dialogues.
+- `grep -rn "player_index\|owner_player" docs/*.md assets/projects/` returns only the docs/20 "Removed" callout and the docs/15 hint and `duplicate_player_index` rename rows; every shipped project validates; `cargo check -p ironhold_cli` clean; golden digest unchanged.
 - Every new test fails on the pre-change code (mutation check).
 - Playtest checklist note: between 1a and 1b a prefab's keys still come from the prefab, so `player_p2` at `seat: "p1"` gives p1 the arrow keys (accepted interim state).
 
@@ -116,7 +116,7 @@ Logic/behavior/dialogue parse errors on the failure screen; `seat: All` for came
 
 ## Tasks
 
-- [ ] Confirmation plan-review of revision 2, then set Status to Ready
+- [x] Confirmation plan-review of revision 2 (Ready, 2026-12-12)
 - [ ] S1b-1a: `/ship-feature` (own run)
 - [ ] S1b-1b: detailed plan + plan-review, then `/ship-feature`
 - [ ] S1b-1c: detailed plan + plan-review, then `/ship-feature`

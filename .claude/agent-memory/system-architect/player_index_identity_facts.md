@@ -95,3 +95,6 @@ Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-m
   names, runtime "state_machine_path". Hints for outer-unique names should not be keyed on file kind.
 - `reserve_scene` pass 1 is entity order: a seatless player (request 0) listed before an explicit p1 bumps the explicit one.
 - `owner_player` is 0-based like `player_index` (N -> "p{N+1}" for both). CLI fixtures with `player_index`/`owner_player`: ~34 dirs, all break in 1a (PrefabDef deny).
+- Rev 2 confirmation (2026-12-12, `1b9270a`): B1-B4 applied. Error screen covers project file + 6 catalogs (incl. items, whose `use.do_actions`
+  embed `Action`), not scenes; an outer-keyed hint therefore also shows for items/project, not only prefab catalog + state machine.
+  `missing_seat` (2+ players, any seatless) subsumes the seatless cases of `duplicate_seat` -> double report unless one suppresses the other.
