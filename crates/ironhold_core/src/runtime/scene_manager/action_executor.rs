@@ -1097,7 +1097,7 @@ pub fn action_executor_system(
                     warn!(
                         "Action::CameraShake: seat {} owns no orbit/party camera in \
                          scene — shake ignored",
-                        seat
+                        seat.map_or("all".to_string(), |s| s.to_string())
                     );
                 }
             }
