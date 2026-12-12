@@ -201,12 +201,12 @@ pub fn seat_assignment_message(who: &str, requested: Option<u32>, assigned: u32,
     match how {
         SeatAssignment::Explicit => None,
         SeatAssignment::Duplicate => Some(format!(
-            "{who}: seat {} is already taken in this scene; this player takes seat {got}. Give each player its own seat:.",
+            "{who}: seat {} is already taken in this scene; this player takes seat {got}. Give each player its own seat.",
             PlayerSlot(requested.unwrap_or(assigned)).seat_name()
         )),
         SeatAssignment::Seatless if assigned == 0 => None,
         SeatAssignment::Seatless => Some(format!(
-            "{who}: no seat: written; this player takes seat {got}. Write seat: \"p1\" to \"p4\" on every player."
+            "{who}: no seat written; this player takes seat {got}. Write seat: \"p1\" to \"p4\" on every player."
         )),
     }
 }

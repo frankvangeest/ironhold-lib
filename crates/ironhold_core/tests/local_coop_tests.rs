@@ -246,6 +246,14 @@ struct TestScreenLayout(Option<ScreenLayoutDef>);
 
 /// Converts the layout a test asks for into the scene field. `Split` wins when both are given (a scene can only
 /// hold one layout), so a test that wants `Shared` passes `split: None`.
+/// Parses scene RON the way the engine does (`implicit_some`), so a test writes `seat: "p2"` like a designer.
+fn parse_scene(text: &str) -> GameSceneV2 {
+    ron::Options::default()
+        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+        .from_str(text)
+        .expect("scene RON parses")
+}
+
 fn screen_layout_of(party: Option<PartyZoomDef>, split: Option<SplitScreenDef>) -> Option<ScreenLayoutDef> {
     if let Some(s) = split {
         return Some(ScreenLayoutDef::Split {
@@ -327,14 +335,14 @@ fn load_two_player_scene(app: &mut App) {
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
             (id: "p2", prefab: "test_player_2", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -385,13 +393,13 @@ fn test_single_player_with_no_camera_block_and_no_camera_mode_still_gets_default
         ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_solo", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -445,13 +453,13 @@ fn test_flycam_tagged_prefab_with_no_flycam_block_and_no_camera_mode_still_gets_
         ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "fc1", prefab: "test_flycam_solo", transform: (translation: (0.0, 5.0, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -1027,14 +1035,14 @@ fn test_static_split_viewports_and_ring_layers_follow_seat_order_not_entity_orde
     let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>()
         .add(ProjectConfig { schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default() });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
-            (id: "first_spawned", prefab: "test_player_reversed_1", seat: Some("p2"), transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-            (id: "second_spawned", prefab: "test_player_reversed_0", seat: Some("p1"), transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "first_spawned", prefab: "test_player_reversed_1", seat: "p2", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "second_spawned", prefab: "test_player_reversed_0", seat: "p1", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -1336,13 +1344,13 @@ fn load_n_player_scene(app: &mut App, n: u32) {
         let x = -4.0 + (i as f32) * 3.0;
         entities_ron.push_str(&format!(
             r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = x
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: "p{}", "#, i + 1) } else { String::new() }, x = x
         ));
     }
     let ron_str = format!(
         "(schema_version: 2, entities: [{entities_ron}], ui: [])"
     );
-    let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
+    let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -1451,7 +1459,7 @@ fn load_grid_scene_with_join_slots(app: &mut App, initial: u32) {
         let x = -4.0 + (i as f32) * 3.0;
         entities_ron.push_str(&format!(
             r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = x
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: "p{}", "#, i + 1) } else { String::new() }, x = x
         ));
     }
     let mut spawn_points_ron = String::new();
@@ -1472,7 +1480,7 @@ fn load_grid_scene_with_join_slots(app: &mut App, initial: u32) {
         "(schema_version: 2, entities: [{entities_ron}], ui: [], \
          spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
     );
-    let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
+    let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -1689,7 +1697,7 @@ fn load_grid_scene_entries(app: &mut App, entries: &[(u32, Option<u32>)]) {
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
     let mut entities_ron = String::new();
     for &(i, seat) in entries {
-        let seat_ron = seat.map(|s| format!(r#"seat: Some("p{}"), "#, s + 1)).unwrap_or_default();
+        let seat_ron = seat.map(|s| format!(r#"seat: "p{}", "#, s + 1)).unwrap_or_default();
         entities_ron.push_str(&format!(
             r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
             i = i, idx = i + 1, x = -4.0 + (i as f32) * 3.0
@@ -1708,7 +1716,7 @@ fn load_grid_scene_entries(app: &mut App, entries: &[(u32, Option<u32>)]) {
     let ron_str = format!(
         "(schema_version: 2, entities: [{entities_ron}], ui: [], spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
     );
-    let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
+    let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -3868,13 +3876,13 @@ fn test_entity_label_ranks_spawn_for_tracked_entity_labels_not_just_world_labels
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "portal", prefab: "test_portal", transform: (translation: (0.0, 0.0, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0)), label: Some((text: "Room 4", offset: (0.0, 4.0, 0.0)))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -5008,7 +5016,7 @@ fn load_two_player_scene_with_stat_prop(app: &mut App, split: Option<SplitScreen
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -5016,7 +5024,7 @@ fn load_two_player_scene_with_stat_prop(app: &mut App, split: Option<SplitScreen
             (id: "dummy_01", prefab: "test_stat_prop", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -5154,14 +5162,14 @@ fn test_stat_widgets_stay_single_instance_with_one_player_carrying_split_config(
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
     // Only ONE player entity ("p1"), despite the scene's `screen_layout: Split(..)`.
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
             (id: "dummy_01", prefab: "test_stat_prop", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -5214,7 +5222,7 @@ fn load_two_player_scene_with_pixel_stat_prop(app: &mut App, split: Option<Split
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -5222,7 +5230,7 @@ fn load_two_player_scene_with_pixel_stat_prop(app: &mut App, split: Option<Split
             (id: "dummy_01", prefab: "test_stat_prop", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -5320,7 +5328,7 @@ fn load_two_player_scene_with_icon_stat_prop(app: &mut App, split: Option<SplitS
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
 
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -5328,7 +5336,7 @@ fn load_two_player_scene_with_icon_stat_prop(app: &mut App, split: Option<SplitS
             (id: "dummy_01", prefab: "test_stat_prop", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -5432,7 +5440,7 @@ fn load_two_player_scene_with_target_hud(app: &mut App, author_target_hud: bool)
     )"#,
         target_hud_block
     );
-    let scene: GameSceneV2 = ron::de::from_str(&ron_text).unwrap();
+    let scene: GameSceneV2 = parse_scene(&ron_text);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -6875,7 +6883,7 @@ fn test_parse_key_recognizes_new_punctuation_set() {
 // ── player_model_source_unification.md: primitive players through the unified spawn path ───────
 
 fn load_single_entity_scene(app: &mut App, prefab_key: &str, terrain: Option<()>, seat: Option<&str>) {
-    let seat_ron = seat.map(|s| format!(r#"seat: Some("{s}"), "#)).unwrap_or_default();
+    let seat_ron = seat.map(|s| format!(r#"seat: "{s}", "#)).unwrap_or_default();
     let config_handle = app
         .world_mut()
         .resource_mut::<Assets<ProjectConfig>>()
@@ -6904,7 +6912,7 @@ fn load_single_entity_scene(app: &mut App, prefab_key: &str, terrain: Option<()>
         ui: [],
         terrain: {terrain_block},
     )"#);
-    let scene: GameSceneV2 = ron::de::from_str(&ron_str).unwrap();
+    let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
 
@@ -7002,14 +7010,14 @@ fn test_two_primitive_players_get_distinct_player_index_and_independent_stat_map
             ..Default::default()
         });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "prim_p1", transform: (translation: (-2.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
             (id: "p2", prefab: "prim_p2", transform: (translation: (2.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -7869,7 +7877,7 @@ fn test_s1a_action_spawn_of_a_player_into_a_filled_seat_is_refused() {
     assert_eq!(app.world().get::<LocalSeat>(second).unwrap(), &LocalSeat { local_index: 1, viewport: None });
 }
 
-/// Two `Spawn(seat: Some("p1"))` in one action list: the first reserves p1 (no entity yet), the second finds it `Reserved` and is refused.
+/// Two `Spawn(seat: "p1")` in one action list: the first reserves p1 (no entity yet), the second finds it `Reserved` and is refused.
 #[test]
 fn test_s1a_a_second_spawn_of_the_same_seat_in_one_action_list_is_refused() {
     let mut app = setup_test_app();
@@ -7992,11 +8000,11 @@ fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
         schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
-            (id: "p0", prefab: "test_player_1", seat: Some("p1"), transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-            (id: "p1", prefab: "test_player_2", seat: Some("p1"), transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p0", prefab: "test_player_1", seat: "p1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", seat: "p1", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
         terrain: Some((
@@ -8005,7 +8013,7 @@ fn test_s1a_a_terrain_deferred_player_reserves_its_slot_at_scene_load() {
             scale: (0.5, 30.0, 0.5),
             material_paths: ["shared/terrain/grass.png"],
         )),
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -8078,7 +8086,7 @@ fn test_s1a_a_replace_load_drops_reserved_slots_at_the_arm_and_live_ones_at_the_
     assert_eq!(slots_by_id(&mut app).len(), 2, "the old players are still alive");
 
     // The teardown: the new scene (here an empty one) replaces the handle and the old world goes, with its live entries.
-    let scene: GameSceneV2 = ron::de::from_str("(schema_version: 2, entities: [], ui: [])").unwrap();
+    let scene: GameSceneV2 = parse_scene("(schema_version: 2, entities: [], ui: [])");
     let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     for _ in 0..4 { app.update(); }
@@ -8157,10 +8165,10 @@ fn load_n_player_scene_steps(app: &mut App, n: u32, updates: u32) {
     for i in 0..n {
         entities_ron.push_str(&format!(
             r#"(id: "p{i}", prefab: "test_player_{idx}", {seat_ron}transform: (translation: ({x:.1}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#,
-            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: Some("p{}"), "#, i + 1) } else { String::new() }, x = -4.0 + (i as f32) * 3.0
+            i = i, idx = i + 1, seat_ron = if i < 4 { format!(r#"seat: "p{}", "#, i + 1) } else { String::new() }, x = -4.0 + (i as f32) * 3.0
         ));
     }
-    let scene: GameSceneV2 = ron::de::from_str(&format!("(schema_version: 2, entities: [{entities_ron}], ui: [])")).unwrap();
+    let scene: GameSceneV2 = parse_scene(&format!("(schema_version: 2, entities: [{entities_ron}], ui: [])"));
     let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -8178,11 +8186,11 @@ fn test_s1a_the_replace_teardown_clears_live_slots_so_the_new_scene_keeps_its_nu
     // collector reserves, and both new players would be moved to slots 2 and 3 (with the duplicate warning).
     app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
     app.update();
-    let scene: GameSceneV2 = ron::de::from_str(
+    let scene: GameSceneV2 = parse_scene(
         r#"(schema_version: 2, ui: [], entities: [
             (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
             (id: "p1", prefab: "test_player_2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-        ])"#).unwrap();
+        ])"#);
     let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     for _ in 0..4 { app.update(); }
@@ -8223,7 +8231,7 @@ fn test_s1a_a_terrain_deferred_reservation_survives_the_loadscene_arm_and_an_old
         schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -8236,7 +8244,7 @@ fn test_s1a_a_terrain_deferred_reservation_survives_the_loadscene_arm_and_an_old
             scale: (0.5, 30.0, 0.5),
             material_paths: ["shared/terrain/grass.png"],
         )),
-    )"#).unwrap();
+    )"#);
     let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -8353,14 +8361,14 @@ fn test_screen_layout_single_follows_the_p1_seat_not_the_first_listed_entity() {
         schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
-            (id: "listed_first_seat_p2", prefab: "test_player_1", seat: Some("p2"), transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
-            (id: "listed_second_seat_p1", prefab: "test_player_2", seat: Some("p1"), transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "listed_first_seat_p2", prefab: "test_player_1", seat: "p2", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "listed_second_seat_p1", prefab: "test_player_2", seat: "p1", transform: (translation: (4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
         ],
         ui: [],
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -8392,7 +8400,7 @@ fn test_terrain_deferred_scene_applies_the_scene_layout_when_the_terrain_is_read
         schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
     });
     app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
-    let scene: GameSceneV2 = ron::de::from_str(r#"(
+    let scene: GameSceneV2 = parse_scene(r#"(
         schema_version: 2,
         entities: [
             (id: "p1", prefab: "test_player_1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -8405,7 +8413,7 @@ fn test_terrain_deferred_scene_applies_the_scene_layout_when_the_terrain_is_read
             scale: (0.5, 30.0, 0.5),
             material_paths: ["shared/terrain/grass.png"],
         )),
-    )"#).unwrap();
+    )"#);
     let scene_handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(scene_handle));
     app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
@@ -8428,4 +8436,150 @@ fn test_terrain_deferred_scene_applies_the_scene_layout_when_the_terrain_is_read
     assert_eq!(app.world_mut().query::<&SplitViewportSlot>().iter(app.world()).count(), 2, "the scene's Split layout is applied once the terrain is ready");
     assert_eq!(app.world().resource::<ActiveSplitScreen>().0, Some(SplitOrientation::Horizontal));
     assert_eq!(*app.world().resource::<TargetRingVisibilityMode>(), TargetRingVisibilityMode::OwnViewportOnly);
+}
+
+// ── S1b-1a fix pass: refused Spawns into a terrain-deferred seat, seat on a prop, bars for a seat that fills later, [seatless, p1] ──
+
+/// A terrain-deferred player has only a placeholder and a `Reserved { deferred: true }` entry; a `Spawn` into either of its seats is refused, and the table
+/// does not change.
+#[test]
+fn test_s1b1a_a_spawn_into_a_terrain_deferred_seat_is_refused() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene = parse_scene(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p0", prefab: "test_player_1", seat: "p1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", seat: "p2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+        terrain: Some((
+            heightmap: "projects/terrain_demo/terrain/heightmap.png",
+            splatmap: "shared/terrain/splatmap.png",
+            scale: (0.5, 30.0, 0.5),
+            material_paths: ["shared/terrain/grass.png"],
+        )),
+    )"#);
+    let handle = add_scene(app.world_mut(), scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..3 { app.update(); }
+    let before: Vec<(u32, SlotState)> = app.world().resource::<PlayerSlots>().iter().collect();
+    assert_eq!(before, vec![(0, SlotState::Reserved { deferred: true }), (1, SlotState::Reserved { deferred: true })]);
+    for (id, seat) in [("into_p1", SeatRef::from_index(0)), ("into_p2", SeatRef::from_index(1)), ("no_seat_means_p1", None)] {
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::Spawn {
+            prefab: "test_player_3".to_string(), id: Some(id.to_string()),
+            position: Some((9.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None, seat,
+        });
+    }
+    app.update();
+    app.update();
+    let after: Vec<(u32, SlotState)> = app.world().resource::<PlayerSlots>().iter().collect();
+    assert_eq!(after, before, "the refused spawns changed nothing in the seat table");
+    for id in ["into_p1", "into_p2", "no_seat_means_p1"] {
+        assert!(app.world().resource::<SpawnRegistry>().entities.get(id).is_none(), "{id} was refused");
+    }
+}
+
+/// A `seat:` on a scene entity whose prefab is not a player is ignored (with a warning): the entity still spawns, and the seat stays free.
+#[test]
+fn test_s1b1a_a_seat_on_a_scene_prop_is_ignored_and_frees_nothing() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        catalog.0.prefabs.insert("rock".to_string(), PrefabDef { kind: PrefabKind::Actor, model: "char_a".to_string(), ..Default::default() });
+    }
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene = parse_scene(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p0", prefab: "test_player_1", seat: "p1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "rock_01", prefab: "rock", seat: "p2", transform: (translation: (3.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [],
+    )"#);
+    let handle = add_scene(app.world_mut(), scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..3 { app.update(); }
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 0)], "only the player has a seat");
+    assert!(app.world().resource::<SpawnRegistry>().entities.get("rock_01").is_some(), "the prop still spawns");
+    assert!(!app.world().resource::<PlayerSlots>().is_taken(1), "the prop's seat p2 was not reserved");
+    // The seat is still free for a real player.
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::Spawn {
+        prefab: "test_player_2".to_string(), id: Some("late".to_string()),
+        position: Some((6.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None, seat: SeatRef::from_index(1),
+    });
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app), vec![("late".to_string(), 1), ("p0".to_string(), 0)]);
+}
+
+/// An `ActionBar` for seat p3 in a scene whose p3 player only joins later (a `join_prefab_keys` entry): the slot is already scoped to that seat, and the player
+/// who joins is the one it belongs to.
+#[test]
+fn test_s1b1a_a_bar_for_a_seat_that_fills_later_by_join_belongs_to_the_joiner() {
+    use ironhold_core::capabilities::action_bar::ActionSlotUi;
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    let config_handle = app.world_mut().resource_mut::<Assets<ProjectConfig>>().add(ProjectConfig {
+        schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default()
+    });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene = parse_scene(r#"(
+        schema_version: 2,
+        entities: [
+            (id: "p0", prefab: "test_player_1", seat: "p1", transform: (translation: (-4.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+            (id: "p1", prefab: "test_player_2", seat: "p2", transform: (translation: (-1.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        ],
+        ui: [ActionBar((id: "bar_p3", seat: "p3", slots: [(key: "KeyQ", do_actions: [])]))],
+        spawn_points: {"player_3_start": (2.0, 0.5, 0.0)},
+        join_prefab_keys: [None, None, "test_player_3"],
+    )"#);
+    let handle = add_scene(app.world_mut(), scene);
+    app.world_mut().insert_resource(SceneHandleV2(handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..3 { app.update(); }
+    let owners: Vec<Option<PlayerSlot>> = app.world_mut().query::<&ActionSlotUi>().iter(app.world()).map(|s| s.owner_slot).collect();
+    assert_eq!(owners, vec![Some(PlayerSlot(2))], "the bar's slot is scoped to seat p3 before anyone sits there");
+    assert_eq!(slots_by_id(&mut app).len(), 2);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(slots, vec![0, 1, 2], "the joiner takes seat p3, the one the bar belongs to");
+}
+
+/// A real scene load with `[seatless, p1]`: the seatless player is not allowed to take p1 from the explicit one. It gets the lowest seat left (p2), and the
+/// viewports follow the seats, so the p1 player (listed second) owns viewport 0.
+#[test]
+fn test_s1b1a_a_scene_load_with_a_seatless_player_listed_before_p1_keeps_p1_for_the_explicit_one() {
+    let mut app = setup_test_app();
+    app.update();
+    load_grid_scene_requesting(&mut app, &[None, Some(0)]);
+    assert_eq!(slots_by_id(&mut app), vec![("p0".to_string(), 1), ("p1".to_string(), 0)], "explicit p1 is honoured first, the seatless player takes p2");
+    assert_slots_unique_and_reconciled(&mut app, 0, "[seatless, p1]");
+    let target_of_viewport_0 = {
+        let mut q = app.world_mut().query::<(&SplitViewportSlot, &CameraTargets)>();
+        let pairs: Vec<(u32, Entity)> = q.iter(app.world()).filter_map(|(s, t)| t.0.first().map(|p| (s.0, *p))).collect();
+        let player = pairs.iter().find(|(s, _)| *s == 0).expect("viewport 0 exists").1;
+        app.world().get::<SpawnId>(player).unwrap().0.clone()
+    };
+    assert_eq!(target_of_viewport_0, "p1", "viewport 0 follows seat p1");
+    // A lone seatless player is p1.
+    let mut lone = setup_test_app();
+    lone.update();
+    load_grid_scene_requesting(&mut lone, &[None]);
+    assert_eq!(slots_by_id(&mut lone), vec![("p0".to_string(), 0)]);
 }
