@@ -25,7 +25,7 @@ remains is:
    primitive-collector-plus-inline-spawn path is gone for the non-terrain case. **It also decides every
    player's slot** (S1a): after the entity loop `spawn_scene_v2` reserves one slot per player in the one
    `PlayerSlots` table (`reserve_scene` takes the authored `seat:` of each player, `Option<SeatRef>` as an index, in two passes: every explicit seat
-   is honoured for its first holder, then seatless players and duplicates take the lowest free slots, with the warning `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat:.`
+   is honoured for its first holder, then seatless players and duplicates take the lowest free slots, with the warning `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat.`
    for a duplicate, and `no seat: written; this player takes seat pN. ...` for a seatless player that lands anywhere but p1; a lone seatless player on p1 is silent).
    `scene_loader` then sorts `player_configs` by slot once (`sort_by_key(|pc| pc.slot)`), so the viewport order, the camera tuning source (`first`) and the `Single` target follow seat order, not `entities:` order.
    The immediate and the terrain-deferred branch below both read `PlayerConfig.slot` from that decision.

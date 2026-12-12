@@ -199,13 +199,14 @@ pub fn action_executor_system(
                         format!("{}_{}", prefab, spawn_params.registry.counter)
                     }
                 };
-                // The seat is decided here, first, before anything else is logged about this spawn (`PlayerSlots`, one table for live and reserved seats).
+                // The seat is checked here, first, before anything else is logged about this spawn (`PlayerSlots`, one table for live and reserved seats);
+                // it is reserved further down, once nothing can skip the spawn any more (so a skipped spawn never leaks a reservation).
                 // `Spawn` without `seat:` means p1. A seat that is filled or reserved (a live player, an earlier `Spawn` in this action list, a
                 // terrain-deferred player) refuses the spawn: a spawn never moves to another seat. `Action::Despawn` frees its seat at once, so
                 // Despawn-then-Spawn in one list works.
                 let player_slot: Option<u32> = if prefab_def.is_player() {
                     let wanted = seat.map(|s| s.index()).unwrap_or(0);
-                    if !spawn_params.player_slots.reserve(wanted) {
+                    if spawn_params.player_slots.is_taken(wanted) {
                         warn!(
                             "Action::Spawn: seat {} is already filled, so '{}' (prefab '{prefab}') is not spawned. Despawn that player first, or give the Spawn another seat.",
                             crate::schema::seat_name(wanted),
@@ -339,6 +340,7 @@ pub fn action_executor_system(
                 };
 
                 if let (Some(pc), Some(wanted)) = (player_config.as_mut(), player_slot) {
+                    spawn_params.player_slots.reserve(wanted);
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
                     pc.slot = wanted;
                 }
@@ -1054,15 +1056,15 @@ pub fn action_executor_system(
             }
             Action::CameraShake { duration_secs, intensity, seat } => {
                 info!(
-                    "Action::CameraShake: duration={:.2}s intensity={:.3} seat={:?}",
-                    duration_secs, intensity, seat
+                    "Action::CameraShake: duration={:.2}s intensity={:.3} seat={}",
+                    duration_secs, intensity, seat.map_or("all".to_string(), |s| s.to_string())
                 );
                 let target_player = seat.and_then(|seat| {
                     let resolved = resolve_player_entity_by_index(seat.index(), &scene_state.player_targets, &scene_state.primary_players);
                     if resolved.is_none() {
                         warn!(
                             "Action::CameraShake: nobody is in seat {} \
-                             (not yet joined) — shake ignored",
+                             in this scene — shake ignored",
                             seat
                         );
                     }
@@ -1093,14 +1095,14 @@ pub fn action_executor_system(
                     warn!("Action::CameraShake: no orbit camera in scene — shake ignored");
                 } else if !found {
                     warn!(
-                        "Action::CameraShake: seat {:?} owns no orbit/party camera in \
+                        "Action::CameraShake: seat {} owns no orbit/party camera in \
                          scene — shake ignored",
                         seat
                     );
                 }
             }
             Action::SetCameraMode { mode, seat } => {
-                info!("Action::SetCameraMode: mode='{}' seat={:?}", mode, seat);
+                info!("Action::SetCameraMode: mode='{}' seat={}", mode, seat.map_or("all".to_string(), |s| s.to_string()));
 
                 // Resolve `mode` against the scene's camera_modes registry — except "default",
                 // which resolves per-camera below (each target restores its OWN authored mode,
@@ -1143,7 +1145,7 @@ pub fn action_executor_system(
                         let Some(player_entity) = resolve_player_entity_by_index(seat.index(), &scene_state.player_targets, &scene_state.primary_players) else {
                             warn!(
                                 "Action::SetCameraMode: nobody is in seat {} \
-                                 (not yet joined) — ignoring",
+                                 in this scene — ignoring",
                                 seat
                             );
                             continue;
