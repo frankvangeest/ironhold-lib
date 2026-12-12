@@ -16,7 +16,7 @@ Launch the following agents **in parallel** (single message, multiple tool calls
 
 5. **wasm-perf-reviewer** _(if runtime systems, rendering, render/update hot path, asset-loading, per-frame work, new dependencies, or per-frame-driving schema changed)_ — Verify there are no WASM frame-time or binary-size regressions. Check for unconditional per-frame allocation/work, hot-path costs, and dependency/binary-size impact.
 
-Once the agents complete, evaluate every finding individually: recommend fixing it now, or logging it as its own `planning/backlog.md` item / `planning/claude_suggestions.md` entry if it's non-blocking. Then produce a consolidated summary:
+Once the agents complete, run the **cross-read round** (root `CLAUDE.md`, "Cross-read round"): list the findings only one agent raised, send them to the other agents that review the same area (`SendMessage` to the same agent) for one short reply per finding (agree, disagree with a reason, or a changed recommendation; judge on the merits, may keep their position). One round only; skip it when no finding is unseen. Then evaluate every finding individually: recommend fixing it now, or logging it as its own `planning/backlog.md` item / `planning/claude_suggestions.md` entry if it's non-blocking. Then produce a consolidated summary:
 
 - **Ready to ship** — if all invoked agents give no blocking issues
 - **Needs fixes** — list all blocking issues across the reviews, grouped by severity

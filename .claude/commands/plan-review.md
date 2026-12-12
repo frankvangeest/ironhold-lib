@@ -12,7 +12,9 @@ Feature or context: $ARGUMENTS
 
    Brief both reviewers with the **design priorities** from root `CLAUDE.md` (0.x, one active user: prefer the long-term better design and a good designer workflow over avoiding a RON change; a redesign that is too big for this feature is a backlog candidate, listed separately), and tell them that for every open decision they must give options with pros, cons and impact, and a recommendation.
 
-4. **Consolidated verdict**:
+   **Cross-read round** (root `CLAUDE.md`, "Cross-read round"): once both reports are in, list the findings only one reviewer raised and send them to the other (`SendMessage` to the same agent) for one short reply per finding: agree, disagree with a reason, or a changed recommendation; they judge on the merits and may keep their position. One round only. Skip it if no finding is unseen.
+
+4. **Consolidated verdict** (built from the reports plus the cross-read replies; what still diverges goes to Frank as decisions):
    - **Ready** — plan is complete, goal-aligned, and UX-sound. Set the plan file's `_Status:_` line
      to `Ready`. Do **not** move the backlog item to `## Active` here — that happens in step 2 of
      the Code change workflow (`CLAUDE.md`), at the moment the `feature/{slug}` branch/worktree is
