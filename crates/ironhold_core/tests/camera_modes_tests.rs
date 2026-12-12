@@ -3,6 +3,7 @@
 // interaction with dynamic split-screen and hot-join. v1 (mode unification) is covered by
 // local_coop_tests.rs; this file is scoped to what v2 added on top.
 
+use ironhold_core::schema::SeatRef;
 use bevy::prelude::*;
 use bevy::ecs::system::RunSystemOnce;
 
@@ -74,7 +75,6 @@ fn one_player_catalogs(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera_mode: Some(CameraModeDef::Orbit(base_camera_config())),
@@ -155,7 +155,6 @@ fn two_player_split_catalogs(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
@@ -167,7 +166,6 @@ fn two_player_split_catalogs(app: &mut App) {
             ("test_player_2".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_b".to_string(),
-                player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     inputs: Some(test_input_map()),
@@ -244,7 +242,6 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
@@ -256,7 +253,6 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
             ("test_player_2".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_b".to_string(),
-                player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     inputs: Some(test_input_map()),
@@ -284,7 +280,6 @@ fn load_party_scene(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
@@ -296,7 +291,6 @@ fn load_party_scene(app: &mut App) {
             ("test_player_2".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_b".to_string(),
-                player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     inputs: Some(test_input_map()),
@@ -540,7 +534,7 @@ fn test_set_camera_mode_switches_to_registry_preset_and_swaps_marker() {
     let mut orbit_q = app.world_mut().query_filtered::<Entity, With<OrbitCameraMode>>();
     assert_eq!(orbit_q.iter(app.world()).count(), 1, "player must spawn with an Orbit camera");
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
 
     let mut fixed_q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
@@ -559,9 +553,9 @@ fn test_set_camera_mode_default_restores_authored_mode_and_clears_override() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), seat: None });
     app.update();
 
     let mut q = app.world_mut().query::<(Entity, &ActiveCameraMode)>();
@@ -579,7 +573,7 @@ fn test_set_camera_mode_unknown_key_is_noop() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, "");
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "nonexistent".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "nonexistent".to_string(), seat: None });
     app.update(); // must not panic
 
     let mut q = app.world_mut().query::<&ActiveCameraMode>();
@@ -594,7 +588,7 @@ fn test_set_camera_mode_rejects_party_in_registry_leaving_camera_unchanged() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""shared": Party((zoom_margin: 4.0, min_radius: 4.0, max_radius: 20.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "shared".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "shared".to_string(), seat: None });
     app.update(); // must not panic
 
     let mut q = app.world_mut().query::<(Entity, &ActiveCameraMode)>();
@@ -610,7 +604,7 @@ fn test_set_camera_mode_with_transition_inserts_camera_blend_state() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0, transition: (duration_secs: 0.4, ease: EaseInOut)))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
 
     let mut q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
@@ -627,7 +621,7 @@ fn test_set_camera_mode_instant_cut_has_no_camera_blend_state() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
 
     let mut q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
@@ -638,13 +632,13 @@ fn test_set_camera_mode_instant_cut_has_no_camera_blend_state() {
 // ── Action::SetCameraMode — owner_player targeting (split-screen) ──────────────
 
 #[test]
-fn test_set_camera_mode_owner_player_targets_only_that_players_camera() {
+fn test_set_camera_mode_seat_targets_only_that_players_camera() {
     let mut app = setup_test_app();
     app.update();
     two_player_split_catalogs(&mut app);
     load_two_player_split_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: Some(0) });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: Some(SeatRef::from_index(0).unwrap()) });
     app.update();
 
     let mut fixed_q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
@@ -654,23 +648,23 @@ fn test_set_camera_mode_owner_player_targets_only_that_players_camera() {
 }
 
 #[test]
-fn test_set_camera_mode_owner_player_out_of_range_is_noop() {
+fn test_set_camera_mode_seat_nobody_has_joined_is_noop() {
     let mut app = setup_test_app();
     app.update();
     two_player_split_catalogs(&mut app);
     load_two_player_split_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: Some(5) });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: Some(SeatRef::from_index(3).unwrap()) });
     app.update(); // must not panic
 
     let mut fixed_q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
-    assert_eq!(fixed_q.iter(app.world()).count(), 0, "an out-of-range owner_player must leave every camera untouched");
+    assert_eq!(fixed_q.iter(app.world()).count(), 0, "a seat nobody has joined must leave every camera untouched");
     let mut orbit_q = app.world_mut().query_filtered::<Entity, With<OrbitCameraMode>>();
     assert_eq!(orbit_q.iter(app.world()).count(), 2, "both cameras must remain Orbit");
 }
 
 #[test]
-fn test_set_camera_mode_owner_player_in_party_scene_is_noop() {
+fn test_set_camera_mode_seat_in_party_scene_is_noop() {
     let mut app = setup_test_app();
     app.update();
     load_party_scene(&mut app);
@@ -680,7 +674,7 @@ fn test_set_camera_mode_owner_player_in_party_scene_is_noop() {
 
     app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode {
         mode: "default".to_string(),
-        owner_player: Some(0),
+        seat: SeatRef::from_index(0),
     });
     app.update(); // must not panic
 
@@ -691,7 +685,7 @@ fn test_set_camera_mode_owner_player_in_party_scene_is_noop() {
 // ── Action::CameraShake — owner_player targeting ────────────────────────────────
 
 #[test]
-fn test_camera_shake_owner_player_targets_only_that_players_camera() {
+fn test_camera_shake_seat_targets_only_that_players_camera() {
     let mut app = setup_test_app();
     app.update();
     two_player_split_catalogs(&mut app);
@@ -703,11 +697,11 @@ fn test_camera_shake_owner_player_targets_only_that_players_camera() {
         .collect();
     assert_eq!(targets.len(), 2);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::CameraShake { duration_secs: 0.4, intensity: 0.2, owner_player: Some(0) });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::CameraShake { duration_secs: 0.4, intensity: 0.2, seat: Some(SeatRef::from_index(0).unwrap()) });
     app.update();
 
     let mut shaking = app.world_mut().query_filtered::<Entity, With<ironhold_core::capabilities::camera::CameraShakeState>>();
-    assert_eq!(shaking.iter(app.world()).count(), 1, "owner_player: Some(0) must shake exactly one camera, not both");
+    assert_eq!(shaking.iter(app.world()).count(), 1, "seat p1 must shake exactly one camera, not both");
 }
 
 // ── AuthoredCameraMode round-trip sanity ─────────────────────────────────────────
@@ -740,7 +734,7 @@ fn test_set_camera_mode_fixed_actually_relocates_the_camera() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 5.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
     app.update(); // let fixed_camera_system run at least once past the switch frame
 
@@ -753,9 +747,9 @@ fn test_set_camera_mode_fixed_actually_relocates_the_camera() {
 }
 
 #[test]
-fn test_set_camera_mode_owner_player_none_excludes_party_camera_and_stays_restorable() {
+fn test_set_camera_mode_seat_none_excludes_party_camera_and_stays_restorable() {
     // A Party-authored camera can never round-trip through apply_camera_mode (which rejects Party
-    // as a target). Excluding it from owner_player: None targeting means every OTHER camera can
+    // as a target). Excluding it from owner_slot: None targeting means every OTHER camera can
     // still be switched, and the party camera itself is simply left alone rather than getting
     // permanently stuck off a failed "default" restore.
     let mut app = setup_test_app();
@@ -765,29 +759,29 @@ fn test_set_camera_mode_owner_player_none_excludes_party_camera_and_stays_restor
     let mut party_q = app.world_mut().query_filtered::<Entity, With<PartyCameraMode>>();
     let party_camera = party_q.iter(app.world()).next().expect("party camera must exist");
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), seat: None });
     app.update(); // must not panic
 
-    assert!(app.world().get::<PartyCameraMode>(party_camera).is_some(), "the party camera must be excluded from owner_player: None targeting, not switched then stranded");
+    assert!(app.world().get::<PartyCameraMode>(party_camera).is_some(), "the party camera must be excluded from owner_slot: None targeting, not switched then stranded");
     assert!(matches!(app.world().get::<ActiveCameraMode>(party_camera).unwrap(), ActiveCameraMode::Party(_)));
 }
 
 #[test]
-fn test_set_camera_mode_owner_player_targets_own_split_camera_in_dynamic_scene() {
+fn test_set_camera_mode_seat_targets_own_split_camera_in_dynamic_scene() {
     // debug-detective finding: in a split.dynamic scene, player 0 owns BOTH their own
     // single-target split camera and a share of the merged party camera's multi-target
-    // CameraTargets. owner_player: Some(0) must still find and switch their own split camera
+    // CameraTargets. seat "p1" must still find and switch their own split camera
     // rather than unconditionally rejecting the action because ONE owned camera is shared.
     let mut app = setup_test_app();
     app.update();
     two_player_dynamic_split_catalogs(&mut app);
     load_two_player_split_scene(&mut app, r#""cine": Fixed((position: (1.0, 1.0, 1.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: Some(0) });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: Some(SeatRef::from_index(0).unwrap()) });
     app.update();
 
     let mut fixed_q = app.world_mut().query_filtered::<Entity, With<FixedCameraMode>>();
-    assert_eq!(fixed_q.iter(app.world()).count(), 1, "owner_player: Some(0) must switch player 0's own split camera in a split.dynamic scene, not no-op");
+    assert_eq!(fixed_q.iter(app.world()).count(), 1, "seat p1 must switch player 0's own split camera in a split.dynamic scene, not no-op");
 }
 
 #[test]
@@ -807,7 +801,7 @@ fn test_flycam_only_scene_camera_has_authored_camera_mode() {
     );
 
     // And SetCameraMode must actually be able to act on it now.
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), seat: None });
     app.update(); // must not panic, and must not silently skip it
     assert!(app.world().get::<FlycamCameraMode>(camera).is_some(), "restoring \"default\" on the only camera in scope must leave it Flycam");
 }
@@ -822,12 +816,12 @@ fn test_set_camera_mode_removes_stale_camera_shake_state() {
     one_player_catalogs(&mut app);
     load_one_player_scene(&mut app, r#""cine": Fixed((position: (20.0, 10.0, 0.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))"#);
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::CameraShake { duration_secs: 1.0, intensity: 0.2, owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::CameraShake { duration_secs: 1.0, intensity: 0.2, seat: None });
     app.update();
     let mut shaking_before = app.world_mut().query_filtered::<Entity, With<CameraShakeState>>();
     assert_eq!(shaking_before.iter(app.world()).count(), 1, "shake must be applied before the switch");
 
-    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), owner_player: None });
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cine".to_string(), seat: None });
     app.update();
 
     let mut shaking_after = app.world_mut().query_filtered::<Entity, With<CameraShakeState>>();
@@ -865,7 +859,6 @@ fn player_and_flycam_catalogs(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera_mode: Some(CameraModeDef::Orbit(base_camera_config())),
@@ -1204,7 +1197,6 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 // A stat_label exercises `is_split_screen`'s gating directly (system-architect
                 // finding from post-implementation review): with the flycam-presence gate
                 // missing, this would wrongly spawn MAX_SPLIT_PLAYERS ranked siblings for a
@@ -1228,7 +1220,6 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
             ("test_player_2".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_b".to_string(),
-                player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     inputs: Some(test_input_map()),

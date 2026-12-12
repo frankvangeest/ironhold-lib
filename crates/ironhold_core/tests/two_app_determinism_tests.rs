@@ -592,6 +592,7 @@ fn spawn_burst(prefix: &str, n: usize) -> Vec<Action> {
             spawn_point: None,
             yaw_deg: None,
             at_entity: None,
+            seat: None,
         })
         .collect()
 }

@@ -23,7 +23,6 @@
         "coop_placed_a": (
             kind: Actor,
             model: "dummy.glb",
-            player_index: 0,
             components: (
                 tags: ["player"],
                 camera_mode: Orbit((
@@ -39,7 +38,6 @@
         "coop_placed_b": (
             kind: Actor,
             model: "dummy.glb",
-            player_index: 1,
             components: (
                 tags: ["player"],
                 camera_mode: Orbit((

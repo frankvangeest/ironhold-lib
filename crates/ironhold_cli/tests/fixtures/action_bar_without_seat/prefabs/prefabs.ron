@@ -3,8 +3,7 @@
     prefabs: {
         "coop_player_a": (
             kind: Primitive,
-            shape: Capsule3d,
-            player_index: 4294967295,
+            shape: Cuboid,
             components: (
                 tags: ["player"],
             ),
@@ -15,14 +14,21 @@
         ),
         "coop_player_b": (
             kind: Primitive,
-            shape: Capsule3d,
-            player_index: 4294967295,
+            shape: Cuboid,
             components: (
                 tags: ["player"],
             ),
             primitive: (
                 radius: 0.4,
                 height: 1.8,
+            ),
+        ),
+        "crate": (
+            kind: Primitive,
+            shape: Cuboid,
+            primitive: (
+                radius: 0.4,
+                height: 1.0,
             ),
         ),
     },

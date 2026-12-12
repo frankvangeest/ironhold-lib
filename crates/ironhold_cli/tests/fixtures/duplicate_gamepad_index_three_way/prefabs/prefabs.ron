@@ -4,7 +4,6 @@
         "test_player_1": (
             kind: Primitive,
             shape: Capsule3d,
-            player_index: 0,
             components: (
                 tags: ["player"],
                 inputs: (
@@ -20,7 +19,6 @@
         "test_player_2": (
             kind: Primitive,
             shape: Capsule3d,
-            player_index: 1,
             components: (
                 tags: ["player"],
                 inputs: (
@@ -37,7 +35,6 @@
         "test_player_3": (
             kind: Primitive,
             shape: Capsule3d,
-            player_index: 2,
             components: (
                 tags: ["player"],
                 inputs: (

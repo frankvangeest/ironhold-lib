@@ -4,7 +4,6 @@
         "coop_player_a": (
             kind: Primitive,
             shape: Cuboid,
-            player_index: 0,
             components: (
                 tags: ["player"],
             ),
@@ -16,13 +15,20 @@
         "coop_player_b": (
             kind: Primitive,
             shape: Cuboid,
-            player_index: 1,
             components: (
                 tags: ["player"],
             ),
             primitive: (
                 radius: 0.4,
                 height: 1.8,
+            ),
+        ),
+        "crate": (
+            kind: Primitive,
+            shape: Cuboid,
+            primitive: (
+                radius: 0.4,
+                height: 1.0,
             ),
         ),
     },

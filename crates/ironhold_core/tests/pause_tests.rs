@@ -313,7 +313,7 @@ fn action_bar_slot_does_not_fire_while_paused_and_fires_after_resume() {
         do_actions: vec![Action::SetVariable("slot_fired".to_string(), "yes".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((SpawnId("player_01".to_string()), controller(), PlayerTarget::default()));
@@ -520,7 +520,7 @@ fn slot_still_pressed_on_the_first_frame_after_resume_does_not_fire() {
                 do_actions: vec![Action::SetVariable("slot_clicked".to_string(), "yes".to_string())],
                 cooldown_secs: None,
                 cost: None,
-                owner_player: None,
+                owner_slot: None,
             bar_id: String::new(),
             },
             Interaction::None,

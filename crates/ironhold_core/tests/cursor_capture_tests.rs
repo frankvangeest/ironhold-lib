@@ -306,7 +306,7 @@ fn slot_app(capture_cursor: bool, do_actions: Vec<Action>) -> (App, Entity) {
         do_actions,
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.update();

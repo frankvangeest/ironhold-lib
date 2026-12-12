@@ -11,7 +11,7 @@
     ui: [
         ActionBar((
             id: "bar_p0_a",
-            owner_player: 0,
+            seat: "p1",
             slots: [
                 (
                     key: "KeyQ",
@@ -22,7 +22,7 @@
         )),
         ActionBar((
             id: "bar_p0_b",
-            owner_player: 0,
+            seat: "p1",
             slots: [
                 (
                     key: "KeyR",

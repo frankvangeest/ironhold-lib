@@ -107,7 +107,7 @@ fn slot(key: &str, keycode: Option<KeyCode>) -> ActionSlotUi {
         do_actions: vec![Action::SetVariable("fired".to_string(), "yes".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
     }
 }
 

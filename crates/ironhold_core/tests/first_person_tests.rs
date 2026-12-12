@@ -5,6 +5,7 @@
 //! The raw-RON resolution of `controls:` (authored > scheme > engine default) is tested in
 //! `ron_validation.rs`; this file tests what the systems do with the resolved `InputMap`.
 
+use ironhold_core::schema::SeatRef;
 use bevy::input::gamepad::GamepadAxis;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -392,7 +393,6 @@ mod hide_own_body {
         PrefabDef {
             kind: PrefabKind::Actor,
             model: "char_a".to_string(),
-            player_index: index,
             components: PrefabComponents {
                 tags: vec!["player".to_string()],
                 camera_mode: Some(ron_value::<CameraModeDef>(camera_mode)),
@@ -546,7 +546,7 @@ mod hide_own_body {
     fn switch_camera(app: &mut App, mode: &str) {
         app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode {
             mode: mode.to_string(),
-            owner_player: Some(0),
+            seat: SeatRef::from_index(0),
         });
         for _ in 0..3 {
             app.update();
