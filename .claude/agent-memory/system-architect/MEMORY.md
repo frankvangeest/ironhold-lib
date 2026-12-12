@@ -1,6 +1,6 @@
 # Memory Index — system-architect
 
-- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; R2 pickers; S1 rounds; S1a review: despawn paths, digest set-only, ring vs camera layer source
+- [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; S1 rounds; S1a review; S1b-1 plan: one sort point, Action-variant hint `outer`
 - [Scene-load window leak](scene_load_window_leak.md) — LoadScene clears at the action, teardown is frames later; old world ticks in between; clear at teardown too
 
 - [Update-side GlobalTransform staleness](update_side_globaltransform_staleness.md) — reading GlobalTransform in Update is now a bug class; `fresh_global_transform` helper

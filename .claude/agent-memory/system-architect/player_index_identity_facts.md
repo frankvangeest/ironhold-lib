@@ -86,3 +86,12 @@ Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-m
   two sources, equal only while local_index == slot.
 - CLI `duplicate_player_index` message and `owner_player` mirror checks (validate.rs ~2604/2640/4762) still describe/compare the authored request, not
   the resolved slot; docs/20_data_formats.md l.3253/4067 (lobby_full = cap only) went stale.
+
+**S1b-1 plan-review (2026-12-12, `player_seat_s1b1.md` at `dba4098`):**
+- One sort point for "viewports follow seat order": `scene_loader.rs` right after `reserve_scene` (~l.862); `player_configs` feeds both the immediate
+  and terrain (`PendingPlayerConfig(Vec<PlayerConfig>, layout)`) paths, so sorting there also makes `first`/`entities[0]`/dynamic-split p0,p1 = lowest seat.
+- ron 0.11 `struct_variant` sets `NoSuchStructField.outer` = the Action variant name (`CameraShake`), newtype `ActionBar(ActionBarDef)` -> `ActionBarDef`.
+  `Action` is embedded in 5 file kinds (state machine, behaviors, dialogues, items, project); CLI kinds are "scene"/"state_machine"/"dialogue"/"project"/field
+  names, runtime "state_machine_path". Hints for outer-unique names should not be keyed on file kind.
+- `reserve_scene` pass 1 is entity order: a seatless player (request 0) listed before an explicit p1 bumps the explicit one.
+- `owner_player` is 0-based like `player_index` (N -> "p{N+1}" for both). CLI fixtures with `player_index`/`owner_player`: ~34 dirs, all break in 1a (PrefabDef deny).

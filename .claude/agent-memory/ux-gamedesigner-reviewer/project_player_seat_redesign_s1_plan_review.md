@@ -25,4 +25,13 @@ r4 final (rev 5, 6f8053c, 2026-12-08): **Ready**, text fixes only. Most r3 items
 
 S1a impl docs review (2026-12-08, feature/player_seat_s1a 0ecc5c3): JoinPlayer now picks lowest free slot WITH a join entry (gap w/o entry is SKIPPED, not a stop); lobby_full also fires when no free entry slot remains; duplicate player_index reassigned to lowest free slot + warn. Stale on review: docs/20 ~3247 ("every join stops at that gap"), ~3251/3252 step 1-2, ~4067 action row, ~178, ~2973-2976 (duplicate "shares a viewport"), docs/30 ~497-498 ("share a number -> id sorts first"). Warning text uses "slot" (3rd term next to player_index/seat), names no holder, no fix. Index >=4 still honoured if free (ring % 4 collision), not covered by the warning.
 
+S1b-1 phased plan review (2026-12-12, player_seat_s1b1.md @dba4098): Needs more design work (text-level). Open:
+- Decision 3 "no seat: = fallback WITH warning" would warn on every single-player project's lone player; must scope (warn only when 2+ players / p1 taken).
+- Seated entities must reserve before unseated fallback (else list order decides); say so in docs.
+- Left-out seat: means 4 different things (entity lowest-free, Spawn p1-or-refuse, ActionBar P1, camera all) -> one docs table.
+- seat_out_of_range unreachable (SeatRef parse rejects p5); bad_seat_name is a parse error, not a code; missing_seat undefined; no seat_on_non_player check.
+- 1a must re-word runtime warnings naming player_index (player.rs ~183, scene_loader.rs ~1731/1762) and validate ~2679-2730 (join on prefab.player_index).
+- 1a docs list misses docs/30 ~498-514 tie rule ("no player_index = P1"), docs/20 join_prefab_keys passages (~179, ~3235-3268 "indexed by player_index") and RON comments (prefabs ~337-341 "placed first on purpose", ~1004, ~1402; room11 ~29/31/68; room3 ~226; room8 ~60).
+- Facts: local_coop has 17 prefab player_index fields, 24 player entities in 11 scenes, all list P1 first (Decision 5 reorder changes no shipped room). 3rd_person has NO player_index (plan says "drop any").
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].
