@@ -256,6 +256,10 @@ fn insert_seat_inputs(app: &mut App, entries: &str) {
     app.world_mut().insert_resource(ironhold_core::runtime::scene_manager::SeatInputs(config.seat_inputs));
 }
 
+/// `seat_inputs:` entries that keep every seat on the keyboard. Since S1b-1b a seat reads the controller with its own number unless it writes
+/// `gamepad: None`, so a test about *unclaimed* pads opts the players out.
+const NO_PADS: &str = r#"(seat: "p1", gamepad: None), (seat: "p2", gamepad: None), (seat: "p3", gamepad: None), (seat: "p4", gamepad: None)"#;
+
 /// Parses scene RON the way the engine does (`implicit_some`), so a test writes `seat: "p2"` like a designer.
 fn parse_scene(text: &str) -> GameSceneV2 {
     ron::Options::default()
@@ -2224,6 +2228,8 @@ fn test_unclaimed_gamepad_trigger_never_captures_a_pad_with_no_press() {
         &mut app, MAX_SPLIT_PLAYERS,
         Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
     );
+    // These tests are about pads no player owns: every seat opts out of the default controller (`gamepad: None`).
+    insert_seat_inputs(&mut app, NO_PADS);
     load_grid_scene_with_join_slots(&mut app, 2);
     app.world_mut().insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([
         ("South".to_string(), "join".to_string()),
@@ -2263,6 +2269,8 @@ fn test_pending_join_gamepad_is_frame_scoped_not_sticky() {
         &mut app, MAX_SPLIT_PLAYERS,
         Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
     );
+    // These tests are about pads no player owns: every seat opts out of the default controller (`gamepad: None`).
+    insert_seat_inputs(&mut app, NO_PADS);
     load_grid_scene_with_join_slots(&mut app, 2);
     app.world_mut().insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([
         ("Start".to_string(), "toggle_pause".to_string()),
@@ -2312,6 +2320,8 @@ fn test_two_gamepads_pressed_same_frame_captures_only_lowest_sorted_index() {
         &mut app, MAX_SPLIT_PLAYERS,
         Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
     );
+    // These tests are about pads no player owns: every seat opts out of the default controller (`gamepad: None`).
+    insert_seat_inputs(&mut app, NO_PADS);
     load_grid_scene_with_join_slots(&mut app, 2);
     app.world_mut().insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([
         ("South".to_string(), "join".to_string()),
@@ -2365,6 +2375,8 @@ fn test_two_gamepads_join_on_consecutive_frames_each_bind_via_bound_gamepad_dire
         &mut app, MAX_SPLIT_PLAYERS,
         Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
     );
+    // These tests are about pads no player owns: every seat opts out of the default controller (`gamepad: None`).
+    insert_seat_inputs(&mut app, NO_PADS);
     load_grid_scene_with_join_slots(&mut app, 2);
     app.world_mut().insert_resource(LoadedGamepadBindings(std::collections::BTreeMap::from([
         ("South".to_string(), "join".to_string()),
@@ -8594,4 +8606,145 @@ fn test_s1b1a_a_scene_load_with_a_seatless_player_listed_before_p1_keeps_p1_for_
     lone.update();
     load_grid_scene_requesting(&mut lone, &[None]);
     assert_eq!(slots_by_id(&mut lone), vec![("p0".to_string(), 0)]);
+}
+
+// ── S1b-1b: the keys and the controller of a seat come from the project's `seat_inputs:` ──────────────────────────────────
+
+fn keys_by_slot(app: &mut App) -> std::collections::BTreeMap<u32, (Option<String>, Option<String>, Option<usize>)> {
+    let mut q = app.world_mut().query::<(&PlayerSlot, &CharacterController)>();
+    q.iter(app.world())
+        .map(|(s, c)| (s.0, (c.inputs.forward.clone(), c.inputs.jump.clone(), c.inputs.gamepad_index)))
+        .collect()
+}
+
+/// The same prefab at two seats gets different keys: the keys follow the seat, not the prefab. Mutation check: key the lookup on the prefab or on the
+/// requested seat instead of the resolved slot and this fails.
+#[test]
+fn test_s1b1b_the_same_prefab_gets_different_keys_at_different_seats() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    {
+        // Both players use test_player_1: only the seat tells them apart.
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        let first = catalog.0.prefabs["test_player_1"].clone();
+        catalog.0.prefabs.insert("test_player_2".to_string(), first);
+    }
+    insert_seat_inputs(&mut app, r#"(seat: "p1"), (seat: "p2", forward: "ArrowUp", jump: "Enter")"#);
+    load_two_player_scene(&mut app);
+    let keys = keys_by_slot(&mut app);
+    assert_eq!(keys[&0].0.as_deref(), Some("KeyW"), "seat p1 has the default keys");
+    assert_eq!(keys[&1].0.as_deref(), Some("ArrowUp"), "seat p2 reads its own entry");
+    assert_eq!(keys[&1].1.as_deref(), Some("Enter"));
+    assert_eq!((keys[&0].2, keys[&1].2), (Some(0), Some(1)), "each seat seeds the controller with its own number");
+}
+
+/// The seat decides, also when the scene lists the players the other way round: the slot comes from the seat, the keys from that slot.
+#[test]
+fn test_s1b1b_the_keys_follow_the_resolved_slot_not_the_entity_order() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    insert_seat_inputs(&mut app, r#"(seat: "p1"), (seat: "p2", forward: "ArrowUp")"#);
+    // p0 asks for seat p2 and is listed first; p1 asks for seat p1.
+    load_grid_scene_requesting(&mut app, &[Some(1), Some(0)]);
+    let ids = slots_by_id(&mut app);
+    assert_eq!(ids, vec![("p0".to_string(), 1), ("p1".to_string(), 0)]);
+    let by_id: std::collections::BTreeMap<String, Option<String>> = {
+        let mut q = app.world_mut().query::<(&SpawnId, &CharacterController)>();
+        q.iter(app.world()).map(|(i, c)| (i.0.clone(), c.inputs.forward.clone())).collect()
+    };
+    assert_eq!(by_id["p0"].as_deref(), Some("ArrowUp"), "the player in seat p2 has p2's keys");
+    assert_eq!(by_id["p1"].as_deref(), Some("KeyW"));
+}
+
+/// A seat with no entry: p1 takes the defaults, and so does p2 (the CLI reports `seat_unconfigured`; the runtime warns).
+#[test]
+fn test_s1b1b_a_seat_without_an_entry_takes_the_engine_defaults() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    load_two_player_scene(&mut app);
+    let keys = keys_by_slot(&mut app);
+    assert_eq!((keys[&0].0.as_deref(), keys[&1].0.as_deref()), (Some("KeyW"), Some("KeyW")));
+    assert_eq!((keys[&0].2, keys[&1].2), (Some(0), Some(1)), "no entry still seeds the controller of the seat's own number");
+}
+
+/// `gamepad: None` stays keyboard-only for good, even with a connected controller; a seat without that line does bind one. Mutation check: treat
+/// `Some(None)` like an absent field (the default seed) and the first half fails.
+#[test]
+fn test_s1b1b_gamepad_none_stays_keyboard_only_with_a_connected_pad() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    insert_seat_inputs(&mut app, r#"(seat: "p1", gamepad: None), (seat: "p2")"#);
+    let _pad = support::connect_test_gamepad(&mut app);
+    load_two_player_scene(&mut app);
+    for _ in 0..40 { app.update(); }
+    let keys = keys_by_slot(&mut app);
+    assert_eq!((keys[&0].2, keys[&1].2), (None, Some(1)));
+    let bound: std::collections::BTreeMap<u32, Option<Entity>> = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
+        q.iter(app.world()).map(|(s, b)| (s.0, b.0)).collect()
+    };
+    assert_eq!(bound[&0], None, "p1 wrote gamepad: None: no controller ever binds");
+}
+
+/// `components.target_range` reaches the player as the separate `TargetRange` component; a prefab that writes none gets the default 30.
+#[test]
+fn test_s1b1b_the_prefabs_target_range_becomes_a_component() {
+    let mut app = setup_test_app();
+    app.update();
+    two_player_catalogs(&mut app, None);
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        catalog.0.prefabs.get_mut("test_player_2").unwrap().components.target_range = 12.5;
+    }
+    load_two_player_scene(&mut app);
+    let ranges: std::collections::BTreeMap<u32, f32> = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &ironhold_core::capabilities::player::TargetRange)>();
+        q.iter(app.world()).map(|(s, r)| (s.0, r.0)).collect()
+    };
+    assert_eq!(ranges[&0], 30.0);
+    assert_eq!(ranges[&1], 12.5);
+}
+
+/// A joiner at seat p3 uses the p3 entry (not the joiner prefab's), and a keyboard-triggered join binds no controller even though the entry names one.
+/// Mutation check: skip the controller clear for `SeatFill::Join` and `gamepad_index` is `Some(2)` here.
+#[test]
+fn test_s1b1b_a_keyboard_join_uses_the_seat_entry_and_binds_no_pad() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    insert_seat_inputs(&mut app, r#"(seat: "p1"), (seat: "p2", forward: "ArrowUp"), (seat: "p3", forward: "KeyI", jump: "KeyU", gamepad: 3)"#);
+    load_grid_scene_with_join_slots(&mut app, 2);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let keys = keys_by_slot(&mut app);
+    assert_eq!(keys[&2].0.as_deref(), Some("KeyI"), "the joiner reads seat p3's entry");
+    assert_eq!(keys[&2].1.as_deref(), Some("KeyU"));
+    assert_eq!(keys[&2].2, None, "a keyboard-triggered join binds no controller, whatever the entry says");
+}
+
+/// A pad-triggered join binds the pad that pressed the button.
+#[test]
+fn test_s1b1b_a_pad_join_binds_the_pad_that_pressed_join() {
+    let mut app = setup_test_app();
+    app.update();
+    grid_catalogs(&mut app);
+    insert_seat_inputs(&mut app, r#"(seat: "p3", forward: "KeyI", gamepad: 3)"#);
+    load_grid_scene_with_join_slots(&mut app, 2);
+    let pad = support::connect_test_gamepad(&mut app);
+    app.update();
+    app.world_mut().resource_mut::<PendingJoinGamepad>().0 = Some(pad);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    let bound: Option<Entity> = {
+        let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
+        q.iter(app.world()).find(|(s, _)| s.0 == 2).and_then(|(_, b)| b.0)
+    };
+    assert_eq!(bound, Some(pad), "the pad that pressed join is the joiner's pad");
+    assert_eq!(keys_by_slot(&mut app)[&2].0.as_deref(), Some("KeyI"));
 }

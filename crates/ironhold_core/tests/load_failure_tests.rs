@@ -157,6 +157,50 @@ fn a_valid_project_and_a_project_with_no_catalogs_still_load_the_scene() {
     }
 }
 
+/// `seat_inputs:` reaches the `SeatInputs` resource in both project-loader paths (no external files, and the post-load path with catalogs).
+#[test]
+fn seat_inputs_reaches_the_resource_in_both_loader_paths() {
+    use ironhold_core::runtime::scene_manager::SeatInputs;
+    for case in ["seat_inputs_inline", "seat_inputs_files"] {
+        let (app, state) = boot(case);
+        assert_eq!(state, AppState::LoadingScene, "{case}");
+        let seats = app.world().resource::<SeatInputs>();
+        assert_eq!(seats.0.len(), 2, "{case}: both entries reached the resource");
+        assert_eq!(seats.entry(0).expect("p1").target_next, Some(Some("KeyT".to_string())), "{case}");
+        let p2 = seats.entry(1).expect("p2");
+        assert_eq!(p2.forward, Some(Some("ArrowUp".to_string())), "{case}");
+        assert_eq!(p2.gamepad, Some(None), "{case}: `gamepad: None` survives the load (keyboard only)");
+    }
+    // A project that writes no `seat_inputs:` has an empty list.
+    let (app, _) = boot("valid");
+    assert!(app.world().resource::<SeatInputs>().0.is_empty());
+}
+
+/// `gamepad: 0`, a second entry for one seat, and the removed fields are project-file parse errors on the error screen, each with its text or hint.
+#[test]
+fn the_seat_inputs_parse_errors_show_their_text_or_hint_on_the_error_screen() {
+    for (case, expected) in [
+        ("seat_inputs_gamepad_zero", "controllers count from 1: write gamepad: 1 for the first controller, or None for keyboard only"),
+        ("seat_inputs_duplicate_entry", "seat p2 has two entries in seat_inputs; keep one entry per seat"),
+    ] {
+        let (_app, failure) = failure_of(case);
+        let e = &failure.entries[0];
+        assert_eq!(e.kind, FailureKind::Parse, "{case}");
+        assert!(e.message.contains(expected), "{case}: {}", e.message);
+    }
+    let (_app, failure) = failure_of("seat_inputs_gamepad_index");
+    let hint = failure.entries[0].hint.as_deref().expect("gamepad_index in a seat entry has a hint");
+    assert!(hint.contains("renamed gamepad:, counted from 1"), "{hint}");
+    // A prefab with the removed `inputs:` block: the hint names `seat_inputs:` and the control scheme.
+    let (mut app, failure) = failure_of("removed_prefab_inputs");
+    let e = &failure.entries[0];
+    assert_eq!(e.field, "prefab_catalog");
+    let hint = e.hint.as_deref().expect("a prefab `inputs:` block has a hint");
+    assert!(hint.contains("seat_inputs") && hint.contains("components.controls") && hint.is_ascii(), "{hint}");
+    let texts = panel_texts(&mut app);
+    assert!(texts.iter().any(|t| t.contains("seat_inputs")), "the panel shows the hint: {texts:?}");
+}
+
 #[test]
 fn load_failed_never_requests_a_scene_and_the_loader_stops() {
     let (mut app, _failure) = failure_of("parse_error");
