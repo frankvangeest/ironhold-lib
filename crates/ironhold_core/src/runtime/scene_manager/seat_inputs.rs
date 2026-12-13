@@ -88,5 +88,46 @@ pub fn seat_entry_warnings(entry: &SeatInputsDef) -> Vec<String> {
             }
         }
     }
+    for (field, value) in [("look_left", &entry.look_left), ("look_right", &entry.look_right), ("look_up", &entry.look_up), ("look_down", &entry.look_down)] {
+        if let Some(name) = value {
+            if !name.is_empty() && InputMap::parse_key(name).is_none() {
+                out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that look key will never fire"));
+            }
+        }
+    }
+    if let Some(Some(name)) = &entry.strafe_mouse_button {
+        if InputMap::parse_mouse_button(name).is_none() {
+            out.push(format!("seat_inputs: seat {seat}: strafe_mouse_button {name:?} is not a mouse button (write \"Left\", \"Right\", \"Middle\" or None), so mouse strafing is off"));
+        }
+    }
+    if !(0.0..1.0).contains(&entry.gamepad_deadzone) {
+        out.push(format!("seat_inputs: seat {seat}: gamepad_deadzone {} should be at least 0 and below 1 (stick values only reach 1)", entry.gamepad_deadzone));
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(text: &str) -> SeatInputsDef {
+        let config: ProjectConfig = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [{text}])"))
+            .expect("parses");
+        config.seat_inputs.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn a_clean_entry_has_no_warnings() {
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p2", forward: "ArrowUp", look_left: "Comma", strafe_mouse_button: None, gamepad_deadzone: 0.2)"#)).is_empty());
+    }
+
+    #[test]
+    fn bad_names_and_deadzones_are_reported_once_each() {
+        let w = seat_entry_warnings(&entry(r#"(seat: "p3", forward: "KeyWW", look_up: "KeyCC", strafe_mouse_button: "Primary", gamepad_deadzone: 1.5, gamepad_jump: "Cross")"#));
+        assert_eq!(w.len(), 5, "{w:?}");
+        assert!(w.iter().all(|m| m.contains("seat p3") && m.is_ascii()), "{w:?}");
+        assert!(w.iter().any(|m| m.contains("look_up")) && w.iter().any(|m| m.contains("strafe_mouse_button")) && w.iter().any(|m| m.contains("gamepad_deadzone")));
+    }
 }

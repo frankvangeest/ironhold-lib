@@ -1422,7 +1422,11 @@ pub struct PrefabComponents {
     // removed `inputs:` block (keys and controller moved to the project's `seat_inputs:`).
 }
 
-fn default_target_range() -> f32 { 30.0 }
+/// The default for `components.target_range` (world units): the one place the number 30 lives (the serde default, `PrefabComponents::default()`,
+/// the `TargetRange` fallback and the CLI check all read it).
+pub const DEFAULT_TARGET_RANGE: f32 = 30.0;
+
+fn default_target_range() -> f32 { DEFAULT_TARGET_RANGE }
 
 // Hand-written: a derived `Default` would give `target_range` 0.0, not the 30 its serde default gives.
 impl Default for PrefabComponents {

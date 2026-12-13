@@ -624,9 +624,11 @@ impl InputMap {
     /// `controls` scheme, then the engine default. `seat_index` is the 0-based seat (`p1` is `0`); it only matters for the controller seed: a seat that
     /// does not write `gamepad:` reads the controller with its own number.
     ///
-    /// **Role remap** (S1b-1b Decision 4): a seat's `left`/`right` are its *sideways* keys. A `ThirdPerson` prefab turns with them, a `FirstPerson`
-    /// prefab strafes with them (`strafe_left` = the written `strafe_left`, else the seat's `left`, else `KeyA`). Under `FirstPerson` the `left`/`right`
-    /// turn keys stay only when the seat also writes `strafe_left`/`strafe_right` (the written `left`/`right`, else the default `KeyA`/`KeyD`).
+    /// **Role remap** (S1b-1b Decisions 4 and 6): a seat's `left`/`right` are its *sideways* keys. A `ThirdPerson` prefab turns with them. A `FirstPerson`
+    /// prefab strafes with them: `strafe_left` = the written `strafe_left`, else the seat's written `left`, else `KeyA` (the same on the right). Under
+    /// `FirstPerson` a *turn* key exists on one side only when the seat writes **both** `left` and `strafe_left` (resp. `right` and `strafe_right`): then
+    /// `left` turns and `strafe_left` strafes. In every other case `left`/`right` are unbound as turn keys (a first-person character is turned by the
+    /// mouse and the right stick), so a seat that writes only `strafe_left` gets no turn key, not a default A.
     pub fn resolve(seat: Option<&SeatInputsDef>, controls: ControlScheme, seat_index: u32) -> InputMap {
         let default_entry;
         let d = match seat {
@@ -640,8 +642,8 @@ impl InputMap {
         };
         let first_person = controls == ControlScheme::FirstPerson;
         let mut sources: std::collections::BTreeMap<&'static str, BindingSource> = std::collections::BTreeMap::new();
-        let keep_turn_left = d.strafe_left.is_some();
-        let keep_turn_right = d.strafe_right.is_some();
+        let keep_turn_left = d.strafe_left.is_some() && d.left.is_some();
+        let keep_turn_right = d.strafe_right.is_some() && d.right.is_some();
         let forward = layer(&mut sources, controls, "forward", &d.forward, None, default_forward_key());
         let backward = layer(&mut sources, controls, "backward", &d.backward, None, default_backward_key());
         // FirstPerson: the seat's sideways key becomes the strafe key; the turn key survives only if the seat also wrote a strafe key.
@@ -1095,10 +1097,30 @@ mod seat_inputs_tests {
         // No entry: the scheme's own defaults (what first_person_starter does today).
         let plain = InputMap::resolve(None, ControlScheme::FirstPerson, 0);
         assert_eq!((plain.strafe_left.as_deref(), plain.strafe_right.as_deref(), plain.left.as_deref()), (Some("KeyA"), Some("KeyD"), None));
-        // A seat that also writes strafe keys keeps left/right as turn keys (the written ones, else the default A and D).
-        let both = entry(r#"(seat: "p1", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
-        let first = InputMap::resolve(Some(&both), ControlScheme::FirstPerson, 0);
-        assert_eq!((first.left.as_deref(), first.right.as_deref()), (Some("KeyA"), Some("KeyD")), "A and D then turn");
-        assert_eq!((first.strafe_left.as_deref(), first.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")));
+    }
+
+    /// Decision 6: under `FirstPerson` a turn key exists on a side only when the seat writes BOTH `left` and `strafe_left` (resp. the right side).
+    /// Mutation check: go back to "a written strafe key keeps the default KeyA as turn key" and the first case fails.
+    #[test]
+    fn first_person_turn_keys_need_both_the_turn_and_the_strafe_key_written() {
+        let resolve = |text: &str| InputMap::resolve(Some(&entry(text)), ControlScheme::FirstPerson, 0);
+        // Strafe written, left not written: no turn key (and not a default A either).
+        let only_strafe = resolve(r#"(seat: "p1", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
+        assert_eq!((only_strafe.left.as_deref(), only_strafe.right.as_deref()), (None, None), "no turn keys");
+        assert_eq!((only_strafe.strafe_left.as_deref(), only_strafe.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")));
+        // Both written: `left` turns, `strafe_left` strafes.
+        let both = resolve(r#"(seat: "p1", left: "ArrowLeft", strafe_left: "KeyQ", right: "ArrowRight", strafe_right: "KeyE")"#);
+        assert_eq!((both.left.as_deref(), both.right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "turn keys");
+        assert_eq!((both.strafe_left.as_deref(), both.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")), "strafe keys");
+        // Only `left` written: it strafes, and there is no turn key.
+        let only_left = resolve(r#"(seat: "p1", left: "ArrowLeft")"#);
+        assert_eq!((only_left.strafe_left.as_deref(), only_left.left.as_deref()), (Some("ArrowLeft"), None));
+        assert_eq!((only_left.strafe_right.as_deref(), only_left.right.as_deref()), (Some("KeyD"), None), "the other side keeps the scheme default");
+        // One side only: the left pair is complete, the right pair is not.
+        let mixed = resolve(r#"(seat: "p1", left: "ArrowLeft", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
+        assert_eq!((mixed.left.as_deref(), mixed.right.as_deref()), (Some("ArrowLeft"), None));
+        // ThirdPerson is unchanged: left/right turn.
+        let third = InputMap::resolve(Some(&entry(r#"(seat: "p1", left: "ArrowLeft")"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!((third.left.as_deref(), third.strafe_left.as_deref()), (Some("ArrowLeft"), None));
     }
 }

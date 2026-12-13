@@ -1811,20 +1811,12 @@ fn warn_gamepad_key_on_keyboard_seat(scene: &GameSceneV2, player_configs: &[Play
     }
 }
 
-/// Warns at scene load when two or more player-tagged prefabs **instantiated in this scene's
-/// `entities:` list** author the same non-`None` `InputMap.gamepad_index` — one physical
-/// controller would drive both characters at once (only the first-iterated player's seed
-/// actually resolves via `gamepad_bind_system`'s cross-player invariant; the rest stay pending),
-/// which reads as "the game is broken" rather than "I made an authoring mistake." Deliberately
-/// scoped to this scene's **instantiated** players, not the raw prefab catalog —
-/// `local_coop_demo`'s catalog already contains legitimate catalog-level duplicates (different
-/// rooms' player variants, never co-instantiated) that a catalog-wide check would false-positive
-/// on. Mirrored by a matching hard error in `ironhold_cli`'s `validate` command for this same
-/// instantiated-`entities:` case — `validate` additionally covers a `join_prefab_keys` hot-join
-/// slot colliding with a scene-placed player or another slot, which this scene-load warning does
-/// NOT cover (it only scans players already instantiated at load time, before any hot-join can
-/// happen) — that case is design-time-checkable-only until a runtime signal for it exists. See
-/// `planning/features/gamepad_player_binding_hardening.md`.
+/// Warns at scene load when two or more **placed players of this scene** read the same controller (the same resolved `gamepad_index`: two seats that
+/// write the same `gamepad:`, or one that writes another seat's default number) -- one physical controller would drive both characters at once (only
+/// the first-iterated player's seed resolves via `gamepad_bind_system`'s cross-player invariant; the rest stay pending). Scoped to this scene's
+/// players, not the whole project: `local_coop_demo` configures four seats once and uses different ones in different rooms. Mirrored by the hard
+/// error `duplicate_gamepad` in `ironhold_cli`'s `validate`, which also reads the seats a `Spawn` creates and leaves a join-only seat out (a joiner
+/// binds the pad that pressed join, never its seat's configured one, so there is nothing to collide before the join).
 fn warn_duplicate_controller(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
     let mut seen: HashMap<usize, &str> = HashMap::new(); // det: lookup-only
     for player_config in player_configs {

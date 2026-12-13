@@ -1722,9 +1722,10 @@ pub fn action_executor_system(
                 // `inputs.gamepad_index` (a sorted-position *seed*, re-resolved by
                 // `gamepad_bind_system` a frame later against a possibly-different sorted slice,
                 // which could silently rebind to the wrong pad). A keyboard-triggered join (or any
-                // frame with no captured pad) leaves this `None`, so the join prefab's own
-                // `gamepad_index` seed (if any) still resolves normally through the pending-bind
-                // path. `take()` both reads and clears the value, so it can't be reused by a
+                // frame with no captured pad) leaves this `None` and binds **no** pad at all:
+                // `seat_player(.., SeatFill::Join, ..)` above already cleared the resolved
+                // `gamepad_index` seed, so a joiner never inherits its seat's configured controller
+                // (that would steal a newcomer's pad from a placed seat). `take()` both reads and clears the value, so it can't be reused by a
                 // second JoinPlayer processed later in this same executor pass. See
                 // `planning/features/gamepad_player_binding_hardening.md`.
                 player_config.bound_gamepad = spawn_params.pending_join_gamepad.0.take();

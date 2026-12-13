@@ -176,7 +176,7 @@ pub const HINTS: &[Hint] = &[
     },
     Hint {
         case: HintCase::PrefabInputsMovedToSeatInputs,
-        text: "keys and controller now live in the project's seat_inputs: [(seat: \"p1\", ..)]; the control scheme is components.controls. gamepad_index: 0 is now gamepad: 1 (controllers count from 1; the seat's own number is the default). Only the first prefab is reported; search prefabs.ron for \"inputs:\"",
+        text: "keys and controller now live in the project's seat_inputs: [(seat: \"p1\", ..)]; the control scheme is components.controls and target_range is components.target_range. gamepad_index: 0 is now gamepad: 1 (controllers count from 1; the seat's own number is the default). Only the first prefab is reported; search prefabs.ron for \"inputs:\"",
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {

@@ -1755,6 +1755,12 @@ pub(crate) fn assemble_player_config(
         }
         PlayerModelSource::Glb(model_path.unwrap_or_default())
     };
+    if !prefab.components.target_range.is_finite() || prefab.components.target_range <= 0.0 {
+        warn!(
+            "Player prefab '{}': components.target_range {} must be a number above 0, so target_next will never find a target.",
+            prefab_key, prefab.components.target_range
+        );
+    }
     // A hidden body must not carry floating widgets: they would hover over nothing.
     let hide_own_body = matches!(
         &prefab.components.camera_mode,
