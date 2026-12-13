@@ -24,14 +24,10 @@
             ),
         ),
         "coop_player_c": (
-            kind: Primitive,
-            shape: Cuboid,
+            kind: Actor,
+            model: "hero_model",
             components: (
                 tags: ["player"],
-            ),
-            primitive: (
-                radius: 0.4,
-                height: 1.8,
             ),
         ),
     },

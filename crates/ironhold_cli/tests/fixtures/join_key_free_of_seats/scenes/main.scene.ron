@@ -3,6 +3,7 @@
     name: "main",
     screen_layout: Split(orientation: Grid),
     scene_key_bindings: {"KeyJ": "join"},
+    spawn_points: {"player_3_start": (6.0, 0.0, 0.0)},
     join_prefab_keys: [None, None, "coop_player_c"],
     entities: [
         (

@@ -3,8 +3,8 @@
     initial_scene: "scenes/main.scene.ron",
     prefab_catalog: "prefabs/prefabs.ron",
     seat_inputs: [
-        (seat: "p1", gamepad: 1),
-        (seat: "p2", forward: "ArrowUp", jump: "Enter", run: "ShiftRight", target_next: "KeyM", gamepad: 1),
-        (seat: "p3", forward: "KeyI", jump: "KeyU", run: "KeyO", target_next: "Semicolon", gamepad: None),
+        (seat: "p1", target_next: "KeyT", gamepad: 1),
+        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", look_left: "Comma", look_right: "Period", gamepad: 1),
+        (seat: "p3", forward: "KeyI", backward: "KeyK", left: "KeyJ", right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon", gamepad: None),
     ],
 )

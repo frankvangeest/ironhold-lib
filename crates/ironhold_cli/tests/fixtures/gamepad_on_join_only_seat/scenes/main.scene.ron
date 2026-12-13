@@ -16,6 +16,7 @@
             transform: (translation: (2.0, 0.0, 0.0)),
         ),
     ],
+    spawn_points: {"player_2_start": (4.0, 0.0, 0.0)},
     join_prefab_keys: [None, "test_player_join"],
     ui: [],
 )
