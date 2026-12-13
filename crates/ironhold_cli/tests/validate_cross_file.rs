@@ -2597,7 +2597,8 @@ fn two_seats_on_the_same_default_key_are_an_error() {
 fn an_unconfigured_seat_is_not_also_a_shared_key() {
     let (code, stdout) = validate("seat_unconfigured_not_also_share_key");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("seat_unconfigured") && !stdout.contains("seats_share_key"), "{stdout}");
+    // (The human output prints messages, not check codes: the negative check reads the message text of `seats_share_key`.)
+    assert!(stdout.contains("seat p2 is used in scene") && !stdout.contains("both use"), "{stdout}");
 }
 
 /// `unused_seat_inputs` (strict): an entry for a seat nobody fills.
@@ -2631,7 +2632,7 @@ fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
             && stdout.contains("pressing it moves p3's player and joins again"),
         "{stdout}"
     );
-    assert!(!stdout.contains("movement_key_slot_collision"), "excluded from the generic collision check:\n{stdout}");
+    assert!(!stdout.contains("press does both"), "excluded from the generic collision check:\n{stdout}");
     for clean in ["join_key_free_of_seats", "join_only_seat_valid"] {
         let (code, stdout) = validate_strict(clean);
         assert_eq!(code, 0, "{clean}:\n{stdout}");
