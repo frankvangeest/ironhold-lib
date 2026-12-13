@@ -32,7 +32,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Vertical split-screen: one viewport per player (primitive-bodied players).
   screen_layout: Split(orientation: Vertical),
 
@@ -53,6 +53,7 @@
     (
       id: "player_01",
       prefab: "player_p1_primitive",
+      seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -63,6 +64,7 @@
     (
       id: "player_02",
       prefab: "player_p2_primitive",
+      seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),

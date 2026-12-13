@@ -76,10 +76,10 @@ pub struct ActionSlotUi {
     pub do_actions: Vec<Action>,
     pub cooldown_secs: Option<f32>,
     pub cost: Option<SlotCost>,
-    /// Copied from `ActionBarDef.owner_player`. `None` means the default single-shared-bar
-    /// behavior (resolves against the primary player); `Some(n)` scopes this slot to whichever
-    /// player entity carries `PlayerSlot(n)`.
-    pub owner_player: Option<u32>,
+    /// From `ActionBarDef.seat`. `None` means the default single-shared-bar
+    /// behavior (resolves against the primary player); `Some(slot)` scopes this slot to whichever
+    /// player entity carries that `PlayerSlot`.
+    pub owner_slot: Option<PlayerSlot>,
 }
 
 /// The border colour of an action bar slot at rest (the loader spawns every slot with it; `bar_assign_sync_system` puts it back after the
@@ -216,7 +216,7 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// `do_actions` are suppressed; otherwise they fire unchanged.
 ///
 /// Loops over **every** slot whose resolved key is `just_pressed`, not just the first match —
-/// per-player action bars (`ActionBarDef.owner_player`, see
+/// per-player action bars (`ActionBarDef.seat`, see
 /// `planning/features/per_player_split_screen_targeting.md` Phase 2) mean 2+ independent bars can
 /// have both players press their own key in the same frame; the earlier `find`+`return` structure
 /// (see `action_bar_custom_hotkeys.md`) would have silently dropped one of them.
@@ -225,7 +225,7 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// (`planning/features/gamepad_action_bar_slots.md`). Keyboard is genuinely shared hardware: any
 /// slot's `key` fires from the one global `ButtonInput<KeyCode>` regardless of who's "supposed" to
 /// press it — pre-existing, unchanged behavior. A gamepad is not shared the same way, so a slot's
-/// `gamepad_key` only fires from its **owning player's own** controller (`owner_player` ->
+/// `gamepad_key` only fires from its **owning player's own** controller (`seat` ->
 /// that player's `BoundGamepad`) — never any connected pad. The fast-path skip below
 /// (no keyboard press AND no `gamepad_key` bound) preserves today's exact perf profile and
 /// on-unmatched-owner cooldown-event behavior for every **keyboard-only** slot (no gamepad_key at
@@ -240,16 +240,16 @@ pub fn cooldown_tick_system(time: Res<Time>, mut cooldowns: ResMut<CooldownMap>)
 /// never on release) and recorded in `SimInput` as `(bar id, slot key)`; this system reads it with `SimInputRead::slot_clicked`. The capture
 /// also decides what used to be decided here: no click while the inspector is enabled (egui and Bevy UI both receive every click with no
 /// arbitration, same gate as `button_system`), none in assign mode, none for a slot with a `mouse_button`. The mouse is shared hardware like
-/// the keyboard, so a click acts for the slot's own `owner_player` regardless of which split-screen viewport the cursor is in. Click, key
+/// the keyboard, so a click acts for the slot's own seat regardless of which split-screen viewport the cursor is in. Click, key
 /// and button collapse into one "fired" decision per slot, so simultaneous sources activate it exactly once.
 ///
-/// Each fired slot resolves its **owning player** — `owner_player: Some(n)` matches whichever
-/// player entity carries `PlayerSlot(n)`; `None` (or `Some(0)`) matches the primary player
+/// Each fired slot resolves its **owning player** — `seat: "pN"` matches whichever
+/// player entity carries that seat's `PlayerSlot`; `None` (or `"p1"`) matches the primary player
 /// (`PlayerSlot(0)` or no `PlayerSlot` at all, same definition `is_primary_player` uses
 /// elsewhere). That player's own `PlayerTarget` — not the global `CurrentTarget` resource — drives
 /// the `{target}` rewrite, the no-target gate, and the `intent.slot.*:{player_id}` event. For the
 /// primary player this is a no-op in practice, since `PlayerTarget` is already kept in lockstep
-/// with `CurrentTarget` for the primary player (Phase 1). A slot whose `owner_player` doesn't
+/// with `CurrentTarget` for the primary player (Phase 1). A slot whose `seat` doesn't
 /// match any player entity present in the scene never fires (nothing to resolve a target or an
 /// acting player id against).
 pub fn action_bar_input_system(
@@ -303,11 +303,11 @@ pub fn action_bar_input_system(
         }
 
         // ── Resolve the acting player for this slot ─────────────────────────────
-        // R2: two players that both own the slot (a shared `player_index`, an authoring mistake) go to the lower id, never to query order. The overlay below
+        // R2: two players that both own the slot (a shared seat, an authoring mistake) go to the lower id, never to query order. The overlay below
         // (`action_bar_visual_system`) picks the same way, so the dim always agrees with the player the input system charges.
         let Some((spawn_id, player_target, _, player_stats, _controller, bound)) = crate::runtime::ordering::pick_player(
             players.iter()
-                .filter(|(_, _, idx, _, _, _)| owns_slot(slot.owner_player, *idx))
+                .filter(|(_, _, idx, _, _, _)| owns_slot(slot.owner_slot, *idx))
                 .map(|row| (crate::capabilities::player::slot_of(row.2), Some(row.0.0.as_str()), row)),
         ) else { continue };
 
@@ -469,12 +469,12 @@ pub fn action_bar_click_capture_system(
 }
 
 /// Whether the player entity carrying `idx` (its `PlayerSlot`, if any) owns a slot whose bar
-/// declared `owner_player`. `None`/`Some(0)` both mean "the primary player" — matches
+/// declared a `seat`. `None`/p1 both mean "the primary player" — matches
 /// `is_primary_player`'s existing "`PlayerSlot(0)` or no `PlayerSlot` at all" definition.
-fn owns_slot(owner_player: Option<u32>, idx: Option<&PlayerSlot>) -> bool {
-    match owner_player {
-        None | Some(0) => is_primary_player(idx),
-        Some(n) => idx.is_some_and(|i| crate::capabilities::player::slot_of(Some(i)) == n),
+fn owns_slot(owner: Option<PlayerSlot>, idx: Option<&PlayerSlot>) -> bool {
+    match owner {
+        None | Some(PlayerSlot(0)) => is_primary_player(idx),
+        Some(n) => idx.is_some_and(|i| crate::capabilities::player::slot_of(Some(i)) == n.0),
     }
 }
 
@@ -556,7 +556,7 @@ pub fn action_bar_visual_system(
         let cost_ok = slot.cost.as_ref().map(|c| {
             let player_stats = crate::runtime::ordering::pick_player(
                 players.iter()
-                    .filter(|(_, idx, _)| owns_slot(slot.owner_player, *idx))
+                    .filter(|(_, idx, _)| owns_slot(slot.owner_slot, *idx))
                     .map(|(id, idx, ps)| (crate::capabilities::player::slot_of(idx), id.map(|s| s.0.as_str()), ps)),
             ).flatten();
             resolve_cost_source(&c.stat, player_stats, loaded_stats.as_deref()).0 >= c.amount

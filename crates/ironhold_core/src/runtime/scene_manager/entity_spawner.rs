@@ -740,8 +740,8 @@ pub(crate) fn spawn_players_and_camera(
     mut primitive_ctx: Option<&mut PrimitivePlayerCtx<'_>>,
     camera_spawn: super::CameraSpawnMode,
 ) {
-    // Slots are unique by construction (`PlayerSlots`, decided by the caller when the spawn was collected): a duplicate authored `player_index` was
-    // already given the next free slot, with a warning, at that site (`scene_loader.rs` for a scene, `Action::Spawn` in `action_executor.rs`).
+    // Slots are unique by construction (`PlayerSlots`, decided by the caller when the spawn was collected): a duplicate authored `seat:` was
+    // already given the next free seat, with a warning, at that site (`scene_loader.rs` for a scene, `Action::Spawn` in `action_executor.rs`).
 
     let mut entities: Vec<Entity> = Vec::with_capacity(player_configs.len());
     for pc in player_configs {
@@ -802,14 +802,11 @@ pub(crate) fn spawn_players_and_camera(
                 let layer = crate::capabilities::camera::ring_layer_for_player(pc.local_index());
                 if let Some(&other_index) = seen_layers.get(&layer) {
                     warn!(
-                        "Scene has `screen_layout: Split(own_viewport_only: true)`, but players with player_index \
-                         {} and {} both resolve to reserved layer {} (player_index % {} \
-                         collides) — their rings/cameras will be indistinguishable from \
-                         `own_viewport_only: false` for this pair; each will still see the \
-                         other's ring. Give every player a player_index in \
-                         0..{} to fix.",
-                        other_index, pc.local_index(), layer,
+                        "Scene has `screen_layout: Split(own_viewport_only: true)` and more than {} players, so seat {} and seat {} share ring layer {}: their rings and cameras cannot be told apart from `own_viewport_only: false` for this pair, and each still sees the other's ring. Use at most {} players.",
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
+                        crate::schema::seat_name(other_index),
+                        crate::schema::seat_name(pc.local_index()),
+                        layer,
                         crate::capabilities::camera::MAX_SPLIT_PLAYERS,
                     );
                 }
@@ -1739,6 +1736,7 @@ pub(crate) fn assemble_player_config(
     model_path: Option<String>,
     initial_position: (f32, f32, f32),
     player_nameplate_enabled: bool,
+    seat: Option<crate::schema::seat::SeatRef>,
 ) -> PlayerConfig {
     let model_source = if prefab.kind == crate::schema::catalog::PrefabKind::Primitive {
         PlayerModelSource::Primitive {
@@ -1786,8 +1784,8 @@ pub(crate) fn assemble_player_config(
         movement: prefab.components.movement.clone(),
         spawn_id: spawn_id.to_string(),
         prefab_key: prefab_key.to_string(),
-        player_index: prefab.player_index,
-        slot: prefab.player_index,
+        requested_seat: seat,
+        slot: 0,
         bound_gamepad: None,
         hide_own_body,
         nameplate_display_name: if !hide_own_body && should_insert_nameplate(prefab.nameplate, player_nameplate_enabled) {

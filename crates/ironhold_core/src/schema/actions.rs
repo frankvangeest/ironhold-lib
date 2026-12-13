@@ -55,6 +55,11 @@ pub enum Action {
         yaw_deg: Option<f32>,
         #[serde(default)]
         at_entity: Option<String>,
+        /// A player prefab only: the seat it takes (`"p1"` to `"p4"`). Left out means p1. Refused with a warning when that seat is already
+        /// filled or reserved (a second `Spawn(seat: "p1")` in one action list, a live p1); `Despawn` the old player first. A `seat:` on a
+        /// prefab that is not a player is ignored with a warning (an error in `validate`).
+        #[serde(default)]
+        seat: Option<crate::schema::seat::SeatRef>,
     },
     /// Despawn a previously spawned entity by the ID used in Spawn.
     Despawn(String),
@@ -336,28 +341,28 @@ pub enum Action {
     /// `intensity` is the peak displacement in world-space metres (typically 0.05–0.3).
     /// Re-triggering while a shake is active restarts it with the new parameters.
     /// No-op (with a warning) in scenes that use a flycam instead of an orbit camera.
-    /// `owner_player` (**v2**) targets one player's camera(s) in local co-op — omitted shakes
-    /// every active orbit/party camera, exactly as before this field existed.
+    /// `seat` (**v2**) targets one seat's camera(s) in local co-op — omitted shakes
+    /// every active orbit/party camera.
     /// Example: `CameraShake(duration_secs: 0.4, intensity: 0.15)`
-    /// Example (co-op, player 1's viewport only): `CameraShake(duration_secs: 0.4, intensity: 0.15, owner_player: 1)`
+    /// Example (co-op, seat p1's viewport only): `CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "p1")`
     CameraShake {
         duration_secs: f32,
         intensity: f32,
         #[serde(default)]
-        owner_player: Option<u32>,
+        seat: Option<crate::schema::seat::SeatRef>,
     },
     /// Switch a camera's active mode at runtime (**v2**). `mode` is either the reserved key
     /// `"default"` (restores the camera's own scene-authored starting mode — see
     /// `AuthoredCameraMode`) or a key from the current scene's `GameSceneV2.camera_modes` registry.
-    /// `owner_player`: omitted targets every active camera; `Some(n)` targets only player `n`'s
-    /// camera (local co-op) — `warn!`+no-op if that player hasn't joined yet, is out of range, or
+    /// `seat`: omitted targets every active camera; `seat: "p2"` targets only that seat's
+    /// camera (local co-op) — `warn!`+no-op if nobody has joined that seat yet or it
     /// owns a shared party camera (no single per-player camera to retarget there).
     /// Example: `SetCameraMode(mode: "cutscene_fixed")`
-    /// Example (co-op, player 2's viewport only): `SetCameraMode(mode: "topdown", owner_player: 1)`
+    /// Example (co-op, seat p2's viewport only): `SetCameraMode(mode: "topdown", seat: "p2")`
     SetCameraMode {
         mode: String,
         #[serde(default)]
-        owner_player: Option<u32>,
+        seat: Option<crate::schema::seat::SeatRef>,
     },
     /// Open the dialogue panel and begin playing a `.dialogue.ron` conversation.
     /// `npc_id` is the spawn ID of the NPC entity; `dialogue_path` is the project-relative path

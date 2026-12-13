@@ -660,9 +660,9 @@ fn gamepad_action_bar_different_players_share_button_exits_0() {
     assert_eq!(code, 0, "expected exit 0 (no false collision), got {code}:\n{stdout}");
 }
 
-/// An omitted `owner_player` and an explicit `owner_player: 0` both mean "the primary player" —
-/// the same `unwrap_or(0)` normalization the runtime's `owns_slot` uses. Two bars sharing a
-/// `gamepad_key` this way must collide exactly like two bars both writing `owner_player: 0`
+/// An omitted `seat:` and an explicit `seat: "p1"` both mean "the primary player" —
+/// the same normalization the runtime's `owns_slot` uses. Two bars sharing a
+/// `gamepad_key` this way must collide exactly like two bars both writing `seat: "p1"`
 /// would.
 #[test]
 fn gamepad_action_bar_omitted_owner_matches_explicit_zero_exits_1() {
@@ -676,7 +676,7 @@ fn gamepad_action_bar_omitted_owner_matches_explicit_zero_exits_1() {
 
 /// A `gamepad_key`-bound slot for a player whose prefab sets no `inputs.gamepad_index` at all is
 /// silently inert at runtime (no crash, no console message) — this cross-file check is the only
-/// diagnostic for it, mirroring `missing_player_stat_template`'s owner_player -> prefab
+/// diagnostic for it, mirroring `missing_player_stat_template`'s seat -> prefab
 /// cross-check shape exactly.
 #[test]
 fn gamepad_key_without_gamepad_index_exits_1() {
@@ -750,50 +750,130 @@ fn duplicate_gamepad_index_three_way_keeps_first_exits_1() {
     );
 }
 
-/// Two player-tagged prefabs instantiated in the same scene both omit `player_index`, which
-/// defaults to `0` — they'd show the identical "P1" HUD label/color (player_index is 0-based
-/// internally, but the HUD label itself is 1-based, hence the `+1` in the message) and be
-/// indistinguishable in local co-op. Same collision-detection shape as `duplicate_gamepad_index`,
-/// but for `player_index` instead of `gamepad_index` — and `--strict`-only, unlike that sibling
-/// check: nothing crashes, matching the runtime's own `warn!` severity for this case.
+/// S1b-1a seat identity checks. Each check has one failing fixture and one passing fixture. `duplicate_seat` and `missing_seat` are hard errors (exit 1
+/// without `--strict`); `seat_gap` and `action_bar_without_seat` are `--strict` warnings.
 #[test]
-fn duplicate_player_index_same_scene_without_strict_exits_0() {
-    let (code, _) = validate("duplicate_player_index_same_scene");
-    assert_eq!(code, 0, "duplicate player_index without --strict should exit 0");
-}
-
-#[test]
-fn duplicate_player_index_same_scene_strict_exits_1() {
-    let (code, stdout) = validate_strict("duplicate_player_index_same_scene");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+fn duplicate_seat_is_an_error_without_strict() {
+    let (code, stdout) = validate("duplicate_seat_same_scene");
+    assert_eq!(code, 1, "two explicit equal seats are a hard error:\n{stdout}");
     assert!(
-        stdout.contains("player_01") && stdout.contains("player_02")
-            && stdout.contains("player_index") && stdout.contains("\"P1\""),
-        "expected both colliding entity ids, a mention of player_index, and the 1-based HUD \
-         label in output:\n{stdout}"
+        stdout.contains("duplicate_seat") && stdout.contains("two players in scene") && stdout.contains("ask for seat p1") && stdout.contains("player_01") && stdout.contains("player_02")
+            && stdout.contains("give each player its own seat"),
+        "expected the seat, both entity ids and the fix in output:\n{stdout}"
     );
 }
 
-/// Regression test (debug-detective finding): `player_index: u32::MAX` on both colliding players
-/// must not crash the validator when formatting the 1-based HUD label (`index + 1` would panic
-/// on overflow in a debug build and silently wrap to a wrong number in a release one) — the fix
-/// uses `saturating_add(1)` instead.
 #[test]
-fn duplicate_player_index_u32_max_does_not_panic_strict_exits_1() {
-    let (code, stdout) = validate_strict("duplicate_player_index_u32_max");
-    assert_eq!(code, 1, "expected exit 1 (not a panic/exit 2), got {code}:\n{stdout}");
+fn distinct_seats_in_one_scene_pass_strict() {
+    let (code, stdout) = validate_strict("distinct_seats_same_scene");
+    assert_eq!(code, 0, "distinct seats are fine, got {code}:\n{stdout}");
+}
+
+/// `bad_seat_name` is a parse error with a hint, not a check code.
+#[test]
+fn a_misspelled_seat_name_is_a_parse_error_that_says_what_to_write() {
+    let (code, stdout) = validate("bad_seat_name");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("unknown seat \"P2\"") && stdout.contains("write \"p1\" to \"p4\""), "expected the seat parse error in output:\n{stdout}");
+}
+
+#[test]
+fn missing_seat_on_the_second_player_is_an_error() {
+    let (code, stdout) = validate("missing_seat_second_player");
+    assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("player_index: 4294967295"),
-        "expected the offending player_index value in output:\n{stdout}"
+        stdout.contains("missing_seat") && stdout.contains("has 2 players") && stdout.contains("player_02 has no seat") && !stdout.contains("player_01 has no seat"),
+        "expected the scene, the player count and only the seatless entity in output:\n{stdout}"
     );
 }
 
-/// Same shape as above but each prefab explicitly sets a distinct `player_index` — must not be
-/// flagged, proving the check is genuinely about the collision, not about `player_index` itself.
+/// Seatless plus an explicit p1, and two seatless players, are both covered by `missing_seat` (not by `duplicate_seat`).
 #[test]
-fn distinct_player_index_same_scene_strict_exits_0() {
-    let (code, stdout) = validate_strict("distinct_player_index_same_scene");
-    assert_eq!(code, 0, "expected exit 0 (distinct indices, no collision), got {code}:\n{stdout}");
+fn two_seatless_players_are_missing_seats_not_duplicates() {
+    let (code, stdout) = validate("missing_seat_two_seatless");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("player_01 has no seat") && stdout.contains("player_02 has no seat"), "{stdout}");
+    assert!(!stdout.contains("duplicate_seat"), "{stdout}");
+}
+
+/// A lone player with no `seat:` is fine: it is p1 and nothing is said.
+#[test]
+fn a_lone_seatless_player_is_valid_and_silent_in_strict() {
+    let (code, stdout) = validate_strict("seatless_single_player_valid");
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("all valid"), "strict finds nothing to say about seats:\n{stdout}");
+}
+
+#[test]
+fn a_seat_on_a_prop_is_an_error() {
+    let (code, stdout) = validate("seat_on_non_player");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("seat_on_non_player") && stdout.contains("crate_01") && stdout.contains("not a player"), "{stdout}");
+}
+
+#[test]
+fn an_action_bar_for_a_seat_nobody_fills_is_an_error_and_a_filled_seat_passes() {
+    let (code, stdout) = validate("unknown_seat_ref");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("unknown_seat_ref") && stdout.contains("bar_p2") && stdout.contains("for seat p2"), "{stdout}");
+    let (code, stdout) = validate_strict("known_seat_ref");
+    assert_eq!(code, 0, "bars for filled seats pass:\n{stdout}");
+}
+
+#[test]
+fn a_seat_gap_is_a_strict_warning_only() {
+    let (code, stdout) = validate("seat_gap");
+    assert_eq!(code, 0, "a gap is only a strict warning:\n{stdout}");
+    let (code, stdout) = validate_strict("seat_gap");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("seat_gap") && stdout.contains("p3") && stdout.contains("p2") && stdout.contains("labelled P3") && !stdout.contains("blank"), "{stdout}");
+}
+
+#[test]
+fn passing_twins_of_the_seat_checks_exit_0_even_strict() {
+    for fixture in [
+        "seat_on_player_valid",                         // seat only on players, a prop without one
+        "seat_gap_filled_by_spawn",                     // p1 and p3 placed, a Spawn(seat: "p2") fills the gap
+        "seat_gap_scene_without_players",               // no placed player: nothing to leave a gap in
+        "action_bar_single_player_without_seat_valid",  // one player, a bar without a seat
+    ] {
+        let (code, stdout) = validate_strict(fixture);
+        assert_eq!(code, 0, "{fixture} must pass --strict, got {code}:
+{stdout}");
+    }
+}
+
+/// The `Spawn` half of `missing_seat` is a `--strict` warning only (a `Spawn` is not tied to one scene); the scene-placed half is an error.
+#[test]
+fn a_seatless_spawn_of_a_player_next_to_a_placed_player_is_a_strict_warning_only() {
+    let (code, stdout) = validate("missing_seat_spawn_strict");
+    assert_eq!(code, 0, "an error would be a false positive across scenes:
+{stdout}");
+    let (code, stdout) = validate_strict("missing_seat_spawn_strict");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("coop_player_b") && stdout.contains("has no seat") && stdout.contains("means p1"), "{stdout}");
+}
+
+/// `player_index` in a prefab and `owner_player` in a state machine are parse errors that carry the removal hint (the CLI prints it in every file kind).
+#[test]
+fn the_removed_seat_fields_get_their_hint_in_the_cli() {
+    let (code, stdout) = validate("removed_player_index_hint");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("prefabs/prefabs.ron") && stdout.contains("Unexpected field named `player_index`"), "{stdout}");
+    assert!(stdout.contains("player_index was removed: write seat:") && stdout.contains("docs/20_data_formats.md, Players and seats"), "{stdout}");
+    let (code, stdout) = validate("removed_owner_player_hint");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("logic/state_machine.ron") && stdout.contains("Unexpected field named `owner_player`"), "{stdout}");
+    assert!(stdout.contains("owner_player was renamed seat:"), "{stdout}");
+}
+
+#[test]
+fn an_action_bar_without_a_seat_in_a_two_player_scene_is_a_strict_warning() {
+    let (code, stdout) = validate("action_bar_without_seat");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("action_bar_without_seat");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("action_bar_without_seat") && stdout.contains("shared_bar"), "{stdout}");
 }
 
 /// `player_stat_widgets.md` Part C: a `stat_label`/`world_stat_bar` keyed `"{self}.<stat>"` with
@@ -2881,7 +2961,7 @@ fn action_bar_item_slot_hygiene_warnings_are_strict_only() {
     let (code, stdout) = validate_strict("warn_action_slot_item_strict");
     assert_eq!(code, 1, "expected exit 1 under --strict, got {code}:
 {stdout}");
-    for fragment in ["is a currency item", "takes its icon from the scene's InventoryPanel", "always acts on player 1"] {
+    for fragment in ["is a currency item", "takes its icon from the scene's InventoryPanel", "always acts on p1"] {
         assert!(stdout.contains(fragment), "expected {fragment:?} in output:
 {stdout}");
     }
@@ -2922,7 +3002,7 @@ fn assignable_slot_hygiene_warnings_are_strict_only() {
     let (code, stdout) = validate_strict("warn_assignable_slots_strict");
     assert_eq!(code, 1, "expected exit 1 under --strict, got {code}:
 {stdout}");
-    for fragment in ["no scene of this project has an InventoryPanel", "always acts on player 1"] {
+    for fragment in ["no scene of this project has an InventoryPanel", "always acts on p1"] {
         assert!(stdout.contains(fragment), "expected {fragment:?} in output:
 {stdout}");
     }

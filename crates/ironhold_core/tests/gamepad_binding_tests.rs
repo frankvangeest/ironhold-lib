@@ -69,7 +69,7 @@ fn test_camera_config() -> CameraConfig {
 /// code always builds these via the private `assemble_player_config`). Mirrors
 /// `local_coop_tests.rs`'s identically-named helper (each integration test file is its own
 /// compilation unit, so it can't be shared directly).
-fn minimal_player_config(gamepad_index: Option<usize>, player_index: u32, bound_gamepad: Option<Entity>) -> PlayerConfig {
+fn minimal_player_config(gamepad_index: Option<usize>, slot: u32, bound_gamepad: Option<Entity>) -> PlayerConfig {
     PlayerConfig {
         model_source: PlayerModelSource::Glb("char_a".to_string()),
         initial_position: (0.0, 0.5, 0.0),
@@ -83,8 +83,8 @@ fn minimal_player_config(gamepad_index: Option<usize>, player_index: u32, bound_
         nameplate_display_name: None,
         nameplate_override: None,
         hide_own_body: false,
-        player_index,
-        slot: player_index,
+        requested_seat: ironhold_core::schema::SeatRef::from_index(slot),
+        slot,
         bound_gamepad,
         material: None,
         stat_templates: vec![],
@@ -136,7 +136,6 @@ fn two_player_catalogs_no_gamepad_index(app: &mut App) {
             ("test_player_1".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_a".to_string(),
-                player_index: 0,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     ..Default::default()
@@ -146,7 +145,6 @@ fn two_player_catalogs_no_gamepad_index(app: &mut App) {
             ("test_player_2".to_string(), PrefabDef {
                 kind: PrefabKind::Actor,
                 model: "char_b".to_string(),
-                player_index: 1,
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     ..Default::default()

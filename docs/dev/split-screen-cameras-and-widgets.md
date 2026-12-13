@@ -49,9 +49,9 @@ ring rendering in every viewport (the tinting described earlier is unaffected ei
 *where* a ring renders). Built on Bevy `RenderLayers` — the first designer-facing feature to use
 them; the only prior usage was `inspector.rs`'s feature-gated debug camera on reserved layer 31
 (untouched by this feature). Layers 1–4 are reserved, one per split player, indexed identically to
-`PLAYER_LABEL_COLORS`'s own scheme. `capabilities::camera::ring_layer_for_player(player_index)` and
+`PLAYER_LABEL_COLORS`'s own scheme. `capabilities::camera::ring_layer_for_player(local_index)` and
 `all_ring_layers()` are the sole owners of this arithmetic — every insertion site listed on this page calls one
-of the two rather than re-deriving `1 + player_index % MAX_SPLIT_PLAYERS` by hand, so raising
+of the two rather than re-deriving `1 + local_index % MAX_SPLIT_PLAYERS` by hand, so raising
 `MAX_SPLIT_PLAYERS` can never desync one site from another. Components are only ever inserted when
 `own_viewport_only == true` — zero `RenderLayers` footprint on any entity when it's `false` (the
 default), verified by a regression test that default settings spawn zero `RenderLayers` components
@@ -64,11 +64,11 @@ anywhere.
 - Each split `ActiveCameraMode::Orbit` — both the static `Grid`/`Vertical`/`Horizontal` loop and the
   `dynamic`-split loop (`entity_spawner.rs`'s `spawn_players_and_camera` and
   `spawn_split_camera_for_player`) — gets `RenderLayers::layer(0).with(ring_layer_for_player(
-  player_index))`, keyed on `PlayerConfig.player_index`, not spawn/loop order — they can diverge
-  when a scene authors player entities out of `player_index` order (see the reversed-order test);
-  hot-join does not diverge from the ring layer, which follows `player_index` (the lowest free one), while the camera's viewport slot is the separate contiguous count of split cameras (R2); a joiner that fills a gap gets a low index on a later slot.
+  local_index))`, keyed on `PlayerConfig::local_index()` (the player's seat), not spawn/loop order. Since S1b-1a `scene_loader` sorts `player_configs` by slot
+  once after `reserve_scene`, so the loop order and the seat order agree for scene-placed players (a scene that lists p2 before p1 still gets p1 in the first viewport; see the reversed-order test);
+  hot-join does not diverge from the ring layer, which follows the seat (the lowest free one), while the camera's viewport slot is the separate contiguous count of split cameras (R2); a joiner that fills a gap gets a low seat on a later viewport slot. Seats are `"p1"` to `"p4"` (`MAX_SEATS` is `MAX_SPLIT_PLAYERS`), so the `% MAX_SPLIT_PLAYERS` wrap can no longer make two players share a layer.
 - Each ring entity (`target_indicator_system`) gets `RenderLayers::layer(ring_layer_for_player(
-  owner_player_index))` only — no layer 0, since a ring never needs to be "ordinary scene
+  owner's local_index))` only — no layer 0, since a ring never needs to be "ordinary scene
   geometry."
 
 ## `TargetRingVisibilityMode` lifecycle

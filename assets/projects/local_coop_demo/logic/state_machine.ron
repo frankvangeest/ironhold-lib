@@ -55,13 +55,13 @@
         ( event: "scene.ready:room10", do_actions: [ Log("Local co-op demo room10 (mixed player models) ready") ] ),
         ( event: "scene.ready:room11", do_actions: [ Log("Local co-op demo room11 (SetCameraMode retargeting) ready") ] ),
         // camera_modes v2 demo (room11.scene.ron's scene_key_bindings + camera_modes registry).
-        // owner_player: 0 retargets ONLY player 1's camera — player 2's Orbit camera is never
+        // seat: "p1" retargets ONLY the p1 player's camera — the p2 player's Orbit camera is never
         // touched by either rule, proving SetCameraMode's per-player targeting is real.
         ( event: "ui.button_pressed:cam_p1_fixed", do_actions: [
-            SetCameraMode(mode: "cinematic_fixed", owner_player: 0),
+            SetCameraMode(mode: "cinematic_fixed", seat: "p1"),
         ] ),
         ( event: "ui.button_pressed:cam_p1_default", do_actions: [
-            SetCameraMode(mode: "default", owner_player: 0),
+            SetCameraMode(mode: "default", seat: "p1"),
         ] ),
         // Hot-join (local_coop_hot_join_leave.md): "G" is bound to the "join" trigger via
         // room8's scene_key_bindings. Action::JoinPlayer itself no-ops (with a warn!) outside a

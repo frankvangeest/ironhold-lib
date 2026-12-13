@@ -136,8 +136,8 @@ pub struct GameSceneV2 {
     /// untouched. Omit to disable — most scenes have no view box.
     #[serde(default)]
     pub max_view_box: Option<(f32, f32, f32, f32)>,
-    /// Player prefab per seat for `Action::JoinPlayer` hot-join, indexed by `player_index` (0-based, P1 = `0`): a joiner takes the LOWEST FREE `player_index` and uses `join_prefab_keys[player_index]`. A scene's `entities:`-declared players already hold their own numbers (typically `0`/`1`), so a 2-player scene that wants a 3rd/4th hot-join seat writes
-    /// `[None, None, Some("player_p3_grid"), Some("player_p4_grid")]`. A join into a seat with no entry here (missing index or explicit `None`) is a no-op with a `warn!`; a gap in the authored numbers is a free seat too and needs its own entry, or every join stops at it. Only read
+    /// Player prefab per seat for `Action::JoinPlayer` hot-join, indexed by seat (0-based, p1 = `0`): a joiner takes the LOWEST FREE seat and uses `join_prefab_keys[seat index]`. A scene's `entities:`-declared players already hold their own seats (typically p1 and p2), so a 2-player scene that wants a 3rd/4th hot-join seat writes
+    /// `[None, None, Some("player_p3_grid"), Some("player_p4_grid")]`. A join into a seat with no entry here (missing index or explicit `None`) is a no-op with a `warn!`; a gap in the authored seats is a free seat too and needs its own entry, or every join stops at it. Only read
     /// when the scene is currently `Grid`-split (`screen_layout: Split(orientation: Grid, ..)`, so `ActiveSplitSlotCount` is `Some`; `ironhold validate` errors on a list without it) — ignored
     /// entirely otherwise. See `planning/features/local_coop_hot_join_leave.md`.
     #[serde(default)]
@@ -411,6 +411,11 @@ pub struct SceneEntityDef {
     pub id: String,
     pub prefab: String,
     pub transform: SceneTransformV2,
+    /// Which seat this player takes, `"p1"` to `"p4"` (local co-op). Only for a `tags: ["player"]` prefab (an error in `validate`, ignored with a
+    /// warning at runtime otherwise). Left out: the lowest free seat; a scene with two or more players needs it on every player (`validate`:
+    /// `missing_seat`). The viewport order follows the seat order, not the `entities:` order.
+    #[serde(default)]
+    pub seat: Option<crate::schema::seat::SeatRef>,
     /// Optional text annotation that follows this entity as it moves.
     /// The label floats `offset` world units above the entity's origin.
     #[serde(default)]
@@ -1502,15 +1507,14 @@ fn default_radar_background_color() -> (f32, f32, f32, f32) { (0.10, 0.12, 0.20,
 #[serde(deny_unknown_fields)]
 pub struct ActionBarDef {
     pub id: String,
-    /// Which player this bar belongs to, matched against that player entity's `PlayerSlot`.
-    /// Omit (or `None`) for the default single-shared-bar behavior: resolves against the primary
-    /// player (`PlayerSlot(0)` or no `PlayerSlot` at all) — unchanged from before this field
-    /// existed. `Some(n)` scopes this bar's slots to whichever player entity carries
-    /// `PlayerSlot(n)`; a split-screen scene authors one `ActionBar` block per player, each
-    /// positioned in that player's half and tagged with their index. See
+    /// Which seat this bar belongs to (`"p1"` to `"p4"`), matched against that player's seat.
+    /// Omit it for the default single-shared-bar behavior: resolves against the primary
+    /// player (p1, or a player with no seat at all). `seat: "p2"` scopes this bar's slots to the
+    /// player in seat p2; a split-screen scene authors one `ActionBar` block per player, each
+    /// positioned in that player's half and tagged with their seat. See
     /// `planning/features/per_player_split_screen_targeting.md` (Phase 2).
     #[serde(default)]
-    pub owner_player: Option<u32>,
+    pub seat: Option<crate::schema::seat::SeatRef>,
     /// Top-left corner in pixels (always absolute).
     #[serde(default)]
     pub position: (f32, f32),
@@ -1561,7 +1565,7 @@ pub struct ActionSlotDef {
     /// name `InputMap::parse_gamepad_button()` recognises (`"South"`, `"East"`, `"North"`,
     /// `"West"`, `"LeftTrigger"`, etc. — see `docs/20_data_formats.md`'s gamepad button names
     /// table). Resolved against the slot's **owning player's own** controller (`ActionBarDef.
-    /// owner_player` -> that player's own bound gamepad), never any connected pad — a
+    /// seat` -> that player's own bound gamepad), never any connected pad — a
     /// gamepad is not shared hardware the way a keyboard is. An unparseable name logs a `warn!`
     /// naming the bar and slot at scene load; the slot then simply never fires from gamepad (its
     /// `key` binding, if any, is unaffected). Omit for a keyboard-only slot (default, preserves
@@ -1572,7 +1576,7 @@ pub struct ActionSlotDef {
     /// Mirrors `gamepad_key`: `key` stays required and stays the slot's identity (events are
     /// `action_bar.*:{key}`), so a fire slot is e.g. `key: "1", mouse_button: "Left"` and the key is
     /// also a keyboard fallback. The mouse is shared hardware, so the press acts for the slot's own
-    /// `owner_player`; it fires **only while the cursor is captured** (`CursorLockState.locked`, i.e.
+    /// seat; it fires **only while the cursor is captured** (`CursorLockState.locked`, i.e.
     /// a first-person camera with `capture_cursor: true`), so a click on an in-game panel never also
     /// shoots and the click that captures the cursor is swallowed. One shot per press (semi-auto),
     /// bounded by `cooldown_secs`. An unrecognised name logs a `warn!` at scene load and `ironhold

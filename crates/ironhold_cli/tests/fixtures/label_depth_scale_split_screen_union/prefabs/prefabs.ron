@@ -4,7 +4,6 @@
         "tight_orbit_player": (
             kind: Primitive,
             shape: Cuboid,
-            player_index: 0,
             components: (
                 tags: ["player"],
                 camera_mode: Orbit((
@@ -24,7 +23,6 @@
         "wide_orbit_player": (
             kind: Primitive,
             shape: Cuboid,
-            player_index: 1,
             components: (
                 tags: ["player"],
                 camera_mode: Orbit((

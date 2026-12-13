@@ -270,6 +270,7 @@ fn test_entity_fsm_new_id_composes_with_self_substitution() {
                     prefab: "zombie_corpse".to_string(),
                     id: Some("{self}_corpse_{new_id}".to_string()),
                     position: None, spawn_point: None, yaw_deg: None, at_entity: None,
+                    seat: None,
                 }],
                 exit_actions: vec![],
                 on: vec![],
@@ -337,7 +338,7 @@ fn test_intent_slot_no_rule_fires_slot_do_actions() {
         do_actions: vec![Action::SetVariable("intent_test".to_string(), "slot_fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
 
@@ -394,7 +395,7 @@ fn test_intent_slot_rule_match_suppresses_slot_do_actions() {
         do_actions: vec![Action::SetVariable("intent_test".to_string(), "slot_fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
 
@@ -446,7 +447,7 @@ fn test_intent_slot_rule_match_does_not_start_cooldown() {
         do_actions: vec![],
         cooldown_secs: Some(5.0),
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -508,7 +509,7 @@ fn test_activated_fires_only_on_commit() {
         do_actions: vec![],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -557,7 +558,7 @@ fn test_activated_fires_only_on_commit() {
         do_actions: vec![],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app2.world_mut().spawn((
@@ -594,7 +595,7 @@ fn test_letter_key_slot_fires_on_its_own_key() {
         do_actions: vec![Action::SetVariable("hotkey_test".to_string(), "fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -629,7 +630,7 @@ fn test_function_key_slot_fires_on_its_own_key() {
         do_actions: vec![Action::SetVariable("hotkey_test".to_string(), "fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -674,7 +675,7 @@ fn test_lowercase_letter_key_slot_resolves_case_insensitively() {
         do_actions: vec![Action::SetVariable("hotkey_test".to_string(), "fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -714,7 +715,7 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
         do_actions: vec![Action::SetVariable("p1_hit".to_string(), "{target}".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(0),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(0)),
             bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
@@ -725,7 +726,7 @@ fn test_owner_player_slot_resolves_against_its_own_players_target() {
         do_actions: vec![Action::SetVariable("p2_hit".to_string(), "{target}".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(1),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(1)),
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -780,7 +781,7 @@ fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
         do_actions: vec![Action::SetVariable("p1_hit".to_string(), "{target}".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(0),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(0)),
             bar_id: String::new(),
     });
     app.world_mut().spawn(ActionSlotUi {
@@ -791,7 +792,7 @@ fn test_both_players_bars_firing_same_frame_neither_press_dropped() {
         do_actions: vec![Action::SetVariable("p2_hit".to_string(), "{target}".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(1),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(1)),
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -853,7 +854,7 @@ fn test_single_player_slot_with_no_owner_still_resolves_via_player_target() {
         do_actions: vec![Action::ModifyStat { key: "{target}.health".to_string(), delta: -25.0 }],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
             bar_id: String::new(),
     });
     app.world_mut().spawn((
@@ -888,7 +889,7 @@ fn test_slot_with_unmatched_owner_player_never_fires() {
         do_actions: vec![Action::SetVariable("orphan_hit".to_string(), "fired".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(5),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(5)),
             bar_id: String::new(),
     });
     // Only player index 0 exists — no PlayerSlot(5) entity in the scene.
@@ -949,7 +950,7 @@ fn test_rule_overridden_intent_still_resolves_target_against_primary_player_only
         do_actions: vec![Action::SetVariable("slot_target_seen".to_string(), "{target}".to_string())],
         cooldown_secs: None,
         cost: None,
-        owner_player: Some(1),
+        owner_slot: Some(ironhold_core::capabilities::player::PlayerSlot(1)),
             bar_id: String::new(),
     });
     // Non-primary player, with its own distinct target.
@@ -994,7 +995,7 @@ fn click_test_slot(key: &str, keycode: KeyCode, do_actions: Vec<Action>) -> (
             do_actions,
             cooldown_secs: None,
             cost: None,
-            owner_player: None,
+            owner_slot: None,
             bar_id: String::new(),
         },
         Interaction::None,
@@ -1117,7 +1118,7 @@ fn test_click_acts_for_slots_owner_player() {
 
     let mut bundle = click_test_slot("1", KeyCode::Digit1,
         vec![Action::ModifyStat { key: "{target}.health".to_string(), delta: -10.0 }]);
-    bundle.0.owner_player = Some(1);
+    bundle.0.owner_slot = Some(ironhold_core::capabilities::player::PlayerSlot(1));
     let slot = app.world_mut().spawn(bundle).id();
     app.world_mut().spawn((SpawnId("player_01".to_string()), intent_test_player_controller(),
         PlayerTarget::default(), PlayerSlot(0)));
@@ -1204,12 +1205,12 @@ fn test_click_fires_only_the_clicked_slot_when_two_bars_share_a_key() {
     app.update();
     let mut a = click_test_slot("1", KeyCode::Digit1,
         vec![Action::IncrementVariable("p1_fires".to_string(), 1)]);
-    a.0.owner_player = Some(0);
+    a.0.owner_slot = Some(ironhold_core::capabilities::player::PlayerSlot(0));
     // A recorded click names its slot by (bar id, slot key): two bars that share a key are told apart by the bar id the loader sets.
     a.0.bar_id = "bar_p1".to_string();
     let mut b = click_test_slot("1", KeyCode::Digit1,
         vec![Action::IncrementVariable("p2_fires".to_string(), 1)]);
-    b.0.owner_player = Some(1);
+    b.0.owner_slot = Some(ironhold_core::capabilities::player::PlayerSlot(1));
     b.0.bar_id = "bar_p2".to_string();
     let slot_a = app.world_mut().spawn(a).id();
     app.world_mut().spawn(b);

@@ -59,7 +59,7 @@ fn test_spawn_action_assigns_spawn_id_and_registers() {
 
     // Spawn with an explicit ID
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -106,7 +106,7 @@ fn test_spawn_action_attaches_prefab_key_and_level_entity() {
     }));
 
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_meta".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_meta".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -148,10 +148,10 @@ fn test_spawn_auto_id_increments_counter() {
 
     // Spawn twice without explicit IDs
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -178,10 +178,10 @@ fn test_new_id_token_produces_unique_ids_across_spawns() {
 
     // Same authored id template, fired twice in the same frame — must not collide.
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_corpse_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_corpse_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_corpse_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("orc_corpse_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -210,10 +210,10 @@ fn test_new_id_token_shares_counter_with_auto_generated_fallback() {
     // One auto-generated id (id: None), one {new_id}-templated id — must not collide, and the
     // counter must have advanced by exactly 2.
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: None, position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("loot_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("loot_{new_id}".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -256,7 +256,7 @@ fn test_despawn_removes_entity_by_spawn_id() {
 
     // Spawn then despawn
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("doomed_orc".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_orc_melee".to_string(), id: Some("doomed_orc".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -313,13 +313,13 @@ fn test_spawn_id_collision_orphans_old_entity() {
 
     // First spawn with explicit ID "crate_1".
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "crate".to_string(), id: Some("crate_1".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None },
+        Action::Spawn { prefab: "crate".to_string(), id: Some("crate_1".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, },
     );
     app.update();
 
     // Second spawn with the same ID â€” silently overwrites the registry entry.
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "crate".to_string(), id: Some("crate_1".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None },
+        Action::Spawn { prefab: "crate".to_string(), id: Some("crate_1".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, },
     );
     app.update();
 
@@ -392,6 +392,7 @@ fn test_spawn_yaw_deg_sets_transform_rotation() {
             spawn_point: None,
             yaw_deg: Some(90.0),
             at_entity: None,
+            seat: None,
         }
     );
     app.update();
@@ -481,6 +482,7 @@ fn test_primitive_player_prefab_with_resolvable_model_key_rejected_not_panicked_
             prefab: "primitive_player_wrong_model".to_string(),
             id: Some("bad_primitive_player".to_string()),
             position: None, spawn_point: None, yaw_deg: None, at_entity: None,
+            seat: None,
         }
     );
     // Must not panic.
@@ -511,6 +513,7 @@ fn test_spawn_queue_rate_limits_to_two_per_frame() {
                 prefab: "enemy_orc_melee".to_string(),
                 id: Some(format!("orc_{}", i)),
                 position: None, spawn_point: None, yaw_deg: None, at_entity: None,
+                seat: None,
             }
         );
     }
@@ -817,7 +820,7 @@ fn test_glb_actor_npc_attaches_npc_agent_and_locomotion_state() {
     }));
 
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "enemy_snake".to_string(), id: Some("snake_01".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "enemy_snake".to_string(), id: Some("snake_01".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -1006,7 +1009,7 @@ fn test_scene_load_populates_label_depth_scale_for_dynamically_spawned_prefab() 
 
     // Spawn the prefab dynamically via Action::Spawn, exactly like a wave-spawner would.
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "test_stat_prefab".to_string(), id: Some("dyn_stat_01".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "test_stat_prefab".to_string(), id: Some("dyn_stat_01".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update(); // executor -> drain_spawn_queue_system -> drain_dynamic_stat_ui_system, all chained this frame
 
@@ -1273,6 +1276,7 @@ fn test_spawn_at_entity_copies_position_and_facing_from_a_live_entity() {
         spawn_point: None,
         yaw_deg: None,
         at_entity: Some("zombie_01".to_string()),
+        seat: None,
     });
     app.update();
 
@@ -1308,6 +1312,7 @@ fn test_spawn_at_entity_position_wins_over_position_and_spawn_point_with_a_warni
         spawn_point: None,
         yaw_deg: None,
         at_entity: Some("src".to_string()),
+        seat: None,
     });
     app.update();
 
@@ -1331,6 +1336,7 @@ fn test_spawn_at_entity_unresolvable_with_no_fallback_skips_the_spawn() {
         spawn_point: None,
         yaw_deg: None,
         at_entity: Some("does_not_exist".to_string()),
+        seat: None,
     });
     app.update();
 
@@ -1354,6 +1360,7 @@ fn test_spawn_at_entity_unresolvable_falls_back_to_position_when_given() {
         spawn_point: None,
         yaw_deg: None,
         at_entity: Some("does_not_exist".to_string()),
+        seat: None,
     });
     app.update();
 
@@ -1428,7 +1435,7 @@ fn test_spawn_action_initial_items_respect_real_item_catalog_max_stack() {
     })));
 
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "loot_crate".to_string(), id: Some("crate_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "loot_crate".to_string(), id: Some("crate_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 
@@ -1505,7 +1512,7 @@ fn test_spawn_action_non_stackable_initial_item_occupies_one_slot_per_unit() {
     })));
 
     app.world_mut().resource_mut::<ActionQueue>().push(
-        Action::Spawn { prefab: "sword_crate".to_string(), id: Some("sword_crate_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None }
+        Action::Spawn { prefab: "sword_crate".to_string(), id: Some("sword_crate_test".to_string()), position: None, spawn_point: None, yaw_deg: None, at_entity: None, seat: None, }
     );
     app.update();
 

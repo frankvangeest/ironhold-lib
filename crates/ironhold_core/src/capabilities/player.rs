@@ -139,15 +139,32 @@ pub enum PlayerOwnership {
 /// The unique, session-wide key of a player (S1a of the seat redesign, `planning/features/player_seat_redesign_s1.md`): **0-based**, never two
 /// live players with the same value. It is the tie key (`runtime::ordering::cmp_player`), the action-bar and camera owner, the per-player `{target}`
 /// owner and, later, the replay and network key. Decided when a spawn is collected or queued (one place: [`PlayerSlots`]), written onto the player
-/// by `spawn_player_entity_core`. The authored `player_index` on a prefab is only the *request*; a duplicate gets the next free slot.
+/// by `spawn_player_entity_core`. The authored `seat:` on a scene entity or `Action::Spawn` is only the *request*; the slot is decided in [`PlayerSlots`].
 ///
 /// What is per machine (ring layer, colour, viewport) lives in [`LocalSeat`], never here. A player without this component (a test fixture) counts
 /// as slot 0 (`slot_of`); making it required is S5 (Decision 9).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerSlot(pub u32);
 
+impl From<crate::schema::seat::SeatRef> for PlayerSlot {
+    fn from(seat: crate::schema::seat::SeatRef) -> Self {
+        PlayerSlot(seat.index())
+    }
+}
+
 impl PlayerSlot {
-    /// The designer-facing name: `"P1"` for slot 0. **The only place the `+1` lives**; every HUD label and warning goes through it.
+    /// The seat this slot is, when it is one of `"p1"` to `"p4"`.
+    pub fn seat_ref(self) -> Option<crate::schema::seat::SeatRef> {
+        crate::schema::seat::SeatRef::from_index(self.0)
+    }
+
+    /// The RON spelling of this seat, `"p1"` for slot 0 (designer messages say "seat p1", never "slot 0"). Past p4 it keeps counting (`p5`).
+    pub fn seat_name(self) -> String {
+        crate::schema::seat::seat_name(self.0)
+    }
+
+    /// The on-screen HUD text: `"P1"` for slot 0 (capital P, as the player sees it). The RON and message spelling is `seat_name` (`p1`), and
+    /// `schema::seat::seat_name` is the one place the `+1` lives.
     pub fn label(self) -> String {
         format!("P{}", self.0 + 1)
     }
@@ -176,13 +193,33 @@ pub fn slot_or_primary(slot: Option<u32>) -> u32 {
     slot.unwrap_or(0)
 }
 
-/// The designer-visible warning for a duplicate authored `player_index` (S1a): the request was already taken, so the player got the next free slot.
-/// One text for every assignment site; `who` names the player (`player 'player_02'`, `prefab 'hero'`). Designer text: no word "slot".
-pub fn duplicate_player_index_message(who: &str, requested: u32, assigned: u32) -> String {
-    format!(
-        "{who}: player_index {requested} is already taken in this scene; this player becomes {} (player_index {assigned}). Give each player its own player_index.",
-        PlayerSlot(assigned).label()
-    )
+/// The designer-visible warning for a scene player that did not get the seat it asked for or was not given one (S1b-1a). `None` when nothing needs
+/// saying: an explicit seat that was free, or a lone seatless player landing on p1 (a single-player project with no `seat:` stays silent).
+/// One text for every scene-load assignment site; `who` names the player (`player 'player_02'`). Designer text: "seat p2", never "slot".
+pub fn seat_assignment_message(who: &str, requested: Option<u32>, assigned: u32, how: SeatAssignment) -> Option<String> {
+    let got = PlayerSlot(assigned).seat_name();
+    match how {
+        SeatAssignment::Explicit => None,
+        SeatAssignment::Duplicate => Some(format!(
+            "{who}: seat {} is already taken in this scene; this player takes seat {got}. Give each player its own seat.",
+            PlayerSlot(requested.unwrap_or(assigned)).seat_name()
+        )),
+        SeatAssignment::Seatless if assigned == 0 => None,
+        SeatAssignment::Seatless => Some(format!(
+            "{who}: no seat written; this player takes seat {got}. Write seat: \"p1\" to \"p4\" on every player."
+        )),
+    }
+}
+
+/// How [`PlayerSlots::reserve_scene`] decided one player's slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatAssignment {
+    /// The seat the designer wrote, first holder.
+    Explicit,
+    /// A `seat:` was written but another player already holds it: this player got the lowest free seat (a `validate` error, a runtime warning).
+    Duplicate,
+    /// No `seat:` written: the lowest free seat, after every explicit seat was honoured.
+    Seatless,
 }
 
 /// What one slot in [`PlayerSlots`] holds.
@@ -262,31 +299,24 @@ impl PlayerSlots {
         self.slots.keys().copied()
     }
 
-    /// Reserves the authored `requested` slot when it is free; otherwise the lowest free one. The `bool` is `true` for a duplicate (the request was
-    /// taken). **The one assignment rule** for a single spawn (`Action::Spawn`).
-    pub fn reserve_requested(&mut self, requested: u32) -> (u32, bool) {
-        if self.reserve(requested) {
-            return (requested, false);
-        }
-        let slot = self.lowest_free();
-        self.slots.insert(slot, SlotState::Reserved { deferred: false });
-        (slot, true)
-    }
-
-    /// Assigns a whole scene's players at once, in the given (entity) order: every authored index is honoured for its **first** holder, then each
-    /// duplicate takes the lowest slot still free. Returns `(slot, was_duplicate)` per request, same order. Two passes, so a unique later index is
-    /// never bumped by an earlier duplicate.
-    pub fn reserve_scene(&mut self, requested: &[u32], deferred: bool) -> Vec<(u32, bool)> {
-        let mut out: Vec<Option<(u32, bool)>> = vec![None; requested.len()];
+    /// Assigns a whole scene's players at once (`requested` is the authored `seat:` per player, in `entities:` order). **Two passes** (Decision 6 of
+    /// `planning/features/player_seat_s1b1.md`): every explicit seat is honoured for its first holder, then every player still without a seat (no
+    /// `seat:` written, or a second holder of a taken seat) takes the lowest slot still free, in `entities:` order. So an explicit `"p1"` listed after a
+    /// seatless player is never bumped. Returns the slot and how it was decided per request, same order.
+    pub fn reserve_scene(&mut self, requested: &[Option<u32>], deferred: bool) -> Vec<(u32, SeatAssignment)> {
+        let mut out: Vec<Option<(u32, SeatAssignment)>> = vec![None; requested.len()];
         for (i, r) in requested.iter().enumerate() {
-            if self.reserve_with(*r, deferred) {
-                out[i] = Some((*r, false));
+            if let Some(slot) = r {
+                if self.reserve_with(*slot, deferred) {
+                    out[i] = Some((*slot, SeatAssignment::Explicit));
+                }
             }
         }
-        for slot_out in out.iter_mut().filter(|o| o.is_none()) {
+        for (i, slot_out) in out.iter_mut().enumerate().filter(|(_, o)| o.is_none()) {
             let slot = self.lowest_free();
             self.slots.insert(slot, SlotState::Reserved { deferred });
-            *slot_out = Some((slot, true));
+            let how = if requested[i].is_some() { SeatAssignment::Duplicate } else { SeatAssignment::Seatless };
+            *slot_out = Some((slot, how));
         }
         out.into_iter().map(|o| o.expect("every request is assigned")).collect()
     }

@@ -89,7 +89,7 @@ fn slot(key: &str, keycode: KeyCode, delta: f32) -> ActionSlotUi {
         do_actions: vec![Action::ModifyStat { key: "health".to_string(), delta }],
         cooldown_secs: None,
         cost: None,
-        owner_player: None,
+        owner_slot: None,
         bar_id: String::new(),
     }
 }

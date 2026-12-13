@@ -2,6 +2,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use ironhold_core::capabilities::camera::MAX_SPLIT_PLAYERS;
+use ironhold_core::capabilities::player::{PlayerSlot, PlayerSlots};
+use ironhold_core::schema::SeatRef;
+use ironhold_core::schema::scene_v2::SceneEntityDef;
 use ironhold_core::schema::camera::CameraModeDef;
 use ironhold_core::schema::catalog::{
     AssetCatalog, FlyCamDef, MerchantDef, PrefabCatalog, PrefabDef, PrefabKind, WorldStatBarStyle,
@@ -981,10 +984,10 @@ fn action_slot_item_warnings(item_catalog: Option<&ItemCatalog>, scenes: &[(Stri
                         kind: "assignable_slot_bag_always_open",
                     });
                 }
-                if slot.assignable && bar.owner_player.is_some_and(|p| p > 0) {
+                if slot.assignable && bar.seat.is_some_and(|s| s.index() > 0) {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
-                        message: format!("slot {:?} on bar {:?} (owner_player {}) is assignable: using an item always acts on player 1 (`{{self}}` in its `use:` is the primary player)", slot.key, bar.id, bar.owner_player.unwrap_or(0)),
+                        message: format!("slot {:?} on bar {:?} (seat {}) is assignable: using an item always acts on p1 (`{{self}}` in its `use:` is the primary player)", slot.key, bar.id, seat_text(bar_slot(bar.seat))),
                         kind: "assignable_slot_other_player",
                     });
                 }
@@ -1003,10 +1006,10 @@ fn action_slot_item_warnings(item_catalog: Option<&ItemCatalog>, scenes: &[(Stri
                         kind: "action_slot_item_no_icon_source",
                     });
                 }
-                if bar.owner_player.is_some_and(|p| p > 0) {
+                if bar.seat.is_some_and(|s| s.index() > 0) {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
-                        message: format!("slot {:?} on bar {:?} (owner_player {}): using an item always acts on player 1 (`{{self}}` in its `use:` is the primary player)", slot.key, bar.id, bar.owner_player.unwrap_or(0)),
+                        message: format!("slot {:?} on bar {:?} (seat {}): using an item always acts on p1 (`{{self}}` in its `use:` is the primary player)", slot.key, bar.id, seat_text(bar_slot(bar.seat))),
                         kind: "action_slot_item_other_player",
                     });
                 }
@@ -1505,6 +1508,245 @@ fn scene_player_count(scene: &GameSceneV2, catalog: &PrefabCatalog) -> (usize, b
     (players, has_flycam)
 }
 
+/// One player a scene places in `entities:` (a `tags: ["player"]` prefab, not a flycam), with the seat the runtime will give it. The slot comes
+/// from the engine's own `PlayerSlots::reserve_scene` (explicit seats first, then seatless players take the lowest free seats), so `validate` and the
+/// scene loader can never disagree about who is p1.
+struct ScenePlayer<'a> {
+    entity_id: &'a str,
+    seat: Option<SeatRef>,
+    prefab: &'a PrefabDef,
+    slot: u32,
+}
+
+fn scene_players<'a>(scene: &'a GameSceneV2, catalog: &'a PrefabCatalog) -> Vec<ScenePlayer<'a>> {
+    let placed: Vec<(&SceneEntityDef, &PrefabDef)> = scene
+        .entities
+        .iter()
+        .filter_map(|e| catalog.prefabs.get(&e.prefab).map(|p| (e, p)))
+        .filter(|(_, p)| p.is_player() && !p.is_flycam())
+        .collect();
+    let requested: Vec<Option<u32>> = placed.iter().map(|(e, _)| e.seat.map(|s| s.index())).collect();
+    let assigned = PlayerSlots::default().reserve_scene(&requested, false);
+    placed
+        .into_iter()
+        .zip(assigned)
+        .map(|((e, prefab), (slot, _))| ScenePlayer { entity_id: &e.id, seat: e.seat, prefab, slot })
+        .collect()
+}
+
+/// The prefab of the player that sits in `slot` of this scene (`None` when no placed player does).
+fn scene_prefab_for_slot<'a>(scene: &'a GameSceneV2, catalog: &'a PrefabCatalog, slot: u32) -> Option<&'a PrefabDef> {
+    scene_players(scene, catalog).into_iter().find(|p| p.slot == slot).map(|p| p.prefab)
+}
+
+/// The seat an `ActionBar` (or camera action) names, as an index: no `seat:` counts as p1, like the runtime's `owns_slot`.
+fn bar_slot(seat: Option<SeatRef>) -> u32 {
+    seat.map_or(0, |s| s.index())
+}
+
+fn seat_text(slot: u32) -> String {
+    ironhold_core::schema::seat_name(slot)
+}
+
+/// How a message names a scene: its `name:`, or its file path when it has none.
+fn scene_label<'a>(scene: &'a GameSceneV2, path: &'a str) -> &'a str {
+    if scene.name.is_empty() { path } else { &scene.name }
+}
+
+/// Every `Action::Spawn` of a player prefab across the project's logic files: `(source file, prefab key, seat)`. Players a `Spawn` creates are not tied to
+/// one scene, so every seat check treats them project-wide.
+fn player_spawns<'a>(actions: &'a [(String, Action)], catalog: &'a PrefabCatalog) -> Vec<(&'a str, &'a str, Option<SeatRef>)> {
+    actions
+        .iter()
+        .filter_map(|(src, a)| match a {
+            Action::Spawn { prefab, seat, .. } if catalog.prefabs.get(prefab).is_some_and(|p| p.is_player()) => Some((src.as_str(), prefab.as_str(), *seat)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Seat checks that are hard errors (S1b-1a identity): `duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`.
+fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
+    let LoadedProject { prefab_catalog, scenes, actions, .. } = project;
+    let Some(catalog) = prefab_catalog else { return };
+    let spawns = player_spawns(actions, catalog);
+
+    for (scene_path, scene) in scenes {
+        let label = scene_label(scene, scene_path);
+        // seat_on_non_player: a `seat:` only means something on a player.
+        for e in &scene.entities {
+            let Some(prefab) = catalog.prefabs.get(&e.prefab) else { continue };
+            if let Some(seat) = e.seat {
+                if !prefab.is_player() || prefab.is_flycam() {
+                    errors.push(CrossFileError {
+                        source_file: scene_path.clone(),
+                        message: format!(
+                            "entity {:?} has seat: \"{seat}\", but prefab {:?} is not a player (no `tags: [\"player\"]`); a seat belongs on a player (a prefab tagged both \"player\" and \"flycam\" spawns as a flycam). Remove the seat: or fix the tags",
+                            e.id, e.prefab
+                        ),
+                        error_type: "seat_on_non_player",
+                    });
+                }
+            }
+        }
+
+        let players = scene_players(scene, catalog);
+        // duplicate_seat: two explicit equal seats.
+        let mut seen: std::collections::BTreeMap<u32, &str> = std::collections::BTreeMap::new();
+        for p in &players {
+            let Some(seat) = p.seat else { continue };
+            if let Some(first) = seen.get(&seat.index()) {
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "two players in scene {label:?} ask for seat {seat} (entity {first} and entity {}); give each player its own seat:",
+                        p.entity_id
+                    ),
+                    error_type: "duplicate_seat",
+                });
+            } else {
+                seen.insert(seat.index(), p.entity_id);
+            }
+        }
+        // missing_seat: with two or more placed players every player needs a seat. (A seatless `Spawn` of a player prefab is a `--strict` warning,
+        // see `seat_warnings`: a `Spawn` is not tied to one scene.)
+        if players.len() >= 2 {
+            for p in players.iter().filter(|p| p.seat.is_none()) {
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "scene {label:?} has {} players and entity {} has no seat (write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\" on every player)",
+                        players.len(), p.entity_id
+                    ),
+                    error_type: "missing_seat",
+                });
+            }
+        }
+    }
+
+    // seat_on_non_player for `Spawn`.
+    for (src, action) in actions {
+        if let Action::Spawn { prefab, seat: Some(seat), .. } = action {
+            if catalog.prefabs.get(prefab).is_some_and(|p| !p.is_player()) {
+                errors.push(CrossFileError {
+                    source_file: src.clone(),
+                    message: format!("Spawn of prefab {prefab:?} has seat: \"{seat}\", but the prefab is not a player (no `tags: [\"player\"]`); remove the seat: or tag the prefab"),
+                    error_type: "seat_on_non_player",
+                });
+            }
+        }
+    }
+
+    // unknown_seat_ref: an ActionBar or camera action that names a seat nobody in the project fills. Project-wide on purpose (any scene, any Spawn,
+    // any `join_prefab_keys` entry): a per-scene check would need `LoadScene` reachability.
+    let filled = filled_seats(scenes, catalog, &spawns);
+    for (scene_path, scene) in scenes {
+        for node in walk_ui_nodes(&scene.ui) {
+            let UiNodeDef::ActionBar(bar) = node else { continue };
+            if let Some(seat) = bar.seat {
+                if !filled.contains(&seat.index()) {
+                    errors.push(CrossFileError {
+                        source_file: scene_path.clone(),
+                        message: format!("ActionBar {:?} is for seat {seat}, but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)", bar.id),
+                        error_type: "unknown_seat_ref",
+                    });
+                }
+            }
+        }
+    }
+    for (src, action) in actions {
+        let (name, seat) = match action {
+            Action::CameraShake { seat: Some(seat), .. } => ("CameraShake", *seat),
+            Action::SetCameraMode { seat: Some(seat), .. } => ("SetCameraMode", *seat),
+            _ => continue,
+        };
+        if !filled.contains(&seat.index()) {
+            errors.push(CrossFileError {
+                source_file: src.clone(),
+                message: format!("{name} is for seat {seat}, but no player in this project can fill that seat (no scene places one, no Spawn names it, no join_prefab_keys entry covers it)"),
+                error_type: "unknown_seat_ref",
+            });
+        }
+    }
+}
+
+/// Every seat some player can fill: placed players (as the runtime assigns them), `Spawn`s (a seatless one is p1) and `join_prefab_keys` entries
+/// (counted until the scene `seats:` list replaces them).
+fn filled_seats(scenes: &[(String, GameSceneV2)], catalog: &PrefabCatalog, spawns: &[(&str, &str, Option<SeatRef>)]) -> std::collections::BTreeSet<u32> {
+    let mut filled = std::collections::BTreeSet::new();
+    for (_, scene) in scenes {
+        filled.extend(scene_players(scene, catalog).iter().map(|p| p.slot));
+        for (slot, entry) in scene.join_prefab_keys.iter().enumerate() {
+            if entry.is_some() {
+                filled.insert(slot as u32);
+            }
+        }
+    }
+    filled.extend(spawns.iter().map(|(_, _, seat)| bar_slot(*seat)));
+    filled
+}
+
+/// `--strict` seat checks: `seat_gap` and `action_bar_without_seat`.
+fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
+    let LoadedProject { prefab_catalog, scenes, actions, .. } = project;
+    let mut out = Vec::new();
+    let Some(catalog) = prefab_catalog else { return out };
+    let spawns = player_spawns(actions, catalog);
+    for (scene_path, scene) in scenes {
+        let label = scene_label(scene, scene_path);
+        let players = scene_players(scene, catalog);
+        // missing_seat, the `Spawn` half: a seatless `Spawn` of a player prefab means p1, and this scene already places a player. A `Spawn` is not tied to
+        // one scene, so this is a project-wide guess and only a warning.
+        if !players.is_empty() {
+            for (src, prefab, _) in spawns.iter().filter(|(_, _, s)| s.is_none()) {
+                out.push(StrictWarning {
+                    source_file: (*src).to_string(),
+                    message: format!(
+                        "Spawn of player prefab {prefab:?} has no seat, and scene {label:?} already places a player; a Spawn without a seat means p1. Write seat: \"p1\" to \"p{MAX_SPLIT_PLAYERS}\" on the Spawn"
+                    ),
+                    kind: "missing_seat",
+                });
+            }
+        }
+        // seat_gap: p1 and p3 placed, nobody in p2. A seat a `Spawn(seat:)` fills is not a gap; a seatless player takes the lowest gap itself. A scene with
+        // no placed players has nothing to leave a gap in.
+        if !players.is_empty() && players.iter().all(|p| p.seat.is_some()) {
+            let mut seats: std::collections::BTreeSet<u32> = players.iter().map(|p| p.slot).collect();
+            seats.extend(spawns.iter().filter(|(_, _, s)| s.is_some()).map(|(_, _, s)| bar_slot(*s)));
+            if let Some(&max) = seats.iter().next_back() {
+                let gaps: Vec<String> = (0..max).filter(|n| !seats.contains(n)).map(seat_text).collect();
+                if !gaps.is_empty() {
+                    out.push(StrictWarning {
+                        source_file: scene_path.clone(),
+                        message: format!(
+                            "scene {label:?} fills seat {} but leaves {} empty; the viewports stay next to each other, the viewport of the seat {} player is labelled {}, and a player who joins {} later lands in a later quadrant. Fill the gap or move the player down",
+                            seat_text(max), gaps.join(", "), seat_text(max), PlayerSlot(max).label(), gaps.join(", ")
+                        ),
+                        kind: "seat_gap",
+                    });
+                }
+            }
+        }
+        // action_bar_without_seat: with two or more players a bar with no seat: belongs to p1 (a false positive on a deliberate shared bar).
+        if players.len() >= 2 {
+            for node in walk_ui_nodes(&scene.ui) {
+                let UiNodeDef::ActionBar(bar) = node else { continue };
+                if bar.seat.is_none() {
+                    out.push(StrictWarning {
+                        source_file: scene_path.clone(),
+                        message: format!(
+                            "ActionBar {:?} has no seat in a scene with {} players, so it belongs to p1; write seat: \"p1\" to say so, or give each player their own bar",
+                            bar.id, players.len()
+                        ),
+                        kind: "action_bar_without_seat",
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
 fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     let LoadedProject {
         project_dir, project_config, asset_catalog, prefab_catalog, stat_catalog, item_catalog,
@@ -1517,6 +1759,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     inventory_bag_errors(project_dir, project_config, scenes, &mut errors);
     action_slot_item_errors(scenes, &mut errors);
     assignable_slot_errors(scenes, actions, item_catalog, &mut errors);
+    seat_errors(project, &mut errors);
 
     // All four catalog types have real schema-level invariants their own `.validate()` enforces
     // (e.g. `AssetCatalog::validate()` rejects an empty `models[]`/`decals[]` path,
@@ -2405,7 +2648,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         }
         // Scene-wide (not per-bar) so a slot key shared across two different `ActionBar`s is
         // also caught here, not just within one bar's own slots — per-player action bars
-        // (`owner_player`, see `planning/features/per_player_split_screen_targeting.md` Phase 2)
+        // (`seat`, see `planning/features/per_player_split_screen_targeting.md` Phase 2)
         // are the first feature to author 2+ `ActionBar`s in one scene, and a cross-bar collision
         // is worse than "the wrong slot fires": `CooldownMap`/`PendingIntentActions`/
         // `HandledIntentSlots` are keyed by the literal slot_key string alone, scene-wide, so a
@@ -2582,12 +2825,12 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         // `mouse_button` on a slot (`"Left"`/`"Right"`/`"Middle"`): an unrecognised name never fires, and two
         // slots of one player on the same button would both fire on a single click. Keyed by the owning
         // player like the gamepad pass below (the mouse is one shared device, but each bar's slots belong to
-        // their own `owner_player`, and the same button on two different players' bars is the one-mouse
+        // their own seat, and the same button on two different players' bars is the one-mouse
         // split-screen limitation, not something this check can resolve).
         let mut seen_mouse: std::collections::HashMap<(u32, String), (&str, &str)> = std::collections::HashMap::new();
         for node in walk_ui_nodes(&scene.ui) {
             let ironhold_core::schema::scene_v2::UiNodeDef::ActionBar(bar) = node else { continue };
-            let owner_player = bar.owner_player.unwrap_or(0);
+            let owner_player = bar_slot(bar.seat);
             for slot in &bar.slots {
                 let Some(mb) = &slot.mouse_button else { continue };
                 if ironhold_core::schema::player::InputMap::parse_mouse_button(mb).is_none() {
@@ -2606,9 +2849,9 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                     errors.push(CrossFileError {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "Player {} has 2+ ActionBar slots on mouse button {:?}: ActionBar {:?} slot {:?} and ActionBar {:?} \
+                            "Seat {} has 2+ ActionBar slots on mouse button {:?}: ActionBar {:?} slot {:?} and ActionBar {:?} \
                              slot {:?} -- one click would fire both",
-                            owner_player, mb, prev_bar, prev_key, bar.id, slot.key
+                            seat_text(owner_player), mb, prev_bar, prev_key, bar.id, slot.key
                         ),
                         error_type: "duplicate_mouse_button",
                     });
@@ -2620,15 +2863,15 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         // above, so a separate pass: the intent/cooldown pipeline is never keyed by `gamepad_key`,
         // so there's no cross-bar pipeline entanglement risk here. The risk is a same-player
         // double-fire (one physical button press activating 2 slots for the same player). Keyed
-        // by `(owner_player.unwrap_or(0), GamepadButton)` — matching the runtime's
-        // `owns_slot`/`warn_missing_player_stat_templates` "None/Some(0) both mean the primary
+        // by `(seat index, GamepadButton)` (no `seat:` counts as p1) — matching the runtime's
+        // `owns_slot`/`warn_missing_player_stat_templates` "no seat and p1 both mean the primary
         // player" normalization — so two *different* players' bars sharing a button name (each has
         // their own physical pad) is correctly not flagged. See
         // `planning/features/gamepad_action_bar_slots.md`.
         let mut seen_gamepad: std::collections::HashMap<(u32, _), (&str, &str)> = std::collections::HashMap::new();
         for node in walk_ui_nodes(&scene.ui) {
             let ironhold_core::schema::scene_v2::UiNodeDef::ActionBar(bar) = node else { continue };
-            let owner_player = bar.owner_player.unwrap_or(0);
+            let owner_player = bar_slot(bar.seat);
             for slot in &bar.slots {
                 let Some(gk) = &slot.gamepad_key else { continue };
                 match ironhold_core::schema::player::InputMap::parse_gamepad_button(gk) {
@@ -2646,10 +2889,10 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                             errors.push(CrossFileError {
                                 source_file: scene_path.clone(),
                                 message: format!(
-                                    "Player {} has 2+ ActionBar slots bound to gamepad button {:?}: ActionBar {:?} \
+                                    "Seat {} has 2+ ActionBar slots bound to gamepad button {:?}: ActionBar {:?} \
                                      slot {:?} and ActionBar {:?} slot {:?} — one press of this button would \
                                      activate both slots for this player",
-                                    owner_player, btn, prev_bar, prev_key, bar.id, slot.key
+                                    seat_text(owner_player), btn, prev_bar, prev_key, bar.id, slot.key
                                 ),
                                 error_type: "same_player_gamepad_duplicate_key",
                             });
@@ -2665,18 +2908,16 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     // `stat_templates` at all), so a slot costing an undeclared key would silently fall back to
     // the shared global `LoadedStats` pool for just that one stat. Deliberately does not error
     // when the owning player declares no `stat_templates` at all — that's the ordinary, unchanged
-    // shared-pool fallback. `owner_player.unwrap_or(0)`, not an early-continue on `None` — mirrors
-    // `owns_slot`'s runtime "None/Some(0) both mean the primary player" resolution, so a default
-    // (owner_player omitted) bar gets the same coverage as an explicit `owner_player: 0` one
+    // shared-pool fallback. A bar with no `seat:` counts as p1 (not an early-continue on `None`) — mirrors
+    // `owns_slot`'s runtime "no seat and p1 both mean the primary player" resolution, so a default
+    // (seat omitted) bar gets the same coverage as an explicit `seat: "p1"` one
     // (debug-detective finding). See `planning/features/per_player_stat_pools.md`.
     if let Some(catalog) = prefab_catalog {
         for (scene_path, scene) in scenes {
             for node in walk_ui_nodes(&scene.ui) {
                 let ironhold_core::schema::scene_v2::UiNodeDef::ActionBar(bar) = node else { continue };
-                let owner_player = bar.owner_player.unwrap_or(0);
-                let player_prefab = scene.entities.iter()
-                    .filter_map(|e| catalog.prefabs.get(&e.prefab))
-                    .find(|p| p.player_index == owner_player && p.is_player());
+                let owner_player = bar_slot(bar.seat);
+                let player_prefab = scene_prefab_for_slot(scene, catalog, owner_player);
                 let Some(prefab) = player_prefab else { continue };
                 if prefab.stat_templates.is_empty() { continue; }
                 for slot in &bar.slots {
@@ -2685,11 +2926,11 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                         errors.push(CrossFileError {
                             source_file: scene_path.clone(),
                             message: format!(
-                                "ActionBar {:?} slot {:?} costs stat {:?}, but player_index {}'s \
+                                "ActionBar {:?} slot {:?} costs stat {:?}, but seat {}'s \
                                  prefab declares stat_templates without that key — this slot's \
                                  cost will silently fall back to the shared global LoadedStats \
                                  pool instead of this player's own pool",
-                                bar.id, slot.key, cost.stat, owner_player
+                                bar.id, slot.key, cost.stat, seat_text(owner_player)
                             ),
                             error_type: "missing_player_stat_template",
                         });
@@ -2704,15 +2945,13 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     // pad), so a slot that declares `gamepad_key` for a player whose prefab sets no
     // `gamepad_index` at all is silently inert: no crash, no runtime signal, the slot simply
     // never fires from gamepad. Mirrors the `missing_player_stat_template` check above exactly,
-    // including the `unwrap_or(0)` normalization. See `planning/features/gamepad_action_bar_slots.md`.
+    // including the "no seat counts as p1" normalization. See `planning/features/gamepad_action_bar_slots.md`.
     if let Some(catalog) = prefab_catalog {
         for (scene_path, scene) in scenes {
             for node in walk_ui_nodes(&scene.ui) {
                 let ironhold_core::schema::scene_v2::UiNodeDef::ActionBar(bar) = node else { continue };
-                let owner_player = bar.owner_player.unwrap_or(0);
-                let player_prefab = scene.entities.iter()
-                    .filter_map(|e| catalog.prefabs.get(&e.prefab))
-                    .find(|p| p.player_index == owner_player && p.is_player());
+                let owner_player = bar_slot(bar.seat);
+                let player_prefab = scene_prefab_for_slot(scene, catalog, owner_player);
                 let Some(prefab) = player_prefab else { continue };
                 let has_gamepad_index = prefab.components.inputs.as_ref()
                     .is_some_and(|i| i.gamepad_index.is_some());
@@ -2722,10 +2961,10 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
                     errors.push(CrossFileError {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "ActionBar {:?} slot {:?} declares gamepad_key {:?}, but player_index \
+                            "ActionBar {:?} slot {:?} declares gamepad_key {:?}, but seat \
                              {}'s prefab sets no inputs.gamepad_index — this binding will never \
                              fire from gamepad (the slot's keyboard key, if any, still works)",
-                            bar.id, slot.key, gamepad_key, owner_player
+                            bar.id, slot.key, gamepad_key, seat_text(owner_player)
                         ),
                         error_type: "gamepad_key_without_gamepad_index",
                     });
@@ -4819,52 +5058,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
         }
     }
 
-    // Two or more player-tagged prefabs instantiated in the same scene's `entities:` list sharing
-    // the same `player_index` -- including the common case where both simply omit it, since it
-    // defaults to `0` -- do NOT keep it at run time (S1a): the engine gives the later player the lowest free number and warns
-    // (`player_index N is already taken in this scene; this player becomes P{M+1} ...`), so the number you asked for is not the one you get, and
-    // anything keyed to the old number (an `ActionBar`/camera `owner_player`, the P-label) follows the NEW one. A ring-layer collision under
-    // `own_viewport_only` (index >= 4) is warned separately in `entity_spawner.rs`. This is the design-time signal.
-    // `--strict`-only: nothing crashes, matching this project's severity convention for a
-    // cosmetic-but-confusing HUD/ring collision rather than a load failure (and matching those
-    // runtime `warn!`s' own severity).
-    //
-    // Deliberately `entities:`-only, unlike the sibling `duplicate_gamepad_index` check above:
-    // `Action::JoinPlayer` (`action_executor.rs`) unconditionally overwrites a hot-joined player's `player_index` with the lowest free slot that has a join entry (`player_config.player_index = next_index`) -- the join prefab's own authored `player_index` is never actually used, unlike
-    // `gamepad_index`, which the join path genuinely does read from the prefab (except when a
-    // gamepad-triggered join captures the pad directly). Checking `join_prefab_keys` here would
-    // false-positive on the natural, working authoring pattern of reusing one prefab (or two
-    // prefabs sharing a `player_index`) across multiple join slots (alignment-reviewer finding).
-    if let Some(catalog) = prefab_catalog {
-        for (scene_path, scene) in scenes {
-            let mut seen: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
-            for entity_def in &scene.entities {
-                let Some(prefab) = catalog.prefabs.get(&entity_def.prefab) else { continue };
-                if !prefab.is_player() { continue }
-                let index = prefab.player_index;
-                let id = entity_def.id.clone();
-                let prev = first_seen(&mut seen, index, id.clone());
-                if let Some(other_id) = prev {
-                    warnings.push(StrictWarning {
-                        source_file: scene_path.clone(),
-                        message: format!(
-                            "players {:?} and {:?} both have player_index: {} — at run time the later \
-                             player gets the lowest free number instead (with a warning), so the number \
-                             you asked for is not the one you get: its \"P{}\" label, colour and any \
-                             `owner_player` bar or camera action follow the NEW number. Assign each \
-                             player a unique player_index (it defaults to 0 when omitted)",
-                            // `saturating_add`, not `+1`: player_index is designer-authored and
-                            // unbounded (u32::MAX is a valid, if absurd, RON value) -- a plain
-                            // `+1` panics on overflow in a debug build and wraps to a wrong
-                            // number in a release one (debug-detective finding).
-                            other_id, id, index, index.saturating_add(1)
-                        ),
-                        kind: "duplicate_player_index",
-                    });
-                }
-            }
-        }
-    }
+    // Seat hygiene (`seat_gap`, `action_bar_without_seat`); the hard seat errors (`duplicate_seat`, `missing_seat`, ...) are in `seat_errors`.
+    warnings.extend(seat_warnings(project));
 
     // `label_depth_scale.reference_distance` far outside the scene's reachable player-camera
     // radius range — design-time counterpart of the scene-load `warn!` in `scene_loader.rs::

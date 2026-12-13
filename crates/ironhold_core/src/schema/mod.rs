@@ -11,6 +11,7 @@ pub mod stats;
 pub mod dialogue;
 pub mod items;
 pub mod backend;
+pub mod seat;
 
 pub use project::*;
 pub use player::*;
@@ -25,4 +26,5 @@ pub use stats::{
     StatCatalog, StatDef, StatThreshold, ThresholdCondition, LiveStat, LoadedStats,
     ModifierDef, ModifierKind, StackRule, ActiveModifier, LoadedModifiers,
 };
+pub use seat::{seat_name, SeatRef, MAX_SEATS};
 pub use items::{ItemCatalog, ItemDef, ItemStack};

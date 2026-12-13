@@ -1,0 +1,11 @@
+(
+    schema_version: 1,
+    global_on: [
+        (
+            event: "scene.ready:main",
+            do_actions: [
+                Spawn(prefab: "coop_player_a", id: "player_01", position: (0.0, 0.0, 0.0), seat: "p3"),
+            ],
+        ),
+    ],
+)

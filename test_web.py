@@ -1146,7 +1146,7 @@ LOAD_FAILURE_CASES = [
         "expect": [
             "assets/projects/removed_split_sibling/prefabs/prefabs.ron",
             "named by prefab_catalog",
-            "line 10, col 17",
+            "line 9, col 17",
             "Unexpected field named `split` in `PrefabComponents`",
             "split / party moved to the scene: write screen_layout:",
         ],

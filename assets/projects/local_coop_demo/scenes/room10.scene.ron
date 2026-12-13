@@ -58,7 +58,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Vertical split-screen where each target ring is visible only in its owner's viewport (own_viewport_only).
   screen_layout: Split(orientation: Vertical, own_viewport_only: true),
 
@@ -80,6 +80,7 @@
     (
       id: "player_01",
       prefab: "player_p1_split",
+      seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -92,6 +93,7 @@
     (
       id: "player_02",
       prefab: "player_p2_primitive_split_ring",
+      seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -232,7 +234,7 @@
     )),
     ActionBar((
       id: "action_bar_p1",
-      owner_player: 0,
+      seat: "p1",
       position: (200.0, 560.0),
       slot_size: 56.0,
       background_color: (0.05, 0.05, 0.08, 0.85),
@@ -253,7 +255,7 @@
     )),
     ActionBar((
       id: "action_bar_p2",
-      owner_player: 1,
+      seat: "p2",
       position: (900.0, 560.0),
       slot_size: 56.0,
       background_color: (0.05, 0.05, 0.08, 0.85),

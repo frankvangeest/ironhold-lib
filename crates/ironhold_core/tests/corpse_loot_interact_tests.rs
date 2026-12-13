@@ -143,12 +143,13 @@ fn self_sub(action: Action, id: &str) -> Action {
         Action::RemoveItem { entity, item_key, count, all_or_nothing } =>
             Action::RemoveItem { entity: entity.replace("{self}", id), item_key, count, all_or_nothing },
         Action::OpenContainer(t) => Action::OpenContainer(t.replace("{self}", id)),
-        Action::Spawn { prefab, id: spawn_id, position, spawn_point, yaw_deg, at_entity } =>
+        Action::Spawn { prefab, id: spawn_id, position, spawn_point, yaw_deg, at_entity, seat: None, } =>
             Action::Spawn {
                 prefab,
                 id: spawn_id.map(|i| i.replace("{self}", id)),
                 position, spawn_point, yaw_deg,
                 at_entity: at_entity.map(|e| e.replace("{self}", id)),
+                seat: None,
             },
         other => other,
     }

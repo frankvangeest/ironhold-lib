@@ -809,14 +809,14 @@ pub struct SceneStateParams<'w, 's> {
     /// Used by `Action::CameraShake` to insert `CameraShakeState` on every active orbit/party
     /// camera. Covers both marker components (not just `OrbitCameraMode`) so a `party:` scene's
     /// shared camera shakes too — see `capabilities::camera::camera_shake_system`'s own filter.
-    /// `&CameraTargets` (**v2**) lets `Action::CameraShake`'s `owner_player` filter to one
+    /// `&CameraTargets` (**v2**) lets `Action::CameraShake`'s `seat` filter to one
     /// player's camera(s) instead of always shaking every active orbit/party camera.
     pub orbit_cameras: Query<'w, 's, (Entity, &'static crate::capabilities::camera::CameraTargets), Or<(
         With<crate::capabilities::camera::OrbitCameraMode>,
         With<crate::capabilities::camera::PartyCameraMode>,
     )>>,
     /// Every camera entity regardless of mode (**v2**, `Action::SetCameraMode`). `&CameraTargets`
-    /// for `owner_player` targeting; `&AuthoredCameraMode` for resolving `mode: "default"`;
+    /// for `seat` targeting; `&AuthoredCameraMode` for resolving `mode: "default"`;
     /// `&Transform`/`Option<&Projection>` snapshotted into `CameraBlendState.from_*` before the
     /// mode switch is applied.
     pub all_cameras: Query<'w, 's, (

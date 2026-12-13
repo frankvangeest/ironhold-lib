@@ -378,7 +378,7 @@ fn substitute_self_in_action(action: Action, npc_id: &str) -> Action {
         // monster_corpse_loot.md v2): this arm was missing entirely, so `id`/`spawn_point` never
         // got `{self}` substitution here either — a dialogue choice's `do_actions` is the 4th
         // substitution site alongside `rewrite_self`/`rewrite_target`/`action_needs_target`.
-        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity } =>
+        Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity, seat } =>
             Action::Spawn {
                 prefab,
                 id: id.map(|i| s(&i)),
@@ -386,6 +386,7 @@ fn substitute_self_in_action(action: Action, npc_id: &str) -> Action {
                 spawn_point: spawn_point.map(|sp| s(&sp)),
                 yaw_deg,
                 at_entity: at_entity.map(|e| s(&e)),
+                seat,
             },
         // Fieldless pause actions: nothing to substitute.
         other @ (Action::PauseGame | Action::ResumeGame | Action::TogglePause) => other,

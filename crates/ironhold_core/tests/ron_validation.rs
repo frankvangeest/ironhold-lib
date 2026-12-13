@@ -1,4 +1,5 @@
 use ironhold_core::schema::{ProjectConfig, StateMachineAsset, MaterialDef};
+use ironhold_core::schema::SeatRef;
 use ironhold_core::schema::scene_v2::{ui_layout_diagnostics, UiDiagnosticSeverity, walk_ui_nodes, walk_ui_nodes_pathed, GameSceneV2, UiNodeDef, UiPath, BarOrientation, StatSpreadLayout, MAX_UI_DEPTH};
 use ironhold_core::schema::catalog::{AssetCatalog, PrefabCatalog, MovementConfig, JumpConfig, NpcFaction, NpcOnPlayerNear, FlyCamDef, ColliderShapeKind};
 use ironhold_core::schema::stats::StatCatalog;
@@ -3439,17 +3440,19 @@ fn test_action_camera_shake_parses() {
         .expect("CameraShake should parse");
     assert!(matches!(
         action,
-        Action::CameraShake { duration_secs, intensity, owner_player: None }
+        Action::CameraShake { duration_secs, intensity, seat: None }
             if (duration_secs - 0.4).abs() < 0.001 && (intensity - 0.15).abs() < 0.001
     ));
 }
 
 #[test]
-fn test_action_camera_shake_with_owner_player_parses() {
+fn test_action_camera_shake_with_seat_parses() {
     use ironhold_core::schema::actions::Action;
-    let action: Action = from_str("CameraShake(duration_secs: 0.4, intensity: 0.15, owner_player: 1)")
-        .expect("CameraShake with owner_player should parse");
-    assert!(matches!(action, Action::CameraShake { owner_player: Some(1), .. }));
+    let action: Action = from_str(r#"CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "p2")"#)
+        .expect("CameraShake with seat should parse");
+    assert!(matches!(action, Action::CameraShake { seat, .. } if seat == SeatRef::from_index(1)));
+    assert!(from_str::<Action>(r#"CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "P2")"#).is_err(), "seat names are lowercase");
+    assert!(from_str::<Action>("CameraShake(duration_secs: 0.4, intensity: 0.15, owner_player: 1)").is_err(), "owner_player was removed");
 }
 
 #[test]
@@ -3459,15 +3462,16 @@ fn test_action_set_camera_mode_parses() {
         .expect("SetCameraMode should parse");
     assert!(matches!(
         action,
-        Action::SetCameraMode { ref mode, owner_player: None } if mode == "cutscene_fixed"
+        Action::SetCameraMode { ref mode, seat: None } if mode == "cutscene_fixed"
     ));
 
-    let action: Action = from_str(r#"SetCameraMode(mode: "topdown", owner_player: 1)"#)
-        .expect("SetCameraMode with owner_player should parse");
+    let action: Action = from_str(r#"SetCameraMode(mode: "topdown", seat: "p2")"#)
+        .expect("SetCameraMode with seat should parse");
     assert!(matches!(
         action,
-        Action::SetCameraMode { ref mode, owner_player: Some(1) } if mode == "topdown"
+        Action::SetCameraMode { ref mode, seat } if mode == "topdown" && seat == SeatRef::from_index(1)
     ));
+    assert!(from_str::<Action>(r#"SetCameraMode(mode: "topdown", owner_player: 1)"#).is_err(), "owner_player was removed");
 }
 
 #[test]

@@ -21,7 +21,7 @@
         )),
         ActionBar((
             id: "bar_explicit_zero",
-            owner_player: 0,
+            seat: "p1",
             slots: [
                 (
                     key: "KeyR",

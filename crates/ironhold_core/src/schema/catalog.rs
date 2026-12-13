@@ -871,14 +871,6 @@ pub struct PrefabDef {
     /// `Some(false)` — never show, even when the scene has `show_nameplates`/`show_player_nameplate: true`.
     #[serde(default)]
     pub nameplate: Option<bool>,
-    /// Which local player slot this prefab controls, for scenes with more than one
-    /// `tags: ["player"]` entity (local co-op). Meaningless for single-player scenes. Forwarded
-    /// to a queryable `PlayerSlot` component on the spawned entity, which drives the
-    /// split-screen HUD corner label's "P{n}" text and palette color (`capabilities/camera.rs`).
-    /// Two player prefabs sharing the same `player_index` will show the same "P" number and
-    /// color on their HUD labels — assign a unique index per player.
-    #[serde(default)]
-    pub player_index: u32,
 }
 
 /// Runtime-meaningful tags that affect spawning (see `components.tags`, `docs/20_data_formats.md`).

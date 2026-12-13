@@ -25,7 +25,7 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // How the screen is shared between the players (needs 2 or more players): Split(..) = one
-  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the first player only.
+  // viewport each, Shared(..) = one camera for everyone, Single = one camera, following the p1 player only.
   // Dynamic split-screen (see below).
   screen_layout: Split(
     orientation: Vertical,
@@ -54,13 +54,14 @@
     ),
 
     // Dynamic split-screen is the `screen_layout` field above, not this prefab (the `_dynamic`
-    // suffix is a leftover name until the planned seat redesign; the merged camera's tuning still
-    // comes from player_p1_dynamic, the first player).
+    // suffix is a leftover name, prefab names are not changed yet; the merged camera's tuning
+    // comes from the p1 player, player_p1_dynamic).
     // Players spawn close together (distance 3.0, comfortably below merge_distance 5.0) so the
     // scene unambiguously starts merged — walk apart past split_distance (12.0) to see it split.
     (
       id: "player_01",
       prefab: "player_p1_dynamic",
+      seat: "p1",
       transform: (
         translation: (-1.5, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),
@@ -71,6 +72,7 @@
     (
       id: "player_02",
       prefab: "player_p2_dynamic",
+      seat: "p2",
       transform: (
         translation: (1.5, 0.5, 0.0),
         rotation_euler_deg: (0.0, 0.0, 0.0),

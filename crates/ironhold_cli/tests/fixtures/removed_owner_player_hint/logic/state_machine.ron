@@ -1,0 +1,11 @@
+(
+    schema_version: 1,
+    global_on: [
+        (
+            event: "scene.ready:main",
+            do_actions: [
+                SetCameraMode(mode: "default", owner_player: 0),
+            ],
+        ),
+    ],
+)

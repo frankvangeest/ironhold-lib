@@ -334,17 +334,15 @@
     // Player 1 — WASD + Space + Left Shift to run. The co-op camera LAYOUT (here: one shared
     // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
     // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
-    // for the shared camera the tuning comes from the first player in the scene's `entities`
-    // list, so player_p1 is placed first on purpose (until the planned seat redesign).
-    // `player_index` is stored on the entity (queryable `PlayerIndex` component) — read by the
-    // split-screen "P{n}" corner HUD label, per-player targeting (which player is "primary"),
-    // and per-player `ActionBar((owner_player: n))` bars (see room3.scene.ron).
+    // for the shared camera the tuning comes from the player in seat p1 (the scene entity's `seat:`).
+    // The seat is written on the scene entity, not on the prefab. It decides the player's number on the
+    // split-screen corner label ("P1", "P2", ...), which player is the primary one for targeting, and
+    // which player a per-seat `ActionBar(seat: "p2")` belongs to (see room3.scene.ron).
     "player_p1": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       components: (
         tags: ["player"],
         camera: (
@@ -393,7 +391,6 @@
       model: "character_female",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       components: (
         tags: ["player"],
         inputs: (
@@ -443,7 +440,6 @@
       model: "character_male",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       stat_templates: [
         (
           key: "mana",
@@ -522,7 +518,6 @@
       model: "character_female",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       stat_templates: [
         (
           key: "mana",
@@ -596,7 +591,6 @@
       model: "character_male",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       components: (
         tags: ["player"],
         // Authored via `camera_mode: Orbit(..)` (planning/features/camera_modes.md v1) instead of
@@ -641,7 +635,6 @@
       model: "character_female",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       components: (
         tags: ["player"],
         // This camera_mode block (fixed distance, no manual control) applies to this player's
@@ -694,7 +687,6 @@
       model: "character_male",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       components: (
         tags: ["player"],
         camera: (
@@ -735,7 +727,6 @@
       model: "character_female",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       components: (
         tags: ["player"],
         // This camera block (fixed distance, no manual control) applies to the split-mode
@@ -788,7 +779,6 @@
       material: "tint_blue",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       components: (
         tags: ["player"],
         camera: (
@@ -831,7 +821,6 @@
       material: "tint_pink",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       components: (
         tags: ["player"],
         // This camera block (fixed distance, no manual control) applies to this player's own
@@ -877,7 +866,6 @@
       material: "tint_dark_green",
       display_name: "Player 3",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 2,
       components: (
         tags: ["player"],
         camera: (
@@ -922,7 +910,6 @@
       material: "tint_red",
       display_name: "Player 4",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 3,
       components: (
         tags: ["player"],
         camera: (
@@ -1001,7 +988,7 @@
     // these resolve per-instance, not just copied from the GLB path by coincidence.
     //
     // Which PrefabDef fields take effect on ANY `tags: ["player"]` prefab (primitive or GLB)
-    // after v1: `player_index`, `material`, `stat_templates`, `stat_label`/`world_stat_bar`. Which
+    // after v1: `material`, `stat_templates`, `stat_label`/`world_stat_bar`. Which
     // still silently no-op on a player prefab regardless of kind (explicitly out of scope, see
     // player_model_source_unification.md): `behavior`, `interactable`, `dialogue`, `inventory`,
     // `trigger_zone`. And which only work for a primitive player in this non-terrain, immediate
@@ -1013,7 +1000,6 @@
       model: "",
       shape: Capsule3d,
       display_name: "Player 1 (primitive)",
-      player_index: 0,
       material: "tint_blue",
       stat_templates: [
         (
@@ -1076,7 +1062,6 @@
       model: "",
       shape: Capsule3d,
       display_name: "Player 2 (primitive)",
-      player_index: 1,
       material: "tint_red",
       stat_templates: [
         (
@@ -1279,7 +1264,6 @@
       model: "",
       shape: Capsule3d,
       display_name: "Player 2 (primitive)",
-      player_index: 1,
       stat_templates: [
         (
           key: "mana",
@@ -1399,13 +1383,12 @@
     // camera_mode is the one Action::SetCameraMode retargets — see room11.scene.ron's
     // scene_key_bindings/camera_modes registry and logic/state_machine.ron's cam_p1_fixed/cam_p1_default
     // rules. P2 keeps its own Orbit camera untouched throughout, proving SetCameraMode's
-    // owner_player targeting retargets only the named player's viewport.
+    // seat targeting retargets only the named seat's viewport.
     "player_p1_camera_switch": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 0,
       components: (
         tags: ["player"],
         camera_mode: Orbit((
@@ -1446,7 +1429,6 @@
       model: "character_female",
       display_name: "Player 2",
       animation_policy: "prefabs/animation/player_locomotion.ron",
-      player_index: 1,
       components: (
         tags: ["player"],
         camera_mode: Orbit((

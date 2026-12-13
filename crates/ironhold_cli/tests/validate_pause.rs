@@ -323,7 +323,6 @@ fn claimed_project(name: &str, claimed_button: &str, slot_gamepad_key: Option<&s
         "hero": (
             kind: Primitive,
             shape: Cuboid,
-            player_index: 0,
             components: (tags: ["player"]),
             primitive: (radius: 0.4, height: 1.8),
         ),

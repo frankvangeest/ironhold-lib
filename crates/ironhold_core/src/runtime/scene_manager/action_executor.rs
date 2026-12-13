@@ -148,7 +148,7 @@ pub fn action_executor_system(
             Action::Log(msg) => {
                 info!("Action::Log: {}", msg);
             }
-            Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity } => {
+            Action::Spawn { prefab, id, position, spawn_point, yaw_deg, at_entity, seat } => {
                 let Some(prefab_def) = spawn_params.prefab_catalog.0.prefabs.get(&prefab) else {
                     warn!("Action::Spawn: prefab {:?} not found in catalog", prefab);
                     continue;
@@ -198,6 +198,30 @@ pub fn action_executor_system(
                         spawn_params.registry.counter += 1;
                         format!("{}_{}", prefab, spawn_params.registry.counter)
                     }
+                };
+                // The seat is checked here, first, before anything else is logged about this spawn (`PlayerSlots`, one table for live and reserved seats);
+                // it is reserved further down, once nothing can skip the spawn any more (so a skipped spawn never leaks a reservation).
+                // `Spawn` without `seat:` means p1. A seat that is filled or reserved (a live player, an earlier `Spawn` in this action list, a
+                // terrain-deferred player) refuses the spawn: a spawn never moves to another seat. `Action::Despawn` frees its seat at once, so
+                // Despawn-then-Spawn in one list works.
+                let player_slot: Option<u32> = if prefab_def.is_player() {
+                    let wanted = seat.map(|s| s.index()).unwrap_or(0);
+                    if spawn_params.player_slots.is_taken(wanted) {
+                        warn!(
+                            "Action::Spawn: seat {} is already filled, so '{}' (prefab '{prefab}') is not spawned. Despawn that player first, or give the Spawn another seat.",
+                            crate::schema::seat_name(wanted),
+                            spawn_id
+                        );
+                        continue;
+                    }
+                    Some(wanted)
+                } else {
+                    if let Some(seat) = seat {
+                        warn!(
+                            "Action::Spawn: seat: \"{seat}\" is only for a player (a prefab tagged \"player\"), and prefab '{prefab}' is not one; the seat is ignored."
+                        );
+                    }
+                    None
                 };
                 // A leftover `{` means a substitution token was never resolved -- most likely
                 // `{new_id}` misspelled, or `{self}`/`{target}` authored somewhere that doesn't
@@ -309,21 +333,16 @@ pub fn action_executor_system(
                         Some(model_path.clone()),
                         (transform.translation.x, transform.translation.y, transform.translation.z),
                         spawn_params.nameplate_config.player_enabled,
+                        seat,
                     ))
                 } else {
                     None
                 };
 
-                if let Some(pc) = player_config.as_mut() {
+                if let (Some(pc), Some(wanted)) = (player_config.as_mut(), player_slot) {
+                    spawn_params.player_slots.reserve(wanted);
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
-                    // S1a: the slot is decided here, when the spawn is queued (`PlayerSlots`, one table for live and reserved slots). The prefab's authored
-                    // `player_index` is the request; when a live or queued player already holds it (or an old holder is still despawning and was not freed),
-                    // the player gets the lowest free slot and a warning. Two live players never share a slot.
-                    let (slot, duplicate) = spawn_params.player_slots.reserve_requested(pc.player_index);
-                    if duplicate {
-                        warn!("{}", crate::capabilities::player::duplicate_player_index_message(&format!("Action::Spawn: prefab '{prefab}'"), pc.player_index, slot));
-                    }
-                    pc.slot = slot;
+                    pc.slot = wanted;
                 }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
@@ -1035,29 +1054,29 @@ pub fn action_executor_system(
                     game_events.write(GameEvent::Trigger("target.cleared".to_string()));
                 }
             }
-            Action::CameraShake { duration_secs, intensity, owner_player } => {
+            Action::CameraShake { duration_secs, intensity, seat } => {
                 info!(
-                    "Action::CameraShake: duration={:.2}s intensity={:.3} owner_player={:?}",
-                    duration_secs, intensity, owner_player
+                    "Action::CameraShake: duration={:.2}s intensity={:.3} seat={}",
+                    duration_secs, intensity, seat.map_or("all".to_string(), |s| s.to_string())
                 );
-                let target_player = owner_player.and_then(|n| {
-                    let resolved = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players);
+                let target_player = seat.and_then(|seat| {
+                    let resolved = resolve_player_entity_by_index(seat.index(), &scene_state.player_targets, &scene_state.primary_players);
                     if resolved.is_none() {
                         warn!(
-                            "Action::CameraShake: owner_player {} has no live player entity \
-                             (not yet joined, or out of range) — shake ignored",
-                            n
+                            "Action::CameraShake: nobody is in seat {} \
+                             in this scene — shake ignored",
+                            seat
                         );
                     }
                     resolved
                 });
-                if owner_player.is_some() && target_player.is_none() {
+                if seat.is_some() && target_player.is_none() {
                     continue; // warned above; nothing to shake
                 }
                 let mut found = false;
                 for (camera_entity, targets) in scene_state.orbit_cameras.iter() {
                     let applies = match target_player {
-                        None => true, // owner_player omitted — every active orbit/party camera
+                        None => true, // seat omitted — every active orbit/party camera
                         Some(player) => targets.0.contains(&player),
                     };
                     if !applies {
@@ -1076,14 +1095,14 @@ pub fn action_executor_system(
                     warn!("Action::CameraShake: no orbit camera in scene — shake ignored");
                 } else if !found {
                     warn!(
-                        "Action::CameraShake: owner_player {:?} owns no orbit/party camera in \
+                        "Action::CameraShake: seat {} owns no orbit/party camera in \
                          scene — shake ignored",
-                        owner_player
+                        seat.map_or("all".to_string(), |s| s.to_string())
                     );
                 }
             }
-            Action::SetCameraMode { mode, owner_player } => {
-                info!("Action::SetCameraMode: mode='{}' owner_player={:?}", mode, owner_player);
+            Action::SetCameraMode { mode, seat } => {
+                info!("Action::SetCameraMode: mode='{}' seat={}", mode, seat.map_or("all".to_string(), |s| s.to_string()));
 
                 // Resolve `mode` against the scene's camera_modes registry — except "default",
                 // which resolves per-camera below (each target restores its OWN authored mode,
@@ -1104,12 +1123,12 @@ pub fn action_executor_system(
                     }
                 };
 
-                // Resolve owner_player -> target camera entities. Omitted = every active camera
-                // EXCEPT a shared Party camera (see below); Some(n) = only player n's own
+                // Resolve seat -> target camera entities. Omitted = every active camera
+                // EXCEPT a shared Party camera (see below); a seat = only that seat's own
                 // single-owner camera(s), warn+no-op for every other case in the targeting table
-                // (unjoined seat, out-of-range index, or player n owns only a shared Party camera
+                // (unjoined seat, or that seat's player owns only a shared Party camera
                 // — no single per-player camera to retarget there).
-                let targets: Vec<Entity> = match owner_player {
+                let targets: Vec<Entity> = match seat {
                     // A Party-authored camera can never round-trip through apply_camera_mode
                     // (which rejects Party as an unreachable target — see its own doc), so a
                     // "default" restore on one would resolve back to Party and fail forever,
@@ -1122,12 +1141,12 @@ pub fn action_executor_system(
                         .filter(|(_, _, authored, ..)| !matches!(authored.0, CameraModeDef::Party(_)))
                         .map(|(e, ..)| e)
                         .collect(),
-                    Some(n) => {
-                        let Some(player_entity) = resolve_player_entity_by_index(n, &scene_state.player_targets, &scene_state.primary_players) else {
+                    Some(seat) => {
+                        let Some(player_entity) = resolve_player_entity_by_index(seat.index(), &scene_state.player_targets, &scene_state.primary_players) else {
                             warn!(
-                                "Action::SetCameraMode: owner_player {} has no live player entity \
-                                 (not yet joined, or out of range) — ignoring",
-                                n
+                                "Action::SetCameraMode: nobody is in seat {} \
+                                 in this scene — ignoring",
+                                seat
                             );
                             continue;
                         };
@@ -1135,7 +1154,7 @@ pub fn action_executor_system(
                         // owns BOTH their own split camera (CameraTargets = [self]) and the
                         // shared merged party camera (CameraTargets = [p0, p1, ...]); rejecting
                         // the whole action just because ONE owned camera happens to be shared
-                        // would make owner_player targeting unreachable in every split.dynamic
+                        // would make seat targeting unreachable in every split.dynamic
                         // scene, the exact scenario CameraModeOverride was built for.
                         let matching: Vec<Entity> = scene_state.all_cameras.iter()
                             .filter(|(_, targets, ..)| targets.0.len() == 1 && targets.0.contains(&player_entity))
@@ -1143,18 +1162,18 @@ pub fn action_executor_system(
                             .collect();
                         if matching.is_empty() {
                             warn!(
-                                "Action::SetCameraMode: owner_player {} owns no single-owner \
+                                "Action::SetCameraMode: seat {} owns no single-owner \
                                  camera in this scene (either no camera at all, or only a shared \
                                  Party camera with no single per-player camera to retarget) — \
                                  ignoring",
-                                n
+                                seat
                             );
                             continue;
                         }
                         matching
                     }
                 };
-                if targets.is_empty() && owner_player.is_none() {
+                if targets.is_empty() && seat.is_none() {
                     // Every camera in scope was excluded (no camera at all, or every camera is a
                     // shared Party camera) — without this, a scene with no AuthoredCameraMode-
                     // bearing camera in it (e.g. a standalone flycam-tagged spawn missing the
@@ -1666,7 +1685,7 @@ pub fn action_executor_system(
                 let spawn_id = format!("{}_{}", prefab_key, spawn_params.registry.counter);
 
                 // `player_N_start` is 1-based everywhere else in the project (room6/room7/room8
-                // and every doc example) — `next_index` is the 0-based `player_index`, so
+                // and every doc example) — `next_index` is the 0-based slot of the seat (p1 is `0`), so
                 // it must be offset by 1 here or a joiner silently lands on an existing player's
                 // spawn point instead of their own (alignment-reviewer finding).
                 let spawn_point_key = format!("player_{}_start", next_index + 1);
@@ -1689,8 +1708,8 @@ pub fn action_executor_system(
                     Some(model_path.clone()),
                     (sx, sy, sz),
                     spawn_params.nameplate_config.player_enabled,
+                    crate::schema::seat::SeatRef::from_index(next_index),
                 );
-                player_config.player_index = next_index;
                 player_config.slot = next_index;
                 spawn_params.player_slots.reserve(next_index);
 
@@ -1780,11 +1799,11 @@ pub fn can_join(
     join_check(grid_slot_count, queued_hot_joins, slots, has_join_entry).is_ok()
 }
 
-/// Resolves `owner_player: Some(n)` (`Action::CameraShake`/`Action::SetCameraMode`, **v2**) to the
+/// Resolves `seat: "pN"` (`Action::CameraShake`/`Action::SetCameraMode`, **v2**; `n` here is the 0-based slot) to the
 /// live player entity carrying `PlayerSlot(n)` — or, for `n == 0`, a player with no `PlayerSlot`
 /// component at all, matching `targeting::is_primary_player`'s existing convention for the
 /// single-player (no local-coop) case. Returns `None` if no live player currently has that index
-/// (seat not yet hot-joined, or `n` is out of range) — the caller's cue to `warn!` + no-op rather
+/// (seat not yet hot-joined) — the caller's cue to `warn!` + no-op rather
 /// than silently acting on the wrong player or on nobody.
 fn resolve_player_entity_by_index(
     n: u32,

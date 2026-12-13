@@ -24,16 +24,18 @@ remains is:
    `shape`/`children` presence. This is the only collector now; the old separate
    primitive-collector-plus-inline-spawn path is gone for the non-terrain case. **It also decides every
    player's slot** (S1a): after the entity loop `spawn_scene_v2` reserves one slot per player in the one
-   `PlayerSlots` table (`reserve_scene`: the authored `player_index` is only the request, a duplicate gets the
-   lowest free slot and the warning `player_index N is already taken in this scene; this player becomes P{M+1} (player_index M). Give each player its own player_index.`).
+   `PlayerSlots` table (`reserve_scene` takes the authored `seat:` of each player, `Option<SeatRef>` as an index, in two passes: every explicit seat
+   is honoured for its first holder, then seatless players and duplicates take the lowest free slots, with the warning `seat p2 is already taken in this scene; this player takes seat p3. Give each player its own seat.`
+   for a duplicate, and `no seat: written; this player takes seat pN. ...` for a seatless player that lands anywhere but p1; a lone seatless player on p1 is silent).
+   `scene_loader` then sorts `player_configs` by slot once (`sort_by_key(|pc| pc.slot)`), so the viewport order, the camera tuning source (`first`) and the `Single` target follow seat order, not `entities:` order.
    The immediate and the terrain-deferred branch below both read `PlayerConfig.slot` from that decision.
 2. **Dynamic spawn** — `action_executor.rs`'s `Action::Spawn` handler assembles a `PlayerConfig`
    for a `tags: ["player"]` prefab (the character-select flow). **GLB-only in practice**: a
    primitive-shaped player prefab has no `model` key (empty string), so the
    `asset_catalog.models.get(&prefab_def.model)` lookup fails and rejects it with a `warn!` before
    `assemble_player_config` is ever reached — v3-deferred, not a v1 regression (primitive players
-   never worked here). The slot is decided **here, when the spawn is queued**: `PlayerSlots::reserve_requested`
-   takes the prefab's authored `player_index` when free, else the lowest free slot (with the same warning).
+   never worked here). The slot is decided **here, when the spawn is queued**: `PlayerSlots::reserve`
+   takes the `Spawn`'s `seat:` (p1 when left out) when it is free and **refuses the spawn with a warning** when it is filled or reserved (a live player, an earlier `Spawn` in the same action list, a terrain-deferred player): a spawn never moves to another seat.
    `Action::Despawn` of a player frees its slot at once, so a respawn in the same step gets the slot back.
 3. **Terrain-deferred spawn** — `spawn_delayed_players_system` via `PendingPlayerConfig`
    (`Vec<PlayerConfig>`). Also **GLB-only in practice**: a primitive player prefab combined with
@@ -112,9 +114,9 @@ single-camera player and an `Action::Spawn` player with its own full-window came
 
 | Site | When the slot is decided | Rule |
 |---|---|---|
-| Scene-load collector (`spawn_scene_v2`) | after the entity loop, before any player spawns | `reserve_scene`: first holder of each authored `player_index` keeps it, a duplicate takes the lowest free slot, with a warning |
+| Scene-load collector (`spawn_scene_v2`) | after the entity loop, before any player spawns | `reserve_scene`, two passes: the first holder of each explicit `seat:` keeps it, then seatless players and duplicates take the lowest free slots (a warning unless a lone seatless player lands on p1); then one sort by slot |
 | Terrain-deferred (`spawn_player_when_terrain_ready`) | the same collector run, at scene load (the placeholder has no `SpawnId`) | same call; the system only spawns |
-| `Action::Spawn` | when the spawn is queued | `reserve_requested`: the prefab's request when free, else the lowest free slot, with a warning |
+| `Action::Spawn` | when the spawn is queued | `reserve`: the `Spawn`'s `seat:` (p1 when left out) when free; filled or reserved refuses the spawn with a warning, it never moves to another seat |
 | `Action::JoinPlayer` | when the join is queued | the lowest free slot that has a `join_prefab_keys` entry, reserved at once |
 
 `reconcile_player_slots_system` (fixed tick, after the spawn drain) turns a reservation live when its `PlayerSlot` appears and frees the slot of

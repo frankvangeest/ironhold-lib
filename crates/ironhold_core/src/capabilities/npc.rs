@@ -105,7 +105,7 @@ pub struct NpcAgent {
 // ── Visibility helper ─────────────────────────────────────────────────────────
 
 /// Returns `(player_entity, player_world_pos, distance)` for the nearest player
-/// that passes the FOV and (optionally) line-of-sight checks. A distance tie goes to the lower player number (`player_index`, P1 before P2; the last
+/// that passes the FOV and (optionally) line-of-sight checks. A distance tie goes to the lower player number (seat order, p1 before p2; the last
 /// `players` field), then to the `SpawnId` that sorts first (`runtime::ordering::cmp_player`), so the result does not depend on the order `players` is in
 /// (query order) or on the spawn counter inside a hot-joined player's id.
 fn find_nearest_visible_player<'r>(
@@ -172,7 +172,7 @@ fn find_nearest_visible_player<'r>(
 // ── Hit relay (FixedUpdate) ────────────────────────────────────────────────────────
 
 /// The player an `entity.attacked:{id}` is attributed to: the one nearest the hit NPC at `npc_pos`, a distance tie
-/// broken by the lower player number (`player_index`, P1 before P2; a player without one counts as 0), then by the lowest `SpawnId` in string order (a
+/// broken by the lower player number (seat order, p1 before p2; a player without one counts as 0), then by the lowest `SpawnId` in string order (a
 /// player without one sorts last), so the result depends neither on query order nor on the spawn counter inside a hot-joined player's id, unless two
 /// players share both a number and a `SpawnId` (both warned collisions).
 /// The event does not carry the attacker's identity yet (the proper fix is an attacker token on the event, see
