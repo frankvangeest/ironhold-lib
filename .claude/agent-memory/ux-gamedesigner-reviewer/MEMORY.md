@@ -1,6 +1,6 @@
 # Memory Index
 
-- [Player seat S1 plan review r1-r4 + S1a + S1b-1 + 1a impl](project_player_seat_redesign_s1_plan_review.md) — 1a impl: viewports contiguous so seat_gap "blank place" is false; stale "no seat at all" aside
+- [Player seat S1 plan review r1-r4 + S1a + S1b-1 + 1a impl + 1b plan](project_player_seat_redesign_s1_plan_review.md) — 1b: default run/Tab make the p2 sample fail seats_share_key; p3/p4 lack target_next; pad-1 claims unclaimed bindings
 - [S1b-2 camera layout to scene plan+impl review](project_camera_layout_to_scene_plan_review.md) — screen_layout shipped; "validate lists all stale prefabs" false; dead anchor; "party mode" term
 - [S1b-0 load-failure screen plan+impl review](project_load_failure_screen_plan_review.md) — impl: validate footer names subfolder; ui_scale shrinks panel to 8px on phone; still-loading wording
 - [Item txn S2a plan+impl review](project_item_txn_s2_plan_review.md) — built-in msgs use raw stat key; no generic shop.no_room; transfer is partial; Fill Bag one-way

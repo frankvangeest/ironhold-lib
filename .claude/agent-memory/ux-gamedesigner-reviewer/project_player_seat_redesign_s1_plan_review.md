@@ -38,4 +38,16 @@ S1b-1 rev 2 confirmation (2026-12-12, @1b9270a): all r1 items applied; Needs sma
 
 S1b-1a impl review (2026-12-12, worktree player_seat_s1b1a vs df7305f): acceptance grep clean; 24 entities + 3 Spawns migrated. Verified facts: split viewports are CONTIGUOUS (`enumerate()` index, entity_spawner ~883/~934), so a seat gap leaves NO blank viewport; the real effect is a P-label/quadrant mismatch. seat_gap text ("blank place") wrong in docs/20 ~318, docs/15 ~228, validate.rs seat_warnings. Every GLB player gets PlayerSlot (spawn_player_entity_core ~1167), so docs/20 ~661 "player with no seat at all" aside is stale. Text-form drift: validate `seat "p2" is filled twice` vs runtime `seat p2`; "seat:." / "seat:;" punctuation; camera warn says "(not yet joined)" in non-join scenes. Room comments: prefabs.ron ~339 names `PlayerSlot`; room8 ~49 "player's slot"/"join-slot"; room11 ~66 "prefab is seat p1".
 
+S1b-1b plan review (2026-12-13, player_seat_s1b1b.md @d6f02a2): Needs changes (text-level). Key facts verified:
+- Engine defaults run=ShiftLeft, target_next=Tab, strafe_mouse_button=Left for EVERY seat, so the plan's own p2 sample (move keys + jump only) fails its own `seats_share_key` (run, target_next). Minimal valid p2 entry is ~8 fields.
+- local_coop p3/p4 grid prefabs have NO target_next (Tab) -> p3/p4 need new keys; taken keys: KeyP pause, KeyC shake (global), KeyG room8 join, KeyF interact, room3 slots G/L. Suggested p3 "Semicolon", p4 "Numpad6"/"Numpad8".
+- Designer-visible 0-based text: room3 label "+controller (pad 0/1)"; runtime warns input.rs ~301 and scene_loader ~1846 name `gamepad_index` (plan does not list them).
+- Pad-1 default claims pad 1 -> `global_unclaimed_gamepad_bindings` stop firing from pad 1 in any scene with a player (no shipped project affected).
+- Common "p1 keyboard, p2 pad" needs p1 `gamepad: None` + p2 `gamepad: 1` (else duplicate_gamepad / p2 waits for pad 2): docs recipe needed.
+- Copy-paste migration traps: `gamepad_index`/`controls` inside a seat_inputs entry need their own removed-field hints (project file -> error screen shows them).
+- `target_range` is a character/tuning field, not a "who controls" field; no shipped project writes it.
+- `join_key_collides_with_seat` overlaps strict `movement_key_slot_collision`; `gamepad_key_without_gamepad_index` name cites a removed field.
+
+S1b-1b rev 2 confirmation (2a31f67): all round-1 items applied; Frank chose parse errors for dup entry + gamepad:0, FirstPerson role remap, target_range -> prefab. Open at impl: p3/p4 entries must keep `strafe_mouse_button: None` (grid prefabs had it); acceptance grep `inputs:` also matches `seat_inputs:`; dup-entry text quotes `seat "p2"` in prose; join-collision example says KeyJ=forward (it is p3's left).
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].
