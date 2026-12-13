@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use super::material::MaterialDef;
-use super::player::{CameraConfig, InputMap};
+use super::player::{CameraConfig, ControlScheme};
 
 pub const ASSET_CATALOG_SCHEMA_VERSION: u32 = 1;
 pub const PREFAB_CATALOG_SCHEMA_VERSION: u32 = 2;
@@ -1377,7 +1377,7 @@ fn default_flycam_up() -> String { "Space".to_string() }
 fn default_flycam_down() -> String { "KeyQ".to_string() }
 fn default_flycam_look_button() -> String { "Either".to_string() }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PrefabComponents {
     #[serde(default)]
@@ -1393,10 +1393,14 @@ pub struct PrefabComponents {
     /// component and a dynamic physics body to the spawned entity.
     #[serde(default)]
     pub npc: Option<NpcDef>,
-    /// Key bindings for the player character. Falls back to WASD defaults when absent.
+    /// The player's control scheme: `ThirdPerson` (default) or `FirstPerson`. It decides how a seat's keys are used (a seat's `left`/`right` turn a
+    /// third-person character and strafe a first-person one); the keys and the controller themselves are the seat's, in the project's `seat_inputs:`.
     /// Only read for prefabs with `tags: ["player"]`.
     #[serde(default)]
-    pub inputs: Option<InputMap>,
+    pub controls: ControlScheme,
+    /// Maximum distance (world units) `target_next` looks for a target from this player. Default 30. Only read for prefabs with `tags: ["player"]`.
+    #[serde(default = "default_target_range")]
+    pub target_range: f32,
     /// Speed and sensitivity tuning for a free-flying camera.
     /// Only read for prefabs with `tags: ["flycam"]`.
     #[serde(default)]
@@ -1414,7 +1418,27 @@ pub struct PrefabComponents {
     pub camera_mode: Option<crate::schema::camera::CameraModeDef>,
     // The co-op layout (`split` / `party`) is NOT a prefab field: it is the scene's
     // `screen_layout:`. A leftover `split:`/`party:` here fails the parse (`deny_unknown_fields`)
-    // and the error screen / `validate` print the shared `removed_field_hint`.
+    // and the error screen / `validate` print the shared `removed_field_hint`. The same holds for the
+    // removed `inputs:` block (keys and controller moved to the project's `seat_inputs:`).
+}
+
+fn default_target_range() -> f32 { 30.0 }
+
+// Hand-written: a derived `Default` would give `target_range` 0.0, not the 30 its serde default gives.
+impl Default for PrefabComponents {
+    fn default() -> Self {
+        Self {
+            tags: Vec::new(),
+            movement: MovementConfig::default(),
+            sounds: HashMap::new(),
+            npc: None,
+            controls: ControlScheme::default(),
+            target_range: default_target_range(),
+            flycam: None,
+            camera: None,
+            camera_mode: None,
+        }
+    }
 }
 
 /// Movement parameters for any prefab with the "player" tag (primitive or GLB).

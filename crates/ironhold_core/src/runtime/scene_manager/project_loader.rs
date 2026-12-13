@@ -169,6 +169,7 @@ pub fn check_project_loaded(
             commands.insert_resource(ProjectGamepadBindings(gamepad_bindings.clone()));
             commands.insert_resource(LoadedGamepadBindings(gamepad_bindings));
             commands.insert_resource(claimed_gamepad_bindings(&config));
+            super::seat_inputs::insert_seat_inputs(&mut commands, &config);
         }
         commands.insert_resource(LoadedAssetCatalog(AssetCatalog::default()));
         commands.insert_resource(LoadedPrefabCatalog(PrefabCatalog::default()));
@@ -280,6 +281,7 @@ pub fn check_project_loaded(
         commands.insert_resource(ProjectGamepadBindings(gamepad_bindings.clone()));
         commands.insert_resource(LoadedGamepadBindings(gamepad_bindings));
         commands.insert_resource(claimed_gamepad_bindings(&config));
+        super::seat_inputs::insert_seat_inputs(&mut commands, &config);
 
         let asset_catalog = if let Some(h) = &pending.asset_catalog {
             pending_assets.asset_catalog.get(h).cloned().unwrap_or_default()

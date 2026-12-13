@@ -1121,6 +1121,7 @@ fn spawn_player_entity_core(
             jump_air_grace: 0,
             jump_liftoff_y: None,
         },
+        crate::capabilities::player::TargetRange(player_config.target_range),
         LocomotionState::default(),
         AnimationRequests::default(),
         ActiveOverride::default(),
@@ -1754,21 +1755,6 @@ pub(crate) fn assemble_player_config(
         }
         PlayerModelSource::Glb(model_path.unwrap_or_default())
     };
-    let inputs = prefab.components.inputs.clone().unwrap_or_default();
-    for (field, name) in [
-        ("gamepad_jump", &inputs.gamepad_jump),
-        ("gamepad_run", &inputs.gamepad_run),
-        ("gamepad_interact", &inputs.gamepad_interact),
-        ("gamepad_target_next", &inputs.gamepad_target_next),
-    ] {
-        if crate::schema::player::InputMap::parse_gamepad_button(name).is_none() {
-            warn!(
-                "Player prefab '{}': inputs.{} has an unrecognised gamepad button name {:?} — \
-                 that action will never fire from a gamepad",
-                prefab_key, field, name
-            );
-        }
-    }
     // A hidden body must not carry floating widgets: they would hover over nothing.
     let hide_own_body = matches!(
         &prefab.components.camera_mode,
@@ -1779,7 +1765,10 @@ pub(crate) fn assemble_player_config(
         initial_position,
         camera: prefab.components.camera.clone().unwrap_or_else(default_camera_config),
         camera_mode: prefab.components.camera_mode.clone(),
-        inputs,
+        // Written by `seat_player` together with the slot (the engine defaults until then).
+        inputs: crate::schema::player::InputMap::default(),
+        controls: prefab.components.controls,
+        target_range: prefab.components.target_range,
         animation_policy: prefab.animation_policy.clone(),
         movement: prefab.components.movement.clone(),
         spawn_id: spawn_id.to_string(),

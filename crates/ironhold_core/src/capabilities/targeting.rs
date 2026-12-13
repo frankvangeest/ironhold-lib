@@ -392,7 +392,7 @@ pub fn target_click_apply_system(
 pub fn tab_targeting_system(
     input: SimInputRead,
     keys: Res<ButtonInput<KeyCode>>,
-    mut controllers: Query<(Entity, &CharacterController, &Transform, &mut PlayerTarget, Option<&PlayerSlot>, Option<&BoundGamepad>)>,
+    mut controllers: Query<(Entity, &CharacterController, &Transform, &mut PlayerTarget, Option<&PlayerSlot>, Option<&BoundGamepad>, Option<&crate::capabilities::player::TargetRange>)>,
     gamepad_query: Query<&Gamepad>,
     targetable: Query<(Entity, &SpawnId, &Transform), With<Targetable>>,
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
@@ -415,7 +415,7 @@ pub fn tab_targeting_system(
     *blocked_logged = false;
     let is_multiplayer = controllers.iter().count() >= 2;
 
-    for (player_entity, controller, player_tf, mut player_target, player_index, bound) in &mut controllers {
+    for (player_entity, controller, player_tf, mut player_target, player_index, bound, target_range) in &mut controllers {
         // Crosshair-targeted players do not cycle (see `aim_target_system`).
         if is_aim_driven(player_entity, &aim_cameras) {
             continue;
@@ -438,7 +438,7 @@ pub fn tab_targeting_system(
         // `Transform`, not `GlobalTransform`: the tick reads the simulation's own state (the movement chain and `motion` write `Transform`; the
         // propagated `GlobalTransform` is the previous frame's image and lags a tick or more on a frame with several ticks).
         let player_pos = player_tf.translation;
-        let range = controller.inputs.target_range;
+        let range = target_range.map_or(crate::capabilities::player::DEFAULT_TARGET_RANGE, |r| r.0);
 
         let mut candidates: Vec<(Entity, String, f32)> = targetable
             .iter()

@@ -342,7 +342,9 @@ pub fn action_executor_system(
                 if let (Some(pc), Some(wanted)) = (player_config.as_mut(), player_slot) {
                     spawn_params.player_slots.reserve(wanted);
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
-                    pc.slot = wanted;
+                    if super::seat_inputs::seat_player(pc, wanted, super::seat_inputs::SeatFill::Placed, &spawn_params.seat_inputs) {
+                        warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("Action::Spawn '{}'", spawn_id), wanted));
+                    }
                 }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
@@ -1710,7 +1712,9 @@ pub fn action_executor_system(
                     spawn_params.nameplate_config.player_enabled,
                     crate::schema::seat::SeatRef::from_index(next_index),
                 );
-                player_config.slot = next_index;
+                if super::seat_inputs::seat_player(&mut player_config, next_index, super::seat_inputs::SeatFill::Join, &spawn_params.seat_inputs) {
+                    warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("Action::JoinPlayer '{}'", spawn_id), next_index));
+                }
                 spawn_params.player_slots.reserve(next_index);
 
                 // Gamepad-triggered join: bind the specific pad that pressed the join button

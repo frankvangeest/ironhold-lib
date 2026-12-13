@@ -881,7 +881,9 @@ pub fn spawn_scene_v2(
                 if let Some(msg) = crate::capabilities::player::seat_assignment_message(&format!("player '{}'", pc.spawn_id), requested, slot, how) {
                     warn!("{msg}");
                 }
-                pc.slot = slot;
+                if super::seat_inputs::seat_player(pc, slot, super::seat_inputs::SeatFill::Placed, &params.seat_inputs) {
+                    warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("player '{}'", pc.spawn_id), slot));
+                }
             }
             player_configs.sort_by_key(|pc| pc.slot);
         }
@@ -890,8 +892,8 @@ pub fn spawn_scene_v2(
             warn!("{msg}");
         }
         warn_missing_player_stat_templates(scene, &player_configs);
-        warn_gamepad_key_without_gamepad_index(scene, &player_configs);
-        warn_duplicate_gamepad_index(scene, &player_configs);
+        warn_gamepad_key_on_keyboard_seat(scene, &player_configs);
+        warn_duplicate_controller(scene, &player_configs);
         warn_missing_stat_widget_templates(scene, prefab_catalog);
         warn_label_depth_scale_min_scale_out_of_range(scene);
         warn_label_depth_scale_reference_distance(scene, &player_configs, prefab_catalog, has_flycam);
@@ -1786,12 +1788,12 @@ fn warn_missing_player_stat_templates(scene: &GameSceneV2, player_configs: &[Pla
 /// A slot's `gamepad_key` resolves against its owning player's own `BoundGamepad` (seeded once
 /// from `InputMap.gamepad_index`; `gamepad_bind_system` never falls back to "any connected pad")
 /// — so a slot that declares
-/// `gamepad_key` for a player whose prefab sets no `gamepad_index` at all is silently inert: no
+/// `gamepad_key` for a seat that writes `gamepad: None` (keyboard only) is silently inert: no
 /// crash, no warning, the slot simply never fires from gamepad (its `key` binding, if any, still
 /// works). Mirrors `warn_missing_player_stat_templates`'s seat -> player_config
 /// cross-check exactly, including the "no seat and p1 both mean the primary player"
 /// normalization. See `planning/features/gamepad_action_bar_slots.md`.
-fn warn_gamepad_key_without_gamepad_index(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
+fn warn_gamepad_key_on_keyboard_seat(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
     use crate::schema::scene_v2::UiNodeDef;
     for el in walk_ui_nodes(&scene.ui) {
         let UiNodeDef::ActionBar(bar) = el else { continue };
@@ -1802,11 +1804,8 @@ fn warn_gamepad_key_without_gamepad_index(scene: &GameSceneV2, player_configs: &
         for slot in &bar.slots {
             let Some(gamepad_key) = &slot.gamepad_key else { continue };
             warn!(
-                "ActionBar '{}' slot '{}' declares gamepad_key '{}', but seat {}'s prefab \
-                 sets no inputs.gamepad_index — this binding will never fire from gamepad (the \
-                 slot's keyboard key, if any, still works). Add gamepad_index to this player's \
-                 prefab, or remove gamepad_key if a gamepad binding isn't intended.",
-                bar.id, slot.key, gamepad_key, crate::capabilities::player::PlayerSlot(owner_player).seat_name()
+                "ActionBar '{}' slot '{}' declares gamepad_key '{}', but seat {} writes gamepad: None in seat_inputs, so this binding will never fire from a controller (the slot's keyboard key, if any, still works). Remove gamepad: None from that seat, or remove gamepad_key.",
+                bar.id, slot.key, gamepad_key, crate::schema::seat_name(owner_player)
             );
         }
     }
@@ -1826,7 +1825,7 @@ fn warn_gamepad_key_without_gamepad_index(scene: &GameSceneV2, player_configs: &
 /// NOT cover (it only scans players already instantiated at load time, before any hot-join can
 /// happen) — that case is design-time-checkable-only until a runtime signal for it exists. See
 /// `planning/features/gamepad_player_binding_hardening.md`.
-fn warn_duplicate_gamepad_index(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
+fn warn_duplicate_controller(scene: &GameSceneV2, player_configs: &[PlayerConfig]) {
     let mut seen: HashMap<usize, &str> = HashMap::new(); // det: lookup-only
     for player_config in player_configs {
         let Some(seed) = player_config.inputs.gamepad_index else { continue };
@@ -1843,11 +1842,8 @@ fn warn_duplicate_gamepad_index(scene: &GameSceneV2, player_configs: &[PlayerCon
         };
         if let Some(other_spawn_id) = other_spawn_id {
             warn!(
-                "Scene '{}': players '{}' and '{}' both use gamepad_index: {} — one physical \
-                 controller would drive both characters at once. Give each player a different \
-                 gamepad_index. Deliberately sharing one controller between two characters is \
-                 not supported.",
-                scene.name, other_spawn_id, player_config.spawn_id, seed
+                "Scene '{}': players '{}' and '{}' both use controller {} (gamepad: {} in their seat_inputs entries, or the default for their seat); one physical controller would drive both characters at once. Give each seat its own gamepad: number.",
+                scene.name, other_spawn_id, player_config.spawn_id, seed + 1, seed + 1
             );
         }
     }

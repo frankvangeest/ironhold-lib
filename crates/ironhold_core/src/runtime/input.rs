@@ -280,9 +280,8 @@ pub fn gamepad_bind_system(
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player {}: gamepad disconnected — reconnect it to the same port/slot to \
-                     resume gamepad input (keyboard bindings, if any, are unaffected).",
-                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label()
+                    "Seat {}: controller disconnected — reconnect it to the same port to resume controller input (keyboard bindings, if any, are unaffected).",
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index))
                 );
             }
         }
@@ -298,10 +297,9 @@ pub fn gamepad_bind_system(
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player {}: gamepad_index {} resolves to a controller already bound to \
-                     another player — staying on keyboard. Give this player a different \
-                     gamepad_index.",
-                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label(), seed
+                    "Seat {}: controller {} is already bound to another seat; seat {} stays on the keyboard. Give each seat its own gamepad: number in seat_inputs.",
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index)), seed + 1,
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index))
                 );
             }
             continue;

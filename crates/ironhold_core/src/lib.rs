@@ -213,6 +213,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::ProjectKeyBindings>()
             .init_resource::<crate::runtime::scene_manager::LoadedKeyBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectGamepadBindings>()
+            .init_resource::<crate::runtime::scene_manager::SeatInputs>()
             .init_resource::<crate::runtime::scene_manager::LoadedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::PendingJoinGamepad>()
