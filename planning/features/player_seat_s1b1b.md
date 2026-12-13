@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1b (seat input config)
 
-_Status: Draft (2026-12-13, pre plan-review; Decisions 1-2 wait for Frank)_
+_Status: Draft (2026-12-13, pre plan-review; Frank accepted Decisions 1-2 as recommended)_
 _Planned at: `e9f4935` (2026-12-13)_
 
 Parent plans: `planning/features/player_seat_s1b1.md` (S1b-1 in three phases; this file is the detailed plan of its phase 1b) and `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay in force; 2, 12, 13, 15, 16, 20, 22 are the ones this phase builds). S1b-1a (seat identity) is shipped on `integration` (`41e2d8d`).
@@ -35,7 +35,7 @@ After 1a a seat is a name, but who controls it (keys, pad) is still baked into e
 
 Already decided (master plan, Frank): 2 resolved `InputMap.gamepad_index` stays 0-based on the runtime type; 12 the project field is `seat_inputs:`; 13 `gamepad:` is 1-based, defaults to the seat number, `None` opts out; 15 each seat gets its own `target_next` key, `interact` stays shared; 16 no per-scene input override; 20 `controls:` moves to `components.controls`; 22 a joiner binds only the pad that pressed join (S1b-1 Decision 9 pulls this into 1b).
 
-### Open decisions for Frank
+### Decisions answered (Frank, 2026-12-13: accepted both recommendations)
 
 **Decision 1: a seat with no `seat_inputs:` entry (p2 to p4).**
 - **(A, recommended) No built-in keys for p2 to p4; `seat_unconfigured` is a `validate` error.** p1 without an entry takes the engine defaults, silently (a single-player project writes nothing). At runtime, a p2 to p4 player with no entry gets the engine defaults plus a warning.
@@ -94,7 +94,8 @@ See "What". `entity_logic_demo` keeps a commented p1 `seat_inputs:` sample in pl
 
 ## Tasks
 
-- [ ] Plan-review (`/plan-review`) and Frank's answers to Decisions 1-2
+- [x] Frank's answers to Decisions 1-2 (2026-12-13)
+- [ ] Plan-review (`/plan-review`)
 - [ ] Backlog: mark S1b-1b Active; branch `feature/player_seat_s1b1b` from `integration` (main lags the batch)
 - [ ] Schema: `SeatInputsDef`, `ProjectConfig.seat_inputs`, `PrefabComponents.controls`, `inputs` removed, `InputMap::resolve`, hint + hint-test edit
 - [ ] Runtime: `SeatInputs` resource (both loader paths), `PlayerConfig.controls`, `apply_seat_inputs` at the three sites, `JoinPlayer` pad clear
@@ -106,7 +107,7 @@ See "What". `entity_logic_demo` keeps a commented p1 `seat_inputs:` sample in pl
 
 ## Open questions
 
-Decisions 1 and 2 (Frank). The plan-review may add more.
+None. Decisions 1 (A) and 2 (A) answered by Frank on 2026-12-13. The plan-review may add more.
 
 ## Acceptance criteria
 
