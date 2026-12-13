@@ -50,4 +50,6 @@ S1b-1b plan review (2026-12-13, player_seat_s1b1b.md @d6f02a2): Needs changes (t
 
 S1b-1b rev 2 confirmation (2a31f67): all round-1 items applied; Frank chose parse errors for dup entry + gamepad:0, FirstPerson role remap, target_range -> prefab. Open at impl: p3/p4 entries must keep `strafe_mouse_button: None` (grid prefabs had it); acceptance grep `inputs:` also matches `seat_inputs:`; dup-entry text quotes `seat "p2"` in prose; join-collision example says KeyJ=forward (it is p3's left).
 
+S1b-1b impl review (worktree player_seat_s1b1b): RON migration matches plan (p3/p4 strafe None, T/M/Semicolon/Numpad8). Open: docs/15 strict table is 3-col but new rows 241-245 have 4 cells (fix dropped); docs/20 stale ~2359 components.inputs, ~2380 left/right "FirstPerson: unbound" vs role remap, ~2663 Shared look "not authored", ~3405, broken anchor ~3432; STATUS:52 InputMap.controls; validate.rs ~4788 whitespace in message; Spawn seat uses repeated per scene; query bindings "used by" = all prefabs of a scheme; blank_project p2 example lacks strafe_mouse_button: None.
+
 **How to apply:** at S1b-1 code review grep these spots. Related: [[split-switch-prefab-duplication]], [[hot-join-input-prefab-coupling]], [[player-count-change-assumptions]], [[player-index-owner-player]], [[ron-parse-failure-diagnostics]], [[gamepad-input-system]].
