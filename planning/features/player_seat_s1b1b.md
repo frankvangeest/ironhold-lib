@@ -149,7 +149,11 @@ See "What". `entity_logic_demo` keeps a commented p1 `seat_inputs:` sample in pl
 
 ## Open questions
 
-None. Decisions 1-5 answered by Frank on 2026-12-13.
+None. Decisions 1-5 answered by Frank on 2026-12-13; Decisions 6-8 (step-4 review) answered the same day:
+
+- **Decision 6 (answered 2026-12-13):** a `FirstPerson` seat keeps a turn key on a side only when the seat writes both `left` and `strafe_left` (resp. `right` and `strafe_right`); writing only the strafe key leaves no turn key, writing only `left` makes it strafe.
+- **Decision 7 (answered 2026-12-13):** docs line plus a `--strict` warning `join_scene_seat_seeds_pad` for a scene with join slots whose placed seats keep the default controller (no `gamepad:` written). No smarter runtime default.
+- **Decision 8 (answered 2026-12-13):** the co-op samples (blank_project, docs/20) write `strafe_mouse_button: None`, plus a `--strict` check `seats_share_strafe_mouse_button`; the p2-p4 defaults are not changed.
 
 ## Acceptance criteria
 
