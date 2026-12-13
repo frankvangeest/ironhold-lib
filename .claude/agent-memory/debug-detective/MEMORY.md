@@ -122,3 +122,4 @@
 - [Hot-join seat != camera slot](project_hot_join_seat_vs_camera_slot.md) — R2: index lowest free, slot contiguous; freed index can block joins
 - [Grid join needs 2 placed players](project_grid_join_needs_two_placed_players.md) — <2 placed or flycam = NotGrid forever
 - [validate: one RON error per file](project_validate_stops_at_first_ron_error_per_file.md) — cannot "list every" stale field
+- [Seat checks use project-wide Spawns](project_validate_seat_checks_project_wide_spawns.md) — missing_seat respawn FP, seat_gap on menus

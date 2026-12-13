@@ -98,3 +98,11 @@ Related: [[d4-spawnid-tiebreak-facts]], [[d5-two-app-harness-facts]], [[player-m
 - Rev 2 confirmation (2026-12-12, `1b9270a`): B1-B4 applied. Error screen covers project file + 6 catalogs (incl. items, whose `use.do_actions`
   embed `Action`), not scenes; an outer-keyed hint therefore also shows for items/project, not only prefab catalog + state machine.
   `missing_seat` (2+ players, any seatless) subsumes the seatless cases of `duplicate_seat` -> double report unless one suppresses the other.
+
+**S1b-1a code review (2026-12-12, `feature/player_seat_s1b1a` @ 5f02b6d):** clean boundaries (`MAX_SEATS` in schema, camera aliases it; conversions in
+`capabilities/player.rs`); CLI `scene_players` reuses `PlayerSlots::reserve_scene`. Findings: (1) validate's `actions` list has no scene attribution, so the
+seatless-`Spawn` half of `missing_seat` is a project-wide cross product at ERROR severity (latent false positive: seatless hub player + seatless Spawn
+elsewhere), and seated-Spawn-into-placed-seat is unchecked; fix direction = attribute Spawns to scenes via `scene.ready:<name>` bindings.
+(2) `CameraShake` "owns no camera" warn formats `Option<SeatRef>` with `{:?}` (`Some(SeatRef(1))`). (3) a `\`-continuation lost in the
+`own_viewport_only` layer warn (`entity_spawner.rs` ~805) -> long space runs. (4) refused `Spawn` logs "queued" + id-collision warn BEFORE the refusal.
+(5) "p{n+1}" formatted in 3 places (`SeatRef::name`, Display, `PlayerSlot::seat_name`) while `label()` doc claims "the only place the +1 lives".
