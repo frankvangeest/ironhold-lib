@@ -690,6 +690,7 @@ impl InputMap {
                 RunMode::Toggle
             }
         };
+        sources.insert("gamepad", if d.gamepad.is_some() { BindingSource::Authored } else { BindingSource::Default });
         let gamepad_index = match d.gamepad {
             Some(Some(n)) => Some(n.index()),
             Some(None) => None,

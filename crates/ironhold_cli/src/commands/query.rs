@@ -6,9 +6,9 @@ use clap::Subcommand;
 use ironhold_core::schema::catalog::{AssetCatalog, EffectDef, EffectPriority, PrefabCatalog, PrefabDef};
 use ironhold_core::schema::project::StateMachineAsset;
 use ironhold_core::schema::scene_v2::{walk_ui_nodes, GameSceneV2};
-use ironhold_core::schema::Action;
+use ironhold_core::schema::{Action, ProjectConfig};
 
-use super::utils::{glob_dir, rel, resolve_catalog_paths, ron_from_str, silent_parse};
+use super::utils::{find_project_ron, glob_dir, rel, resolve_catalog_paths, ron_from_str, silent_parse};
 use crate::output::OutputMode;
 
 // ── CLI surface ───────────────────────────────────────────────────────────────
@@ -29,8 +29,8 @@ pub enum QueryCommand {
         filter: Option<String>,
     },
     #[command(
-        about = "Show every player prefab's effective key bindings and where each one came from",
-        after_help = "Each binding is `authored` (written in the prefab's `inputs:`), `scheme:FirstPerson` (supplied by `controls: FirstPerson`) or `default` (the engine default); `(unbound)` means no key.
+        about = "Show every seat's effective key bindings and controller, and where each one came from",
+        after_help = "One block per seat and per control scheme the project's player prefabs use. Each binding is `authored` (written in the seat's `seat_inputs:` entry), `scheme:FirstPerson` (supplied by a prefab's `components.controls: FirstPerson`) or `default` (the engine default); `(unbound)` means no key. A seat with no entry shows the defaults (`seat_unconfigured` in `validate` for p2 to p4).
 
 Examples:
   ironhold query bindings assets/projects/camera_modes/
@@ -149,37 +149,63 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));
-    // The silent "my stick does nothing" mistake: a player that names no gamepad ignores every pad.
+    // The silent "my stick does nothing" mistake: a seat that writes `gamepad: None` ignores every controller.
     rows.push((
-        "gamepad_index",
-        inputs.gamepad_index.map_or_else(|| "(none: no gamepad)".to_string(), |i| i.to_string()),
-        if inputs.gamepad_index.is_some() { "authored" } else { "default" }.to_string(),
+        "controller",
+        inputs.gamepad_index.map_or_else(|| "(none: keyboard only)".to_string(), |i| (i + 1).to_string()),
+        source_text("gamepad", inputs.gamepad_index.is_some()),
     ));
     rows
 }
 
 fn query_bindings(project_dir: &Path, mode: &OutputMode) -> Result<(), Box<dyn std::error::Error>> {
-    let path = resolve_catalog_paths(project_dir).prefab_catalog;
+    use ironhold_core::schema::player::{ControlScheme, InputMap};
+    let paths = resolve_catalog_paths(project_dir);
+    let path = paths.prefab_catalog;
     let catalog: PrefabCatalog = silent_parse(project_dir, &path).ok_or_else(|| {
         format!("{path} not found or could not be parsed in {}", project_dir.display())
     })?;
     catalog.validate().map_err(|e| format!("{path}: {e}"))?;
+    let config: Option<ProjectConfig> = find_project_ron(project_dir).and_then(|name| silent_parse(project_dir, &name));
+    let entries: Vec<ironhold_core::schema::player::SeatInputsDef> = config.map(|c| c.seat_inputs).unwrap_or_default();
 
-    let mut players: Vec<(&String, ironhold_core::schema::player::InputMap)> = catalog
-        .prefabs
-        .iter()
-        .filter(|(_, def)| def.is_player())
-        .map(|(key, def)| (key, def.components.inputs.clone().unwrap_or_default()))
-        .collect();
-    players.sort_by_key(|(k, _)| k.as_str());
+    // The control schemes the project's player prefabs use (the role mapping of a seat's keys), with the prefabs that use each.
+    let mut schemes: Vec<(ControlScheme, Vec<&String>)> = Vec::new();
+    let mut player_keys: Vec<&String> = catalog.prefabs.iter().filter(|(_, d)| d.is_player()).map(|(k, _)| k).collect();
+    player_keys.sort();
+    for key in &player_keys {
+        let controls = catalog.prefabs[*key].components.controls;
+        match schemes.iter_mut().find(|(c, _)| *c == controls) {
+            Some((_, keys)) => keys.push(key),
+            None => schemes.push((controls, vec![key])),
+        }
+    }
+    if schemes.is_empty() {
+        schemes.push((ControlScheme::ThirdPerson, Vec::new()));
+    }
+    // One block per seat entry (p1 with the defaults when the project writes none), per scheme.
+    let mut seats: Vec<(u32, Option<&ironhold_core::schema::player::SeatInputsDef>)> = entries.iter().map(|e| (e.seat.index(), Some(e))).collect();
+    if seats.is_empty() {
+        seats.push((0, None));
+    }
+    seats.sort_by_key(|(slot, _)| *slot);
+
+    let mut blocks = Vec::new();
+    for (slot, entry) in &seats {
+        for (controls, prefabs) in &schemes {
+            blocks.push((*slot, *controls, prefabs.clone(), InputMap::resolve(*entry, *controls, *slot), entry.is_some()));
+        }
+    }
 
     if mode.json {
-        let items: Vec<_> = players
+        let items: Vec<_> = blocks
             .iter()
-            .map(|(key, inputs)| {
+            .map(|(slot, controls, prefabs, inputs, has_entry)| {
                 serde_json::json!({
-                    "prefab": key,
-                    "controls": format!("{:?}", inputs.controls),
+                    "seat": ironhold_core::schema::seat_name(*slot),
+                    "has_entry": has_entry,
+                    "controls": format!("{controls:?}"),
+                    "prefabs": prefabs,
                     "bindings": binding_rows(inputs).into_iter().map(|(field, value, source)| {
                         serde_json::json!({ "field": field, "key": value, "source": source })
                     }).collect::<Vec<_>>(),
@@ -190,10 +216,12 @@ fn query_bindings(project_dir: &Path, mode: &OutputMode) -> Result<(), Box<dyn s
         return Ok(());
     }
 
-    println!("Bindings: {} ({} player prefabs)", project_dir.display(), players.len());
-    for (key, inputs) in &players {
+    println!("Bindings: {} ({} seats, {} player prefabs)", project_dir.display(), seats.len(), player_keys.len());
+    for (slot, controls, prefabs, inputs, has_entry) in &blocks {
         println!();
-        println!("  {key}  (controls: {:?})", inputs.controls);
+        let used_by = if prefabs.is_empty() { "no player prefab".to_string() } else { prefabs.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ") };
+        let entry_note = if *has_entry { "" } else { ", no seat_inputs entry: defaults" };
+        println!("  seat {}  (controls: {controls:?}, used by {used_by}{entry_note})", ironhold_core::schema::seat_name(*slot));
         for (field, value, source) in binding_rows(inputs) {
             println!("    {field:<22} {value:<14} {source}");
         }
