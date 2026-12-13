@@ -89,7 +89,7 @@ every keyboard-only slot — the gamepad check, and the owning-player lookup it 
 run for slots that actually declare `gamepad_key`. The keyboard cooldown-gate-before-player-lookup
 ordering is preserved byte-for-byte; a second, symmetric cooldown check runs after player
 resolution to cover a gamepad-only fire (which couldn't be checked earlier, since it needs the
-owning player's own `gamepad_index`) — the two checks are mutually exclusive on `keyboard_fired`, so
+owning seat's controller, `gamepad:` in `seat_inputs`) — the two checks are mutually exclusive on `keyboard_fired`, so
 neither double-emits. `action_bar_visual_system` is untouched (cost/cooldown-driven only, no input
 reads, `owns_slot`'s signature unchanged). Collision detection needs a **second, separately-scoped**
 pass distinct from the existing scene-wide keyboard check: `gamepad_key` isn't part of the

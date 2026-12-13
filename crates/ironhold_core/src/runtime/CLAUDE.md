@@ -48,8 +48,8 @@ only against pads **not** claimed by a live player's `BoundGamepad`, by an undra
   through an `EmitEvent` chain gets no pad.
 - `Action::JoinPlayer`'s executor arm `.take()`s `PendingJoinGamepad` and writes it straight into
   `PlayerConfig.bound_gamepad`, with no round trip through `inputs.gamepad_index`: re-resolving an index to an
-  `Entity` a frame later is a window in which pad churn binds the wrong device. A keyboard-triggered join sees
-  `None` and is unaffected.
+  `Entity` a frame later is a window in which pad churn binds the wrong device. `seat_player(.., SeatFill::Join, ..)` clears the resolved
+  `gamepad_index` first (a seat's configured `gamepad:` is ignored for a joiner), so a keyboard-triggered join binds **no** pad.
 
 ## Polled input edges in the fixed tick: `SimInput` (`sim_input.rs`)
 

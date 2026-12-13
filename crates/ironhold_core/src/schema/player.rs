@@ -317,7 +317,7 @@ fn default_character_rotate_button() -> Option<String> { Some("Right".to_string(
 fn default_initial_pitch() -> f32 { 0.5 }
 fn default_look_speed() -> f32 { 2.0 }
 
-/// Which control scheme supplies the **defaults** for the `inputs:` fields a designer left out.
+/// Which control scheme (`components.controls` on a player prefab) decides how a seat's keys are used and supplies the **defaults** for the `seat_inputs:` fields a designer left out.
 /// Any field the designer writes always wins over the scheme, and a bare `None` unbinds it.
 /// `ThirdPerson` (the default) reproduces the engine's long-standing defaults exactly.
 ///
@@ -343,7 +343,7 @@ pub enum RunMode {
 /// Where a resolved `InputMap` binding came from, for `ironhold inspect`/`query`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindingSource {
-    /// The designer wrote the field in `inputs:`.
+    /// The designer wrote the field in the seat's `seat_inputs:` entry.
     Authored,
     /// The field was left out and the selected scheme supplies a non-engine default.
     Scheme(ControlScheme),

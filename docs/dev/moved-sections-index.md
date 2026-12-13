@@ -144,7 +144,7 @@ On 2026-10-08 the 1,752-line `crates/ironhold_core/src/CLAUDE.md` was split by d
 | `b:1511` | 1511-1528 | Split-screen player HUD labels (P{n}) | [`docs/dev/split-screen-cameras-and-widgets.md`](split-screen-cameras-and-widgets.md) |
 | `b:1530` | 1530-1574 | Gamepad routing: `BoundGamepad`, `claimed` invariant | [`docs/dev/gamepad-routing.md`](gamepad-routing.md); `capabilities/CLAUDE.md`; `runtime/CLAUDE.md` |
 | `b:1576` | 1576-1587 | Gamepad button/axis RON mapping, parity gap | [`docs/dev/gamepad-routing.md`](gamepad-routing.md) |
-| `b:1589` | 1589-1604 | Duplicate `gamepad_index`/seat (`duplicate_seat`, was `player_index`) validation scope | `schema/CLAUDE.md` |
+| `b:1589` | 1589-1604 | Duplicate controller/seat (`duplicate_gamepad`, `duplicate_seat`) validation scope, per scene | `schema/CLAUDE.md` |
 | `b:1606` | 1606-1636 | Gamepad-triggered hot join: `PendingJoinGamepad` | [`docs/dev/gamepad-routing.md`](gamepad-routing.md); `runtime/CLAUDE.md`; `runtime/scene_manager/CLAUDE.md` |
 | `b:1638` | 1638-1644 | View-box clamp | `capabilities/CLAUDE.md` |
 | `b:1646` | 1646-1655 | Spawn queue: `SPAWNS_PER_FRAME = 2` | `runtime/scene_manager/CLAUDE.md` |

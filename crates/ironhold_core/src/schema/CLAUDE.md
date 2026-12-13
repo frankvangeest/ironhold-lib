@@ -22,16 +22,21 @@ The same attribute is on every FSM container an `Action` lives in (`StateMachine
 `DialogueChoiceDef`, `DialogueCondition`): a typo anywhere in that chain is a parse error, not an empty action list.
 
 <!-- b:54 -->
-## `InputMap` is the resolved type; `InputMapDef` is what RON parses
+## `InputMap` is the resolved type; `SeatInputsDef` is what RON parses
 
-`InputMap` is `#[serde(from = "InputMapDef")]`. Layered fields (`forward` ... `target_next`, `strafe_mouse_button`, `run_mode`) are
-three-state in `InputMapDef` (`Option<Option<String>>`, parsed by `deserialize_with = "written"`, which runs only when the field is
-present), because under `implicit_some` a plain `Option<String>` cannot tell an omitted field from a written `None`; resolution is
-**written, then the `controls:` scheme default (`scheme_key`), then the engine default**, and a per-field source is kept in
-`InputMap.sources` for `ironhold query bindings`. Runtime code, tests and the CLI only ever read `InputMap`. `InputMap::default()` is
-`InputMap::from(InputMapDef::default())`: never hand-write a second default. Adding a key field means: the field on both structs, a
-`layer(...)` call in `From<InputMapDef>`, an entry in `input_map_key_fields` (CLI), and a row in the docs table. Struct literals of
-`InputMap` in tests should end with `..InputMap::default()`.
+`InputMap` is never written in RON: `InputMap::resolve(seat_entry, controls, seat_index)` builds it from the seat's `seat_inputs:` entry
+(`SeatInputsDef`, the project file), the prefab's `components.controls` scheme and the engine defaults. Layered fields (`forward` ...
+`target_next`, `strafe_mouse_button`) are three-state in `SeatInputsDef` (`Option<Option<String>>`, parsed by `deserialize_with = "written"`,
+which runs only when the field is present), because under `implicit_some` a plain `Option<String>` cannot tell an omitted field from a written
+`None`; resolution is **the seat's entry, then the scheme (`controls`), then the engine default**, and a per-field source is kept in
+`InputMap.sources` for `ironhold query bindings`. The scheme remaps roles, not keys (a seat's `left`/`right` turn a `ThirdPerson` character and
+strafe a `FirstPerson` one; see `resolve`). `gamepad:` is `Option<Option<GamepadNumber>>` (1-based, `0` is a parse error, absent = the seat's own
+number, `None` = keyboard only) and resolves to the 0-based `InputMap.gamepad_index`. **`InputMap::default()` is "engine keys, no controller"**;
+a runtime player and every CLI "effective inputs" computation go through `resolve`, never through `default()`. `target_range` is not on `InputMap`:
+it is `components.target_range` on the prefab, forwarded as the `TargetRange` component. `seat_player` (`scene_manager/seat_inputs.rs`) is the one
+place that writes a player's slot **and** its inputs; a new spawn site calls it. Adding a key field means: the field on `SeatInputsDef` and
+`InputMap`, a `layer(...)` call in `resolve`, an entry in `input_map_key_fields` (CLI), and a row in the docs table. Struct literals of `InputMap`
+in tests should end with `..InputMap::default()`.
 
 ## RON syntax follows the variant shape
 
@@ -69,11 +74,13 @@ meant to affect rendering or visuals must be forwarded the same way, for GLB and
 player-construction sites in `docs/dev/player-spawn-sites.md`).
 
 <!-- b:1589 -->
-## Duplicate `gamepad_index` / seat checks are scoped to `entities:` on purpose
+## The duplicate-seat and duplicate-controller checks are scoped per scene on purpose
 
-Do not widen them. `warn_duplicate_gamepad_index` (`scene_loader.rs`) and the matching `ironhold_cli validate`
-error cover only the scene's instantiated `entities:`, not the prefab catalog: `local_coop_demo` legitimately
-reuses a `gamepad_index` across rooms' player variants that are never co-instantiated. The sibling
+Do not widen them to the whole project. `warn_duplicate_controller` (`scene_loader.rs`) and the matching `ironhold_cli validate` error
+(`duplicate_gamepad`, `seats_share_key`) compare only the seats **one scene** uses (its placed players and the `Spawn`s of the project):
+`local_coop_demo` configures four seats once and uses different ones in different rooms (room3 has no p3), and a seat-key versus action-bar-slot-key
+comparison is never fully project-wide (rooms 3, 9 and 10 bind slot `L`, which is p3's `right`, and p3 is never there). A join-only seat is left out
+of `duplicate_gamepad`: a joiner ignores its configured controller. The sibling
 `duplicate_seat` (a `validate` error since S1b-1a; it replaced the strict-only `duplicate_player_index`) is also `entities:`-only
 (two explicit equal `seat:` values) and is deliberately not extended to `join_prefab_keys`: `Action::JoinPlayer` gives a hot-joined player the
 join seat itself, so a join prefab has no seat of its own to collide and checking it would false-positive on prefabs reused across seats.
