@@ -1,0 +1,26 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "test_player_1": (
+            kind: Primitive,
+            shape: Capsule3d,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "test_player_join": (
+            kind: Actor,
+            model: "dummy.glb",
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "test_player_placed_2": (
+            kind: Actor,
+            model: "dummy.glb",
+            components: (
+                tags: ["player"],
+            ),
+        ),
+    },
+)

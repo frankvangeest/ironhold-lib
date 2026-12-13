@@ -6,9 +6,6 @@
             shape: Capsule3d,
             components: (
                 tags: ["player"],
-                inputs: (
-                    forward: "KeyWW",
-                ),
             ),
         ),
     },

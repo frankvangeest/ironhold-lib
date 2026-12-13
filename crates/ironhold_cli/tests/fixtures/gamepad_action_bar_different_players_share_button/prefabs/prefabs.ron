@@ -4,12 +4,12 @@
         "hero_a": (
             kind: Primitive,
             shape: Cuboid,
-            components: (tags: ["player"], inputs: (gamepad_index: 0)),
+            components: (tags: ["player"]),
         ),
         "hero_b": (
             kind: Primitive,
             shape: Cuboid,
-            components: (tags: ["player"], inputs: (gamepad_index: 1)),
+            components: (tags: ["player"]),
         ),
         "box": (
             kind: Primitive,

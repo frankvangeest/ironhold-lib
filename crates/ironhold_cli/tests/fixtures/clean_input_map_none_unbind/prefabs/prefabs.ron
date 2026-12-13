@@ -6,12 +6,6 @@
             shape: Capsule3d,
             components: (
                 tags: ["player"],
-                inputs: (
-                    strafe_left: "KeyA",
-                    strafe_right: "KeyD",
-                    left: None,
-                    right: None,
-                ),
             ),
         ),
     },
