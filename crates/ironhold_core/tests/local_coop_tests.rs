@@ -8656,6 +8656,19 @@ fn test_s1b1b_the_keys_follow_the_resolved_slot_not_the_entity_order() {
     };
     assert_eq!(by_id["p0"].as_deref(), Some("ArrowUp"), "the player in seat p2 has p2's keys");
     assert_eq!(by_id["p1"].as_deref(), Some("KeyW"));
+
+    // A duplicate request: both ask for seat p1, the second one is moved to p2 (the lowest seat left) and must read p2's entry, not the p1 entry it asked for.
+    let mut dup = setup_test_app();
+    dup.update();
+    grid_catalogs(&mut dup);
+    insert_seat_inputs(&mut dup, r#"(seat: "p1"), (seat: "p2", forward: "ArrowUp")"#);
+    load_grid_scene_requesting(&mut dup, &[Some(0), Some(0)]);
+    let by_id: std::collections::BTreeMap<String, Option<String>> = {
+        let mut q = dup.world_mut().query::<(&SpawnId, &CharacterController)>();
+        q.iter(dup.world()).map(|(i, c)| (i.0.clone(), c.inputs.forward.clone())).collect()
+    };
+    assert_eq!(by_id["p0"].as_deref(), Some("KeyW"));
+    assert_eq!(by_id["p1"].as_deref(), Some("ArrowUp"), "the keys follow the resolved slot, never the requested seat");
 }
 
 /// A seat with no entry: p1 takes the defaults, and so does p2 (the CLI reports `seat_unconfigured`; the runtime warns).
