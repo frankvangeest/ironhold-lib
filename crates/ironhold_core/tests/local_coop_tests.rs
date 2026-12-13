@@ -44,7 +44,7 @@ fn test_input_map() -> InputMap {
         strafe_left: None, strafe_right: None,
         jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
         interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-        target_next: Some("Tab".to_string()), target_range: 30.0,
+        target_next: Some("Tab".to_string()),
         gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
         gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
         gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
@@ -246,6 +246,16 @@ struct TestScreenLayout(Option<ScreenLayoutDef>);
 
 /// Converts the layout a test asks for into the scene field. `Split` wins when both are given (a scene can only
 /// hold one layout), so a test that wants `Shared` passes `split: None`.
+/// Puts the given `seat_inputs:` entries (the body of the list, e.g. `(seat: "p1", jump: "KeyU")`) into the `SeatInputs` resource, parsed the way the
+/// engine parses the project file.
+fn insert_seat_inputs(app: &mut App, entries: &str) {
+    let config: ProjectConfig = ron::Options::default()
+        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+        .from_str(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [{entries}])"))
+        .expect("seat_inputs parses");
+    app.world_mut().insert_resource(ironhold_core::runtime::scene_manager::SeatInputs(config.seat_inputs));
+}
+
 /// Parses scene RON the way the engine does (`implicit_some`), so a test writes `seat: "p2"` like a designer.
 fn parse_scene(text: &str) -> GameSceneV2 {
     ron::Options::default()
@@ -2099,6 +2109,8 @@ fn minimal_player_config(gamepad_index: Option<usize>, slot: u32, bound_gamepad:
         hide_own_body: false,
         requested_seat: ironhold_core::schema::SeatRef::from_index(slot),
         slot,
+        controls: ironhold_core::schema::player::ControlScheme::ThirdPerson,
+        target_range: 30.0,
         bound_gamepad,
         material: None,
         stat_templates: vec![],
@@ -6799,7 +6811,8 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
     set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false })));
     let mut p1_camera = base_camera_config();
     p1_camera.look_speed = 3.5;
-    let p1_inputs = InputMap { look_left: Some("KeyZ".to_string()), look_up: Some("KeyC".to_string()), ..test_input_map() };
+    // Seat p1's keys come from the project's `seat_inputs:` (the `SeatInputs` resource), not from the prefab.
+    insert_seat_inputs(&mut app, r#"(seat: "p1", look_left: "KeyZ", look_up: "KeyC")"#);
 
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
@@ -6809,7 +6822,6 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
-                    inputs: Some(p1_inputs),
                     ..Default::default()
                 },
                 ..Default::default()

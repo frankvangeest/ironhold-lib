@@ -30,7 +30,7 @@ fn test_input_map() -> InputMap {
         strafe_left: None, strafe_right: None,
         jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
         interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-        target_next: Some("Tab".to_string()), target_range: 30.0,
+        target_next: Some("Tab".to_string()),
         gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
         gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
         gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
@@ -78,7 +78,6 @@ fn one_player_catalogs(app: &mut App) {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera_mode: Some(CameraModeDef::Orbit(base_camera_config())),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -158,7 +157,6 @@ fn two_player_split_catalogs(app: &mut App) {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -168,7 +166,6 @@ fn two_player_split_catalogs(app: &mut App) {
                 model: "char_b".to_string(),
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -245,7 +242,6 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -255,7 +251,6 @@ fn two_player_dynamic_split_catalogs(app: &mut App) {
                 model: "char_b".to_string(),
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -283,7 +278,6 @@ fn load_party_scene(app: &mut App) {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -293,7 +287,6 @@ fn load_party_scene(app: &mut App) {
                 model: "char_b".to_string(),
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -862,7 +855,6 @@ fn player_and_flycam_catalogs(app: &mut App) {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera_mode: Some(CameraModeDef::Orbit(base_camera_config())),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1212,7 +1204,6 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
                     camera: Some(p1_camera),
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1222,7 +1213,6 @@ fn test_flycam_and_split_screen_combo_suppresses_split_resources() {
                 model: "char_b".to_string(),
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    inputs: Some(test_input_map()),
                     ..Default::default()
                 },
                 ..Default::default()

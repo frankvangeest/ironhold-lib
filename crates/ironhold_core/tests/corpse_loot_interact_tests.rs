@@ -81,12 +81,16 @@ fn real_animation_policy(path: &str) -> AnimationPolicy {
     ron_opts().from_str(&s).unwrap_or_else(|e| panic!("{path} parses: {e}"))
 }
 
-/// The REAL `player_warrior` input map from the demo's prefabs.ron — it declares an `inputs:`
-/// block but no `interact:` key, so `interact` falls back to `default_interact_key()` = "KeyF".
+/// The REAL input map of the demo's player: seat p1's entry in `3rd_person_game_demo.project.ron` and the `player_warrior` prefab's control scheme.
+/// The entry writes no `interact:` key, so `interact` falls back to the engine default "KeyF".
 fn test_input_map() -> InputMap {
     let catalog = real_prefab_catalog();
     let def = catalog.prefabs.get("player_warrior").expect("player_warrior prefab present");
-    def.components.inputs.clone().expect("player_warrior declares inputs")
+    let path = format!("{}/3rd_person_game_demo.project.ron", DEMO);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path} readable: {e}"));
+    let config: ironhold_core::schema::ProjectConfig = ron_opts().from_str(&text).unwrap_or_else(|e| panic!("{path} parses: {e}"));
+    let entry = config.seat_inputs.iter().find(|e| e.seat.index() == 0).expect("the demo configures seat p1");
+    InputMap::resolve(Some(entry), def.components.controls, 0)
 }
 
 fn test_controller() -> CharacterController {

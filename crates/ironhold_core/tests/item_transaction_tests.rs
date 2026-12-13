@@ -433,7 +433,13 @@ fn demo_input_map() -> InputMap {
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(&src)
         .expect("demo prefabs.ron parses");
-    catalog.prefabs["player_warrior"].components.inputs.clone().expect("player_warrior declares inputs")
+    let src = std::fs::read_to_string(format!("{DEMO}/3rd_person_game_demo.project.ron")).expect("demo project file readable");
+    let config: ironhold_core::schema::ProjectConfig = ron::Options::default()
+        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+        .from_str(&src)
+        .expect("demo project file parses");
+    let entry = config.seat_inputs.iter().find(|e| e.seat.index() == 0).expect("the demo configures seat p1");
+    InputMap::resolve(Some(entry), catalog.prefabs["player_warrior"].components.controls, 0)
 }
 
 fn controller() -> CharacterController {
