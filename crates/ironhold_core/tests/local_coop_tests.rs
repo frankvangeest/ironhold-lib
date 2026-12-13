@@ -8690,17 +8690,22 @@ fn test_s1b1b_gamepad_none_stays_keyboard_only_with_a_connected_pad() {
     let mut app = setup_test_app();
     app.update();
     two_player_catalogs(&mut app, None);
-    insert_seat_inputs(&mut app, r#"(seat: "p1", gamepad: None), (seat: "p2")"#);
-    let _pad = support::connect_test_gamepad(&mut app);
+    // p1 opts out; p2 writes `gamepad: 1` (the first controller), the positive control: a controller IS bound for a seat that asks for one.
+    insert_seat_inputs(&mut app, r#"(seat: "p1", gamepad: None), (seat: "p2", gamepad: 1)"#);
+    let pad = support::connect_test_gamepad(&mut app);
     load_two_player_scene(&mut app);
-    for _ in 0..40 { app.update(); }
+    for _ in 0..40 {
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(50));
+        app.update();
+    }
     let keys = keys_by_slot(&mut app);
-    assert_eq!((keys[&0].2, keys[&1].2), (None, Some(1)));
+    assert_eq!((keys[&0].2, keys[&1].2), (None, Some(0)));
     let bound: std::collections::BTreeMap<u32, Option<Entity>> = {
         let mut q = app.world_mut().query::<(&PlayerSlot, &BoundGamepad)>();
         q.iter(app.world()).map(|(s, b)| (s.0, b.0)).collect()
     };
-    assert_eq!(bound[&0], None, "p1 wrote gamepad: None: no controller ever binds");
+    assert_eq!(bound[&1], Some(pad), "positive control: p2 asked for controller 1 and got it");
+    assert_eq!(bound[&0], None, "p1 wrote gamepad: None: no controller ever binds, although one is connected");
 }
 
 /// `components.target_range` reaches the player as the separate `TargetRange` component; a prefab that writes none gets the default 30.
@@ -8746,7 +8751,8 @@ fn test_s1b1b_a_pad_join_binds_the_pad_that_pressed_join() {
     let mut app = setup_test_app();
     app.update();
     grid_catalogs(&mut app);
-    insert_seat_inputs(&mut app, r#"(seat: "p3", forward: "KeyI", gamepad: 3)"#);
+    // The placed seats stay on the keyboard (`gamepad: None`), so the connected pad is unclaimed and the join may take it.
+    insert_seat_inputs(&mut app, r#"(seat: "p1", gamepad: None), (seat: "p2", gamepad: None), (seat: "p3", forward: "KeyI", gamepad: 3)"#);
     load_grid_scene_with_join_slots(&mut app, 2);
     let pad = support::connect_test_gamepad(&mut app);
     app.update();
