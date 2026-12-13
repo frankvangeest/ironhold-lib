@@ -196,10 +196,9 @@
     )),
     // Trimmed to 71 chars (ux-gamedesigner-reviewer review: room8's 82-char room_hint is the
     // longest verified-safe line in this project; the original 88-char draft risked clipping).
-    // Includes a short gamepad connect-order note: BoundGamepad (gamepad_player_binding_
-    // hardening.md) locks each player's pad the first time it's seen matching that player's
-    // gamepad_index seed, so on a real dual-controller playtest, connect P1's pad before P2's
-    // to match which seed (0 vs 1) each player was authored with.
+    // Includes a short gamepad connect-order note: each player's controller is locked the first time it is seen
+    // matching that seat's controller number, so on a real dual-controller playtest, connect P1's pad before P2's
+    // to match which controller (1 vs 2) each seat reads.
     Label((
       id: "controls_hint",
       text: "P1: WASD+Space+Shift | P2: Arrows+Enter+RShift | Pads: connect P1 first",
@@ -242,9 +241,9 @@
         (
           key: "KeyG",
           key_hint: "P1",
-          gamepad_key: "RightTrigger",  // pairs with player_p1_split's gamepad_index: 0
-          // (prefabs/prefabs.ron) — same pairing room3/room9's action_bar_p1 uses. Not "South" —
-          // that's this player's gamepad_jump default (schema/player.rs).
+          gamepad_key: "RightTrigger",  // fires from seat p1's controller (controller 1, the default)
+          // — same as room3/room9's action_bar_p1. Not "South" — that is the seat's
+          // gamepad_jump default.
           cost: (stat: "mana", amount: 20.0),
           do_actions: [
             ModifyStat(key: "{target}.health", delta: -10.0),
@@ -263,10 +262,8 @@
         (
           key: "KeyL",
           key_hint: "P2",
-          gamepad_key: "RightTrigger",  // pairs with player_p2_primitive_split_ring's
-          // gamepad_index: 1 (prefabs/prefabs.ron) — same pairing room3/room9's action_bar_p2
-          // uses. Proves gamepad_key_without_gamepad_index validation is satisfied for a
-          // primitive player prefab, not just a GLB one.
+          gamepad_key: "RightTrigger",  // fires from seat p2's controller (controller 2, the default)
+          // — same as room3/room9's action_bar_p2, on a primitive player body as well as a GLB one.
           cost: (stat: "mana", amount: 20.0),
           do_actions: [
             ModifyStat(key: "{target}.health", delta: -10.0),

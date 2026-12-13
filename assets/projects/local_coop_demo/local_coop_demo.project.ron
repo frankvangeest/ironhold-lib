@@ -31,4 +31,34 @@
     // player owns, so a pause button on a joined pad needs this (claimed-pad) map. Start is not one of the players' own
     // gamepad buttons. Any player pauses everyone (one clock). See docs/30_runtime_events_and_logic.md, "Pausing the game".
     global_claimed_gamepad_bindings: { "Start": "toggle_pause" },
+
+    // The keys and controller of each seat, written once here instead of on every player prefab. A player takes them from the
+    // entry of the seat it sits in (`seat: "p2"` on its scene entity), whichever prefab it is. Only keys that differ from the
+    // engine defaults are written (WASD, Space, ShiftLeft run, F interact); a key left out is the SAME default for every seat, so
+    // each extra seat writes its own `run`, `jump` and `target_next`. `gamepad:` is left out everywhere: it defaults to the seat
+    // number (p1 reads controller 1, p2 controller 2, ...), and the keyboard keeps working next to the controller.
+    //
+    // `strafe_mouse_button: None` on every seat: the engine default is the left mouse button, and in the shared rooms one click
+    // would put every seat into strafe mode together (and in room6/room8 p3 and p4 as well).
+    // `target_next` is not Tab (the default): browsers take Tab for focus. T, M, ; and numpad 8 give every seat its own key.
+    // Shared-camera rooms (main, room2) ignore the look keys on purpose: one camera cannot be turned by two players.
+    seat_inputs: [
+        // p1: WASD + Space + ShiftLeft are the defaults, nothing else to write for the movement.
+        (seat: "p1", strafe_mouse_button: None, target_next: "KeyT", look_left: "KeyZ", look_right: "KeyX"),
+        // p2: the arrow keys. Enter jumps and the right Shift runs, because Space and the left Shift belong to p1.
+        (seat: "p2",
+         forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
+         jump: "Enter", run: "ShiftRight", strafe_mouse_button: None,
+         target_next: "KeyM", look_left: "Comma", look_right: "Period"),
+        // p3: the IJKL cluster, U jumps, O runs. Used by room6 and by the hot join in room8 (a joiner reads this entry).
+        (seat: "p3",
+         forward: "KeyI", backward: "KeyK", left: "KeyJ", right: "KeyL",
+         jump: "KeyU", run: "KeyO", strafe_mouse_button: None,
+         target_next: "Semicolon", look_left: "KeyH", look_right: "KeyY"),
+        // p4: the numpad cluster, 0 jumps, 4 runs.
+        (seat: "p4",
+         forward: "Numpad5", backward: "Numpad2", left: "Numpad1", right: "Numpad3",
+         jump: "Numpad0", run: "Numpad4", strafe_mouse_button: None,
+         target_next: "Numpad8", look_left: "Numpad7", look_right: "Numpad9"),
+    ],
 )

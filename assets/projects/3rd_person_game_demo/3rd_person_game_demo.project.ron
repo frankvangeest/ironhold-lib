@@ -30,4 +30,12 @@
         "KeyP": "toggle_pause",  // a second pause key: a browser can swallow Escape in fullscreen
         // "KeyI" removed — inventory is now wired via the action bar slot (key: "i").
     },
+
+    // The player's keys and controller: only what differs from the defaults (WASD, Space, controller 1) is written.
+    seat_inputs: [
+        // "Tab" is intercepted by browsers for focus management; KeyT is reliable and won't fight the browser.
+        // Controller 1 is the default for seat p1: stick movement and camera, A jump, B run, X interact, Y target, and the action
+        // bar's D-pad potion slots (6/7). Menus, the bag, pause and the shop buttons stay keyboard/mouse.
+        (seat: "p1", target_next: "KeyT"),
+    ],
 )

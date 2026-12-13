@@ -331,7 +331,7 @@
       ],
     ),
 
-    // Player 1 — WASD + Space + Left Shift to run. The co-op camera LAYOUT (here: one shared
+    // Player 1's character. Its keys (WASD + Space + Left Shift to run) belong to seat p1, written in the project's `seat_inputs:`. The co-op camera LAYOUT (here: one shared
     // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
     // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
     // for the shared camera the tuning comes from the player in seat p1 (the scene entity's `seat:`).
@@ -354,29 +354,6 @@
           max_radius:     28.0,
           orbit_button:   "Right",
         ),
-        inputs: (
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          // One shared mouse — mouse-driven strafe/rotate is a single-player convenience
-          // that would conflict between two keyboard players, so it's disabled here.
-          strafe_mouse_button: None,
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          // bindings above keep working alongside the pad (input is additive), nothing to remove.
-          // jump/run/interact/target_next default to South/East/West/North (Xbox A/B/X/Y) —
-          // no other fields needed unless rebinding (see docs/20_data_formats.md's InputMap
-          // table). Interact (West/Square) fires the nearer test box (entity.interacted:interact_test_prop or _02) in room2
-          // exactly like the keyboard "KeyF" default does, even with player_p2 present (interact
-          // now works per-player in local co-op — see docs/20's "player" tag section).
-          // IMPORTANT: no look_left/look_right here (or on player_p2 below) — this is a Shared-layout
-          // scene, where the shared PartyOrbitCamera is shared across all players. There's no single per-player
-          // owner to attribute a look binding to, so per-player keyboard camera look only applies
-          // to real split-screen scenes (see player_p1_split etc. below). See
-          // planning/features/done/per_player_camera_look_controls.md.
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -393,17 +370,6 @@
       animation_policy: "prefabs/animation/player_locomotion.ron",
       components: (
         tags: ["player"],
-        inputs: (
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          // No look_left/look_right here either — see player_p1's "IMPORTANT" comment above.
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -472,38 +438,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          gamepad_index: 0,  // pad 0, alongside a P2 on pad 1 — see player_p2_split's inputs
-          // comment. The keyboard bindings above keep working alongside it (input is additive,
-          // not a replacement). Pairs with action_bar_p1's gamepad_key in room3.scene.ron to make
-          // that action bar fire from this pad too (see gamepad_action_bar_slots.md).
-          // This is a one-time seed, not a live slot: this player locks onto whichever pad
-          // resolves to "0" the first time one is connected, then keeps that exact controller for
-          // the rest of the session — unplugging/replugging any *other* pad never reassigns it.
-          // See "How a controller gets assigned to a player" in docs/20_data_formats.md.
-          // Phase 1 (per_player_split_screen_targeting.md) playtest aid: explicit override of
-          // InputMap's "Tab" default — Tab is intercepted by browsers for focus navigation in
-          // WASM builds (see the InputMap field table in docs/20_data_formats.md), so it would
-          // silently fail to cycle this player's target in the exact browser playtest meant to
-          // confirm this feature. Also deliberately distinct from player 2's key below.
-          target_next: "KeyT",
-          // per_player_camera_look_controls.md playtest aid: since split-screen disables mouse
-          // orbit (`orbit_button: "None"` above), these are this player's only way to rotate
-          // their own camera. Z/X sit right under WASD.
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-          // Pitch is also supported (same mechanism) but left unbound in this demo to keep the
-          // new-key count low. Uncomment to try it — clamped to `min_pitch`/`max_pitch` above:
-          // look_up:   "KeyC",
-          // look_down: "KeyV",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -552,27 +486,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          gamepad_index: 1,  // pad 1, alongside a P1 on pad 0 — see player_p1_split's inputs
-          // comment. The keyboard bindings above keep working alongside it (input is additive,
-          // not a replacement). Pairs with action_bar_p2's gamepad_key in room3.scene.ron to make
-          // that action bar fire from this pad too (see gamepad_action_bar_slots.md).
-          // Phase 1 (per_player_split_screen_targeting.md) playtest aid: deliberately distinct
-          // from player 1's "Tab" above (both defaulting to "Tab" would make both players
-          // Tab-cycle in lockstep on a single keyboard press, masking the per-player fix).
-          target_next: "KeyM",
-          // per_player_camera_look_controls.md playtest aid: Comma/Period sit right beside the
-          // arrow cluster on a standard layout, next to this player's own RShift run key.
-          look_left:  "Comma",
-          look_right: "Period",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -611,18 +524,6 @@
           // are disabled above.
           character_rotate_button: None,
         )),
-        inputs: (
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -654,18 +555,6 @@
           // are disabled above.
           character_rotate_button: None,
         )),
-        inputs: (
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          look_left:  "Comma",
-          look_right: "Period",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -703,18 +592,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -744,18 +621,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-        ),
-        inputs: (
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          look_left:  "Comma",
-          look_right: "Period",
         ),
         movement: (
           walk_speed: 5.0,
@@ -795,19 +660,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          // above keep working alongside it (input is additive, not a replacement)
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -839,18 +691,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          look_left:  "Comma",
-          look_right: "Period",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -858,8 +698,8 @@
       ),
     ),
 
-    // Player 3 — IJKL + U to jump + O to run. U/O sit directly above I/L, keeping the whole
-    // scheme one contiguous cluster (confirmed during UX review of the Stage 6 plan).
+    // Player 3's character. Its keys (IJKL + U to jump + O to run) belong to seat p3, written in the project's `seat_inputs:`;
+    // U/O sit directly above I/L, keeping the whole scheme one contiguous cluster.
     "player_p3_grid": (
       kind: Actor,
       model: "character_male",
@@ -882,18 +722,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          gamepad_index: 2,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "KeyI",
-          backward:     "KeyK",
-          left:         "KeyJ",
-          right:        "KeyL",
-          jump:         "KeyU",
-          run:          "KeyO",
-          strafe_mouse_button: None,
-          look_left:  "KeyH",
-          look_right: "KeyY",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -901,9 +729,9 @@
       ),
     ),
 
-    // Player 4 — Numpad. Deliberately the LOWER half of the numpad (5/2/1/3 + 0 + 4), not the
-    // more common 8/4/6/2 cluster — 8-and-2-with-5-in-the-middle was found uncomfortable to
-    // play (Frank, during Stage 6 planning).
+    // Player 4's character. Its keys (the numpad: 5/2/1/3 + 0 + 4) belong to seat p4, written in the project's `seat_inputs:`; the
+    // LOWER half of the numpad on purpose, not the more common 8/4/6/2 cluster (8-and-2-with-5-in-the-middle was found
+    // uncomfortable to play).
     "player_p4_grid": (
       kind: Actor,
       model: "character_female",
@@ -925,18 +753,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-        ),
-        inputs: (
-          gamepad_index: 3,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "Numpad5",
-          backward:     "Numpad2",
-          left:         "Numpad1",
-          right:        "Numpad3",
-          jump:         "Numpad0",
-          run:          "Numpad4",
-          strafe_mouse_button: None,
-          look_left:  "Numpad7",
-          look_right: "Numpad9",
         ),
         movement: (
           walk_speed: 5.0,
@@ -1038,16 +854,6 @@
           // are disabled above.
           character_rotate_button: None,
         ),
-        inputs: (
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-        ),
       ),
       primitive: (
         radius: 0.4,
@@ -1099,16 +905,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-        ),
-        inputs: (
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
         ),
       ),
       primitive: (
@@ -1238,8 +1034,8 @@
     ),
 
     // player_model_source_unification.md v2's primitive-bodied P2 for room10 — mirrors
-    // player_p2_split's input wiring exactly (gamepad_index: 1, KeyM/Comma/Period,
-    // Arrows+Enter+RShift; own_viewport_only comes from room10's `screen_layout`, a scene field)
+    // player_p2_split's setup exactly (the same seat p2 and its keys: Arrows+Enter+RShift, KeyM/Comma/Period, controller 2;
+    // own_viewport_only comes from room10's `screen_layout`, a scene field)
     // so the two prefabs differ ONLY in body construction,
     // proving room10's "same targeting, same action bar, same per-player mana — only the body
     // differs" claim rather than asserting it. walk_speed/run_speed match player_p2_split's
@@ -1298,20 +1094,6 @@
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
-        ),
-        inputs: (
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          gamepad_index: 1,  // one-time seed, locks to a controller once resolved — see
-          // player_p1_split's inputs comment.
-          target_next: "KeyM",
-          look_left:  "Comma",
-          look_right: "Period",
         ),
         movement: (
           walk_speed: 5.0,
@@ -1405,18 +1187,6 @@
           // with Digit1's blended switch away (ux-gamedesigner-reviewer finding).
           transition: (duration_secs: 0.5, ease: EaseInOut),
         )),
-        inputs: (
-          gamepad_index: 0,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "KeyW",
-          backward:     "KeyS",
-          left:         "KeyA",
-          right:        "KeyD",
-          jump:         "Space",
-          run:          "ShiftLeft",
-          strafe_mouse_button: None,
-          look_left:  "KeyZ",
-          look_right: "KeyX",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,
@@ -1441,18 +1211,6 @@
           orbit_button:   "None",
           character_rotate_button: None,
         )),
-        inputs: (
-          gamepad_index: 1,  // one-time seed: locks to this controller once it resolves; the keyboard keeps working alongside it (input is additive)
-          forward:      "ArrowUp",
-          backward:     "ArrowDown",
-          left:         "ArrowLeft",
-          right:        "ArrowRight",
-          jump:         "Enter",
-          run:          "ShiftRight",
-          strafe_mouse_button: None,
-          look_left:  "Comma",
-          look_right: "Period",
-        ),
         movement: (
           walk_speed: 5.0,
           run_speed: 8.5,

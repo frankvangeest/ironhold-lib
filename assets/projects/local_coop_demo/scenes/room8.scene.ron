@@ -32,7 +32,8 @@
   max_view_box: (-20.0, -20.0, 20.0, 20.0),
 
   // Seats p1/p2 are already scene-authored below; seats p3/p4 are hot-join-only — the same
-  // IJKL/Numpad prefabs room6 spawns statically at load, reused here as join-time prefabs.
+  // prefabs room6 spawns statically at load, reused here as join-time prefabs. A joiner takes its keys from
+  // the entry of its seat in the project's seat_inputs (p3: IJKL, p4: numpad), not from the prefab.
   join_prefab_keys: [None, None, "player_p3_grid", "player_p4_grid"],
 
   // "G" (not "J" — KeyJ is already P3's own left key once they've joined; binding
@@ -47,7 +48,7 @@
   // claimed by any live player, so an already-joined player's own South-button jump is unaffected.
   // Verified during implementation: joining via gamepad binds that exact pad directly to the new
   // player — it does NOT disable their join
-  // prefab's keyboard scheme (gamepad input is added on top of the keyboard, never a replacement)
+  // seat's keys (gamepad input is added on top of the keyboard, never a replacement)
   // — so a gamepad-joined P3/P4 can freely mix IJKL/Numpad and the pad. The pad only binds to
   // whichever seat that same press joins — pressing G still joins via keyboard-only, with no pad
   // attached.
