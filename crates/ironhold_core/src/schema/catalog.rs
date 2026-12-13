@@ -1430,7 +1430,7 @@ impl Default for PrefabComponents {
         Self {
             tags: Vec::new(),
             movement: MovementConfig::default(),
-            sounds: HashMap::new(),
+            sounds: HashMap::new(), // det: lookup-only
             npc: None,
             controls: ControlScheme::default(),
             target_range: default_target_range(),
