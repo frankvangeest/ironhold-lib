@@ -9,8 +9,7 @@
 <!-- b:1530.rule -->
 <!-- b:1530.ref -->
 
-**Gamepad routing (post-`gamepad_player_binding_hardening.md`)** — `InputMap.gamepad_index` (resolved from the seat's 1-based `gamepad:` in `seat_inputs`, default the seat's own number):
-Option<usize>` lets a player prefab bind to a specific gamepad *in addition to* the keyboard
+**Gamepad routing (post-`gamepad_player_binding_hardening.md`)** — `InputMap.gamepad_index: Option<usize>` (resolved from the seat's 1-based `gamepad:` in `seat_inputs`, default the seat's own number) lets a seat's player bind to a specific gamepad *in addition to* the keyboard
 (additive, not a replacement — see the doc comment on the field itself), but it is only ever read
 as a **one-time seed**, never a live positional lookup. `BoundGamepad(pub Option<Entity>)`
 (`capabilities/player.rs`) is the actual source of truth every gamepad-consuming system reads:
