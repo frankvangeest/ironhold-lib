@@ -5,8 +5,8 @@
     prefab_catalog: "prefabs/prefabs.ron",
     state_machine_path: "logic/state_machine.ron",
     seat_inputs: [
-        (seat: "p1", target_next: "KeyT"),
-        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", look_left: "Comma", look_right: "Period"),
-        (seat: "p3", forward: "KeyI", backward: "KeyK", left: "KeyN", right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon"),
+        (seat: "p1", target_next: "KeyT", strafe_mouse_button: None, gamepad: None),
+        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", look_left: "Comma", look_right: "Period", strafe_mouse_button: None, gamepad: None),
+        (seat: "p3", forward: "KeyI", backward: "KeyK", left: "KeyN", right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon", strafe_mouse_button: None),
     ],
 )

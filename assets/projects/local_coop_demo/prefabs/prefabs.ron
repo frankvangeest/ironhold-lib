@@ -361,7 +361,7 @@
       ),
     ),
 
-    // Player 2 — arrow keys + Enter to jump + Right Shift to run.
+    // Player 2's character. Its keys (arrow keys + Enter to jump + Right Shift to run) belong to seat p2, written in the project's `seat_inputs:`.
     // `camera` omitted: with a shared camera only player_p1's camera tuning is read.
     "player_p2": (
       kind: Actor,
@@ -1158,8 +1158,8 @@
       ],
     ),
 
-    // Room 11 players — same input schemes as player_p1_split_h/player_p2_split_h (WASD+Space+
-    // LShift+KeyZ/KeyX look for P1, Arrows+Enter+RShift+Comma/Period look for P2), migrated
+    // Room 11 players — the same characters as player_p1_split_h/player_p2_split_h (their keys are the seats' keys, in the project's
+    // `seat_inputs:`: WASD+Space+LShift+KeyZ/KeyX look for p1, Arrows+Enter+RShift+Comma/Period look for p2), migrated
     // camera_mode: syntax (this is a brand-new room, so it follows room4's precedent rather
     // than the legacy `camera:` rooms); the layout is room11's `screen_layout` scene field. P1's
     // camera_mode is the one Action::SetCameraMode retargets — see room11.scene.ron's

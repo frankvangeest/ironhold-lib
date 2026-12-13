@@ -4,8 +4,8 @@
 
   // player_model_source_unification.md v2 playtest aid: room9's own-viewport-only ring setup
   // (the same player_p1_split / player_p2_split prefabs as room3, plus `own_viewport_only` in the scene), except P2's body is now
-  // player_p2_primitive_split_ring — a composed steel/silver primitive body with the exact same
-  // input wiring as player_p2_split. Proves a primitive-bodied player participates in every
+  // player_p2_primitive_split_ring — a composed steel/silver primitive body for the same seat p2
+  // (the same keys and controller as player_p2_split, they belong to the seat). Proves a primitive-bodied player participates in every
   // per-player mechanic (targeting, own-viewport ring, action bar, mana pool) exactly like a GLB
   // player does — only the body construction differs.
   show_nameplates: true,
@@ -88,7 +88,7 @@
       ),
     ),
 
-    // Primitive half — same targeting/gamepad/look wiring as player_p2_split, different
+    // Primitive half — same seat p2 (so the same targeting/controller/look keys) as player_p2_split, different
     // body construction only. See prefabs.ron's comment for the parity reasoning.
     (
       id: "player_02",

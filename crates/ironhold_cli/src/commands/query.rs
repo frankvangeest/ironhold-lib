@@ -127,11 +127,11 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
     use ironhold_core::schema::player::BindingSource;
     let source_text = |field: &str, set: bool| -> String {
         match inputs.sources.get(field) {
-            Some(BindingSource::Authored) => "authored".to_string(),
+            Some(BindingSource::Authored) => "seat_inputs".to_string(),
             Some(BindingSource::Scheme(scheme)) => format!("scheme:{scheme:?}"),
             Some(BindingSource::Default) => "default".to_string(),
             // Fields the schemes never touch (the `look_*` keys) are authored when set.
-            None => if set { "authored".to_string() } else { "default".to_string() },
+            None => if set { "seat_inputs".to_string() } else { "default".to_string() },
         }
     };
     let key = |v: &Option<String>| v.clone().unwrap_or_else(|| "(unbound)".to_string());
@@ -159,6 +159,7 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
 }
 
 fn query_bindings(project_dir: &Path, mode: &OutputMode) -> Result<(), Box<dyn std::error::Error>> {
+    use super::validate::{fsm_actions, player_spawns, scene_seat_uses};
     use ironhold_core::schema::player::{ControlScheme, InputMap};
     let paths = resolve_catalog_paths(project_dir);
     let path = paths.prefab_catalog;
@@ -167,44 +168,48 @@ fn query_bindings(project_dir: &Path, mode: &OutputMode) -> Result<(), Box<dyn s
     })?;
     catalog.validate().map_err(|e| format!("{path}: {e}"))?;
     let config: Option<ProjectConfig> = find_project_ron(project_dir).and_then(|name| silent_parse(project_dir, &name));
-    let entries: Vec<ironhold_core::schema::player::SeatInputsDef> = config.map(|c| c.seat_inputs).unwrap_or_default();
 
-    // The control schemes the project's player prefabs use (the role mapping of a seat's keys), with the prefabs that use each.
-    let mut schemes: Vec<(ControlScheme, Vec<&String>)> = Vec::new();
-    let mut player_keys: Vec<&String> = catalog.prefabs.iter().filter(|(_, d)| d.is_player()).map(|(k, _)| k).collect();
-    player_keys.sort();
-    for key in &player_keys {
-        let controls = catalog.prefabs[*key].components.controls;
-        match schemes.iter_mut().find(|(c, _)| *c == controls) {
-            Some((_, keys)) => keys.push(key),
-            None => schemes.push((controls, vec![key])),
+    // The seats the project actually uses: every scene's placed players, join slots and `Spawn`s of player prefabs (`validate` reads the same data).
+    let scenes: Vec<(String, GameSceneV2)> = glob_dir(project_dir, "scenes", ".scene.ron")
+        .into_iter()
+        .filter_map(|p| {
+            let rel_path = rel(project_dir, &p);
+            silent_parse::<GameSceneV2>(project_dir, &rel_path).map(|s| (rel_path, s))
+        })
+        .collect();
+    let actions: Vec<(String, Action)> = silent_parse::<StateMachineAsset>(project_dir, &paths.state_machine_path)
+        .map(|fsm| fsm_actions(&fsm).into_iter().map(|a| (paths.state_machine_path.clone(), a)).collect())
+        .unwrap_or_default();
+    let spawns = player_spawns(&actions, &catalog);
+    // (slot, controls) -> the prefabs placed in that seat with that scheme, and the resolved inputs.
+    let mut blocks: std::collections::BTreeMap<(u32, bool), (Vec<String>, InputMap, bool)> = std::collections::BTreeMap::new();
+    let mut highest = 0u32;
+    for (_, scene) in &scenes {
+        for u in scene_seat_uses(scene, &catalog, &spawns, config.as_ref()) {
+            highest = highest.max(u.slot);
+            let first_person = u.controls == ControlScheme::FirstPerson;
+            let block = blocks.entry((u.slot, first_person)).or_insert_with(|| (Vec::new(), u.inputs.clone(), u.has_entry));
+            if !block.0.contains(&u.prefab_key) {
+                block.0.push(u.prefab_key.clone());
+            }
         }
     }
-    if schemes.is_empty() {
-        schemes.push((ControlScheme::ThirdPerson, Vec::new()));
-    }
-    // One block per seat entry (p1 with the defaults when the project writes none), per scheme.
-    let mut seats: Vec<(u32, Option<&ironhold_core::schema::player::SeatInputsDef>)> = entries.iter().map(|e| (e.seat.index(), Some(e))).collect();
-    if seats.is_empty() {
-        seats.push((0, None));
-    }
-    seats.sort_by_key(|(slot, _)| *slot);
-
-    let mut blocks = Vec::new();
-    for (slot, entry) in &seats {
-        for (controls, prefabs) in &schemes {
-            blocks.push((*slot, *controls, prefabs.clone(), InputMap::resolve(*entry, *controls, *slot), entry.is_some()));
+    // Seat p1 up to the highest seat used is always shown; a seat nobody uses (or no entry) shows the defaults.
+    for slot in 0..=highest {
+        if !blocks.keys().any(|(s, _)| *s == slot) {
+            let entry = config.as_ref().and_then(|c| c.seat_inputs.iter().find(|e| e.seat.index() == slot));
+            blocks.insert((slot, false), (Vec::new(), InputMap::resolve(entry, ControlScheme::ThirdPerson, slot), entry.is_some()));
         }
     }
 
     if mode.json {
         let items: Vec<_> = blocks
             .iter()
-            .map(|(slot, controls, prefabs, inputs, has_entry)| {
+            .map(|((slot, first_person), (prefabs, inputs, has_entry))| {
                 serde_json::json!({
                     "seat": ironhold_core::schema::seat_name(*slot),
                     "has_entry": has_entry,
-                    "controls": format!("{controls:?}"),
+                    "controls": if *first_person { "FirstPerson" } else { "ThirdPerson" },
                     "prefabs": prefabs,
                     "bindings": binding_rows(inputs).into_iter().map(|(field, value, source)| {
                         serde_json::json!({ "field": field, "key": value, "source": source })
@@ -216,12 +221,13 @@ fn query_bindings(project_dir: &Path, mode: &OutputMode) -> Result<(), Box<dyn s
         return Ok(());
     }
 
-    println!("Bindings: {} ({} seats, {} player prefabs)", project_dir.display(), seats.len(), player_keys.len());
-    for (slot, controls, prefabs, inputs, has_entry) in &blocks {
+    println!("Bindings: {} ({} seats)", project_dir.display(), highest + 1);
+    for ((slot, first_person), (prefabs, inputs, has_entry)) in &blocks {
         println!();
-        let used_by = if prefabs.is_empty() { "no player prefab".to_string() } else { prefabs.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ") };
+        let controls = if *first_person { "FirstPerson" } else { "ThirdPerson" };
+        let used_by = if prefabs.is_empty() { "no player placed".to_string() } else { prefabs.join(", ") };
         let entry_note = if *has_entry { "" } else { ", no seat_inputs entry: defaults" };
-        println!("  seat {}  (controls: {controls:?}, used by {used_by}{entry_note})", ironhold_core::schema::seat_name(*slot));
+        println!("  seat {}  (controls: {controls}, used by {used_by}{entry_note})", ironhold_core::schema::seat_name(*slot));
         for (field, value, source) in binding_rows(inputs) {
             println!("    {field:<22} {value:<14} {source}");
         }

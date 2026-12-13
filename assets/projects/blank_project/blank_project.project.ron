@@ -23,6 +23,7 @@
     // seat_inputs: [
     //     (seat: "p2",
     //      forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM"),    // controller 2 by default; `gamepad: None` = keyboard only
+    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM",    // controller 2 by default; `gamepad: None` = keyboard only
+    //      strafe_mouse_button: None),   // the left mouse button strafes by default: with two players one click would strafe both
     // ],
 )
