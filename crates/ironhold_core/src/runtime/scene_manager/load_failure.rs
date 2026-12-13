@@ -114,6 +114,14 @@ pub enum HintCase {
     PlayerIndexMovedToSeat,
     /// `owner_player:` on an `ActionBar`, `CameraShake` or `SetCameraMode` (renamed `seat:`).
     OwnerPlayerRenamedToSeat,
+    /// `inputs:` on a player prefab (keys and controller moved to the project's `seat_inputs:`, the scheme to `components.controls`).
+    PrefabInputsMovedToSeatInputs,
+    /// `controls:` inside a `seat_inputs:` entry (a trait of the character: `components.controls`).
+    SeatControlsBelongsToPrefab,
+    /// `gamepad_index:` inside a `seat_inputs:` entry (renamed `gamepad:`, counted from 1).
+    SeatGamepadIndexRenamed,
+    /// `target_range:` inside a `seat_inputs:` entry (moved to the prefab).
+    SeatTargetRangeMovedToPrefab,
 }
 
 pub struct Hint {
@@ -167,6 +175,26 @@ pub const HINTS: &[Hint] = &[
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {
+        case: HintCase::PrefabInputsMovedToSeatInputs,
+        text: "keys and controller now live in the project's seat_inputs: [(seat: \"p1\", ..)]; the control scheme is components.controls. gamepad_index: 0 is now gamepad: 1 (controllers count from 1; the seat's own number is the default). Only the first prefab is reported; search prefabs.ron for \"inputs:\"",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::SeatControlsBelongsToPrefab,
+        text: "the control scheme belongs to the character: write components.controls on the prefab",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::SeatGamepadIndexRenamed,
+        text: "renamed gamepad:, counted from 1 (gamepad_index: 0 is gamepad: 1); leave it out for the seat's own number",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::SeatTargetRangeMovedToPrefab,
+        text: "target_range moved to the prefab: components.target_range",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
         case: HintCase::SplitPartyOnScene,
         text: "split / party are not scene fields: write screen_layout: Split(...) or Shared(...) at the top level of the scene instead",
         docs: "docs/20_data_formats.md, Camera layout (screen_layout)",
@@ -213,6 +241,10 @@ pub const SEAT_HINTS: &[(&str, &str, HintCase)] = &[
     ("owner_player", "ActionBarDef", HintCase::OwnerPlayerRenamedToSeat),
     ("owner_player", "CameraShake", HintCase::OwnerPlayerRenamedToSeat),
     ("owner_player", "SetCameraMode", HintCase::OwnerPlayerRenamedToSeat),
+    ("inputs", "PrefabComponents", HintCase::PrefabInputsMovedToSeatInputs),
+    ("controls", "SeatInputsDef", HintCase::SeatControlsBelongsToPrefab),
+    ("gamepad_index", "SeatInputsDef", HintCase::SeatGamepadIndexRenamed),
+    ("target_range", "SeatInputsDef", HintCase::SeatTargetRangeMovedToPrefab),
 ];
 
 pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
@@ -716,6 +748,10 @@ mod tests {
             HintCase::SplitPartyOnScene,
             HintCase::PlayerIndexMovedToSeat,
             HintCase::OwnerPlayerRenamedToSeat,
+            HintCase::PrefabInputsMovedToSeatInputs,
+            HintCase::SeatControlsBelongsToPrefab,
+            HintCase::SeatGamepadIndexRenamed,
+            HintCase::SeatTargetRangeMovedToPrefab,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -789,18 +825,43 @@ mod tests {
         assert!(removed_field_hint("scene", "player_index", Some("ActionBarDef")).is_none());
     }
 
-    /// The seat hints are keyed on `outer` alone (any file kind), so no `outer` may appear twice in the table or collide with a split/party key.
+    /// The seat hints are keyed on `(found, outer)` in any file kind, so no pair may appear twice. `PrefabComponents` is also the `outer` of the split/party hint:
+    /// the two never clash because their `found` fields differ (a test pins that `split` on `PrefabComponents` still gets its own hint).
     #[test]
-    fn the_seat_hint_outer_names_are_unique() {
+    fn the_seat_hint_keys_are_unique() {
         for (i, (found, outer, _)) in SEAT_HINTS.iter().enumerate() {
             for (found2, outer2, _) in &SEAT_HINTS[i + 1..] {
                 assert!(outer != outer2 || found != found2, "({found}, {outer}) is listed twice");
             }
-            assert!(!["PrefabComponents", "CameraConfig", "GameSceneV2"].contains(outer), "{outer} is a split/party key");
+            assert!(!matches!(*found, "split" | "party"), "({found}, {outer}) steals a split/party key");
         }
-        // Each `outer` maps to one hint case.
-        for (_, outer, case) in SEAT_HINTS {
-            assert!(SEAT_HINTS.iter().filter(|(_, o, _)| o == outer).all(|(_, _, c)| c == case), "{outer} maps to two hints");
+        // The split/party hints on the same struct still match after the `inputs` row was added.
+        assert!(removed_field_hint("prefab_catalog", "split", Some("PrefabComponents")).unwrap().contains("split / party moved to the scene"));
+        assert!(removed_field_hint("prefab_catalog", "inputs", Some("PrefabComponents")).unwrap().contains("seat_inputs"));
+    }
+
+    /// Real RON, parsed by the real types: each removed input field reports the `outer` the table keys on and gets its own hint.
+    #[test]
+    fn the_removed_input_fields_get_their_hints_from_the_real_parse_error() {
+        use crate::schema::{catalog::PrefabCatalog, ProjectConfig};
+        let cases: Vec<(String, Option<String>, &str)> = {
+            let (f1, o1) = no_such_field::<PrefabCatalog>("(schema_version: 1, prefabs: {\"p\": (kind: Actor, components: (tags: [\"player\"], inputs: (forward: \"KeyW\")))})");
+            let p = |field: &str| no_such_field::<ProjectConfig>(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [(seat: \"p1\", {field})])"));
+            let (f2, o2) = p("controls: FirstPerson");
+            let (f3, o3) = p("gamepad_index: 0");
+            let (f4, o4) = p("target_range: 20.0");
+            vec![
+                (f1, o1, "keys and controller now live in the project's seat_inputs"),
+                (f2, o2, "write components.controls on the prefab"),
+                (f3, o3, "renamed gamepad:, counted from 1"),
+                (f4, o4, "components.target_range"),
+            ]
+        };
+        for (found, outer, text) in cases {
+            for kind in ["", "prefab_catalog", "scene", "state_machine_path"] {
+                let hint = removed_field_hint(kind, &found, outer.as_deref()).unwrap_or_else(|| panic!("no hint for {found} in {outer:?} ({kind})"));
+                assert!(hint.contains(text) && hint.is_ascii(), "{hint}");
+            }
         }
     }
 

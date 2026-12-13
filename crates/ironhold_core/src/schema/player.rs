@@ -1029,3 +1029,75 @@ fn default_priority() -> i32 {
 fn default_looping() -> bool {
     true
 }
+
+#[cfg(test)]
+mod seat_inputs_tests {
+    use super::*;
+    use crate::schema::ProjectConfig;
+
+    fn config(seat_inputs: &str) -> Result<ProjectConfig, ron::error::SpannedError> {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [{seat_inputs}])"))
+    }
+
+    fn entry(text: &str) -> SeatInputsDef {
+        config(text).expect("seat_inputs parses").seat_inputs.remove(0)
+    }
+
+    #[test]
+    fn gamepad_is_three_state_and_one_based() {
+        assert_eq!(entry(r#"(seat: "p1")"#).gamepad, None, "left out: the seat's own number");
+        assert_eq!(entry(r#"(seat: "p1", gamepad: None)"#).gamepad, Some(None), "written None: keyboard only");
+        assert_eq!(entry(r#"(seat: "p1", gamepad: 2)"#).gamepad.flatten().map(|n| n.get()), Some(2));
+        let err = config(r#"(seat: "p1", gamepad: 0)"#).unwrap_err().to_string();
+        assert!(err.contains("controllers count from 1: write gamepad: 1 for the first controller, or None for keyboard only"), "{err}");
+    }
+
+    #[test]
+    fn two_entries_for_one_seat_are_a_parse_error() {
+        let err = config(r#"(seat: "p2"), (seat: "p2", jump: "Enter")"#).unwrap_err().to_string();
+        assert!(err.contains("seat p2 has two entries in seat_inputs; keep one entry per seat"), "{err}");
+        assert!(config(r#"(seat: "p1"), (seat: "p2")"#).is_ok());
+    }
+
+    #[test]
+    fn a_seat_reads_its_own_entry_and_the_controller_defaults_to_the_seat_number() {
+        let p2 = entry(r#"(seat: "p2", forward: "ArrowUp", run: "ShiftRight")"#);
+        let on_p2 = InputMap::resolve(Some(&p2), ControlScheme::ThirdPerson, 1);
+        assert_eq!(on_p2.forward.as_deref(), Some("ArrowUp"));
+        assert_eq!(on_p2.run.as_deref(), Some("ShiftRight"));
+        assert_eq!(on_p2.jump.as_deref(), Some("Space"), "a key left out is the engine default");
+        assert_eq!(on_p2.gamepad_index, Some(1), "no gamepad: written, seat p2 reads controller 2 (index 1)");
+        let none = InputMap::resolve(None, ControlScheme::ThirdPerson, 0);
+        assert_eq!(none.forward.as_deref(), Some("KeyW"));
+        assert_eq!(none.gamepad_index, Some(0), "a seat with no entry still seeds its own controller");
+        let keyboard = entry(r#"(seat: "p1", gamepad: None)"#);
+        assert_eq!(InputMap::resolve(Some(&keyboard), ControlScheme::ThirdPerson, 0).gamepad_index, None);
+        let second = entry(r#"(seat: "p1", gamepad: 2)"#);
+        assert_eq!(InputMap::resolve(Some(&second), ControlScheme::ThirdPerson, 0).gamepad_index, Some(1));
+        assert_eq!(InputMap::default().gamepad_index, None, "InputMap::default() is the engine keys with no controller");
+    }
+
+    /// One seat entry gives the right sideways keys for both schemes (Decision 4: the scheme remaps roles, not keys).
+    #[test]
+    fn the_scheme_remaps_the_sideways_roles_not_the_keys() {
+        let e = entry(r#"(seat: "p2", left: "ArrowLeft", right: "ArrowRight")"#);
+        let third = InputMap::resolve(Some(&e), ControlScheme::ThirdPerson, 1);
+        assert_eq!((third.left.as_deref(), third.right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "third person turns with them");
+        assert_eq!((third.strafe_left.as_deref(), third.strafe_right.as_deref()), (None, None));
+        let first = InputMap::resolve(Some(&e), ControlScheme::FirstPerson, 1);
+        assert_eq!((first.strafe_left.as_deref(), first.strafe_right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "first person strafes with them");
+        assert_eq!((first.left.as_deref(), first.right.as_deref()), (None, None), "and has no turn keys");
+        assert_eq!(first.run_mode, RunMode::Hold);
+        assert_eq!(first.strafe_mouse_button, None);
+        // No entry: the scheme's own defaults (what first_person_starter does today).
+        let plain = InputMap::resolve(None, ControlScheme::FirstPerson, 0);
+        assert_eq!((plain.strafe_left.as_deref(), plain.strafe_right.as_deref(), plain.left.as_deref()), (Some("KeyA"), Some("KeyD"), None));
+        // A seat that also writes strafe keys keeps left/right as turn keys (the written ones, else the default A and D).
+        let both = entry(r#"(seat: "p1", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
+        let first = InputMap::resolve(Some(&both), ControlScheme::FirstPerson, 0);
+        assert_eq!((first.left.as_deref(), first.right.as_deref()), (Some("KeyA"), Some("KeyD")), "A and D then turn");
+        assert_eq!((first.strafe_left.as_deref(), first.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")));
+    }
+}
