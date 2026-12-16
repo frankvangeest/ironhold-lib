@@ -247,6 +247,13 @@ pub struct ProjectConfig {
     #[serde(default)]
     pub player_inventory: PlayerInventoryDef,
 
+    /// The keys and the controller of each seat, one entry per seat: `seat_inputs: [(seat: "p1", target_next: "KeyT"), (seat: "p2", forward: "ArrowUp", ..)]`.
+    /// A player takes them from the entry of the seat it sits in, whichever prefab it is. A key left out is the engine default (the same default for every seat,
+    /// so an extra seat writes its own `run` and `target_next`); `gamepad:` counts controllers from 1 and defaults to the seat number. Seat p1 without an
+    /// entry takes the defaults; a seat p2 to p4 that is used needs an entry (`ironhold validate`: `seat_unconfigured`). Two entries for one seat are a parse error.
+    #[serde(default, deserialize_with = "crate::schema::player::deserialize_seat_inputs")]
+    pub seat_inputs: Vec<crate::schema::player::SeatInputsDef>,
+
     /// Visual style for floating damage/heal popups shown by `Action::ShowDamagePopup`.
     /// Omit to use the built-in defaults (22 px font, 1.2 s duration, 1.5 m/s rise).
     #[serde(default)]

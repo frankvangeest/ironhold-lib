@@ -342,7 +342,9 @@ pub fn action_executor_system(
                 if let (Some(pc), Some(wanted)) = (player_config.as_mut(), player_slot) {
                     spawn_params.player_slots.reserve(wanted);
                     scene_state.player_inventory.player_spawn_id = Some(spawn_id.clone());
-                    pc.slot = wanted;
+                    if super::seat_inputs::seat_player(pc, wanted, super::seat_inputs::SeatFill::Placed, &spawn_params.seat_inputs) {
+                        warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("Action::Spawn '{}'", spawn_id), wanted));
+                    }
                 }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
@@ -1710,7 +1712,9 @@ pub fn action_executor_system(
                     spawn_params.nameplate_config.player_enabled,
                     crate::schema::seat::SeatRef::from_index(next_index),
                 );
-                player_config.slot = next_index;
+                if super::seat_inputs::seat_player(&mut player_config, next_index, super::seat_inputs::SeatFill::Join, &spawn_params.seat_inputs) {
+                    warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("Action::JoinPlayer '{}'", spawn_id), next_index));
+                }
                 spawn_params.player_slots.reserve(next_index);
 
                 // Gamepad-triggered join: bind the specific pad that pressed the join button
@@ -1718,9 +1722,10 @@ pub fn action_executor_system(
                 // `inputs.gamepad_index` (a sorted-position *seed*, re-resolved by
                 // `gamepad_bind_system` a frame later against a possibly-different sorted slice,
                 // which could silently rebind to the wrong pad). A keyboard-triggered join (or any
-                // frame with no captured pad) leaves this `None`, so the join prefab's own
-                // `gamepad_index` seed (if any) still resolves normally through the pending-bind
-                // path. `take()` both reads and clears the value, so it can't be reused by a
+                // frame with no captured pad) leaves this `None` and binds **no** pad at all:
+                // `seat_player(.., SeatFill::Join, ..)` above already cleared the resolved
+                // `gamepad_index` seed, so a joiner never inherits its seat's configured controller
+                // (that would steal a newcomer's pad from a placed seat). `take()` both reads and clears the value, so it can't be reused by a
                 // second JoinPlayer processed later in this same executor pass. See
                 // `planning/features/gamepad_player_binding_hardening.md`.
                 player_config.bound_gamepad = spawn_params.pending_join_gamepad.0.take();

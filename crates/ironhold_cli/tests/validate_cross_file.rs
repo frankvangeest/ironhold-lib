@@ -674,80 +674,66 @@ fn gamepad_action_bar_omitted_owner_matches_explicit_zero_exits_1() {
     );
 }
 
-/// A `gamepad_key`-bound slot for a player whose prefab sets no `inputs.gamepad_index` at all is
-/// silently inert at runtime (no crash, no console message) — this cross-file check is the only
-/// diagnostic for it, mirroring `missing_player_stat_template`'s seat -> prefab
-/// cross-check shape exactly.
+/// A `gamepad_key`-bound slot for a seat that writes `gamepad: None` in `seat_inputs` is silently inert at runtime (a keyboard-only seat reads no
+/// controller): this cross-file check is the one diagnostic for it. (This check was `gamepad_key_without_gamepad_index`, when the controller was
+/// written on the prefab.)
 #[test]
-fn gamepad_key_without_gamepad_index_exits_1() {
-    let (code, stdout) = validate("gamepad_key_without_gamepad_index");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+fn gamepad_key_on_a_keyboard_seat_exits_1() {
+    let (code, stdout) = validate("gamepad_key_on_keyboard_seat");
+    assert_eq!(code, 1, "expected exit 1, got {code}:
+{stdout}");
     assert!(
-        stdout.contains("skill_bar") && stdout.contains("gamepad_index"),
-        "expected the bar id and a mention of gamepad_index in output:\n{stdout}"
+        stdout.contains("gamepad_key_on_keyboard_seat") && stdout.contains("skill_bar") && stdout.contains("seat p1 writes gamepad: None"),
+        "expected the bar id and the seat in output:
+{stdout}"
     );
 }
 
-/// Same shape as above but the player prefab DOES set `inputs.gamepad_index` — must not be
-/// flagged, proving the check is genuinely about the pairing being present, not about
-/// `gamepad_key` itself.
+/// The same bar on a seat that reads a controller (the default) is fine.
 #[test]
-fn gamepad_key_with_gamepad_index_exits_0() {
-    let (code, stdout) = validate("gamepad_key_with_gamepad_index");
-    assert_eq!(code, 0, "expected exit 0 (pairing present, no error), got {code}:\n{stdout}");
+fn gamepad_key_on_a_pad_seat_exits_0() {
+    let (code, stdout) = validate("gamepad_key_on_pad_seat");
+    assert_eq!(code, 0, "expected exit 0, got {code}:
+{stdout}");
 }
 
-/// `gamepad_player_binding_hardening.md`: two player-tagged prefabs **instantiated in the same
-/// scene** authoring the same non-`None` `gamepad_index` — one physical controller would drive
-/// both characters at once. Must be flagged with a hard error, not just a runtime `warn!` (see
-/// the matching `scene_loader.rs::warn_duplicate_gamepad_index`, which is scene-load-only and not
-/// directly unit-testable from `ironhold_core`'s test harness — this CLI check is the one
-/// automated place this scenario is verified).
+/// Two seats of one scene on one controller (both write `gamepad: 1`) are a hard error: one physical controller would drive both characters.
 #[test]
-fn duplicate_gamepad_index_same_scene_exits_1() {
-    let (code, stdout) = validate("duplicate_gamepad_index_same_scene");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+fn duplicate_gamepad_same_scene_exits_1() {
+    let (code, stdout) = validate("duplicate_gamepad_same_scene");
+    assert_eq!(code, 1, "expected exit 1, got {code}:
+{stdout}");
     assert!(
-        stdout.contains("player_01") && stdout.contains("player_02") && stdout.contains("gamepad_index"),
-        "expected both colliding entity ids and a mention of gamepad_index in output:\n{stdout}"
-    );
-}
-
-#[test]
-fn duplicate_gamepad_index_join_prefab_exits_1() {
-    // A scene-placed player and a join_prefab_keys hot-join slot sharing a gamepad_index --
-    // a hot-joined player's seed is read from its prefab exactly like a scene-placed player's,
-    // so this collides too, even though no scene entity directly authors it.
-    let (code, stdout) = validate("duplicate_gamepad_index_join_prefab");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
-    assert!(
-        stdout.contains("\"player_01\"")
-            && stdout.contains("join_prefab_keys[1]")
-            && stdout.contains("both use gamepad_index"),
-        "expected the specific duplicate_gamepad_index collision between the scene entity and the \
-         join_prefab_keys slot in output:\n{stdout}"
+        stdout.contains("duplicate_gamepad")
+            && stdout.contains("seats p1 and p2 both use controller 1 (p1 writes gamepad: 1, p2 writes gamepad: 1)")
+            && stdout.contains("write gamepad: None on p1 if p1 plays on the keyboard, or give p2 another number"),
+        "expected the two seats and the fix in output:
+{stdout}"
     );
 }
 
-/// Regression test for the keep-first-on-collision fix, `duplicate_gamepad_index`'s own site: 3
-/// players sharing `gamepad_index: 0` must all be cited against the SAME first-seen player
-/// (`player_01`), not the immediately-preceding one.
+/// Keep-first-on-collision: three seats on controller 1 are all cited against the SAME first-seen seat (p1).
 #[test]
-fn duplicate_gamepad_index_three_way_keeps_first_exits_1() {
-    let (code, stdout) = validate("duplicate_gamepad_index_three_way");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
-    assert!(
-        stdout.contains("\"player_01\" and \"player_02\""),
-        "expected player_02's collision to cite first-seen player_01 in output:\n{stdout}"
-    );
-    assert!(
-        stdout.contains("\"player_01\" and \"player_03\""),
-        "expected player_03's collision to ALSO cite first-seen player_01 (not player_02) in output:\n{stdout}"
-    );
-    assert!(
-        !stdout.contains("\"player_02\" and \"player_03\""),
-        "player_03's collision must not cite player_02 -- that would be the old overwrite-on-insert bug:\n{stdout}"
-    );
+fn duplicate_gamepad_three_way_keeps_first_exits_1() {
+    let (code, stdout) = validate("duplicate_gamepad_three_way");
+    assert_eq!(code, 1, "expected exit 1, got {code}:
+{stdout}");
+    assert!(stdout.contains("seats p1 and p2 both use controller 1"), "{stdout}");
+    assert!(stdout.contains("seats p1 and p3 both use controller 1"), "p3 cites first-seen p1, not p2:
+{stdout}");
+    assert!(!stdout.contains("seats p2 and p3 both use controller 1"), "{stdout}");
+}
+
+/// A join-only seat ignores its `gamepad:` (a joiner binds the pad that pressed join), so a shared number there is no `duplicate_gamepad`; it is a
+/// `--strict` warning instead (`gamepad_on_join_only_seat`).
+#[test]
+fn a_gamepad_on_a_join_only_seat_is_a_strict_warning_not_a_duplicate() {
+    let (code, stdout) = validate("gamepad_on_join_only_seat");
+    assert_eq!(code, 0, "a join-only seat is left out of duplicate_gamepad:
+{stdout}");
+    let (code, stdout) = validate_strict("gamepad_on_join_only_seat");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("gamepad_on_join_only_seat") && stdout.contains("seat p2 only fills by joining") && stdout.contains("gamepad: 1"), "{stdout}");
 }
 
 /// S1b-1a seat identity checks. Each check has one failing fixture and one passing fixture. `duplicate_seat` and `missing_seat` are hard errors (exit 1
@@ -2564,9 +2550,185 @@ fn set_ui_visible_group_containing_action_bar_exits_1() {
     assert!(stdout.contains("contains ActionBar \"skill_bar\"") && stdout.contains("keys would keep firing"), "{stdout}");
 }
 
+
+// ── S1b-1b: the keys and controller of each seat (`seat_inputs:` in the project file) ─────────────────────────────────────
+
+/// `seat_unconfigured` (error): seat p2 is placed but the project has no entry for it. The passing twin writes both entries.
+#[test]
+fn a_placed_seat_without_a_seat_inputs_entry_is_an_error() {
+    let (code, stdout) = validate("seat_unconfigured");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("seat_unconfigured")
+            && stdout.contains("seat p2 is used in scene \"main\" (entity player_02) but has no entry in seat_inputs: of seat_unconfigured.project.ron")
+            && stdout.contains("it would get the default keys, the same as seat p1")
+            && stdout.contains("Add (seat: \"p2\", forward: .., run: .., target_next: ..) to seat_inputs."),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("seat_inputs_two_seats_valid");
+    assert_eq!(code, 0, "both seats configured, distinct keys:\n{stdout}");
+}
+
+/// p1 without an entry is silent (a single-player project writes nothing).
+#[test]
+fn seat_p1_without_an_entry_is_not_an_error() {
+    let (code, stdout) = validate_strict("controls_on_player_valid");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+/// `seats_share_key` (error): p2 writes only its movement keys, so `run`, `jump` and `target_next` are the same defaults as p1's.
+#[test]
+fn two_seats_on_the_same_default_key_are_an_error() {
+    let (code, stdout) = validate("seats_share_key");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("seats_share_key")
+            && stdout.contains("seats p1 and p2 both use ShiftLeft for run in scene \"main\" (neither writes run, so both use the default)")
+            && stdout.contains("Write run: \"..\" with another key in the seat_inputs entry of seat p2."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("both use Space for jump") && stdout.contains("both use Tab for target_next"), "{stdout}");
+    // `interact` is shared on purpose (one shared interact key), and the arrow keys p2 wrote are not reported.
+    assert!(!stdout.contains("for interact") && !stdout.contains("ArrowUp"), "{stdout}");
+}
+
+/// A seat that is already `seat_unconfigured` is not also reported as `seats_share_key` (the defaults it would get are the same as p1's by definition).
+#[test]
+fn an_unconfigured_seat_is_not_also_a_shared_key() {
+    let (code, stdout) = validate("seat_unconfigured_not_also_share_key");
+    assert_eq!(code, 1, "{stdout}");
+    // (The human output prints messages, not check codes: the negative check reads the message text of `seats_share_key`.)
+    assert!(stdout.contains("seat p2 is used in scene") && !stdout.contains("both use"), "{stdout}");
+}
+
+/// `unused_seat_inputs` (strict): an entry for a seat nobody fills.
+#[test]
+fn an_entry_for_a_seat_nobody_fills_is_a_strict_warning() {
+    let (code, stdout) = validate("unused_seat_inputs");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("unused_seat_inputs");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("unused_seat_inputs") && stdout.contains("an entry for seat p3"), "{stdout}");
+}
+
+/// `gamepad:` above the number of seats (strict): probably a typo.
+#[test]
+fn a_gamepad_number_above_the_seat_count_is_a_strict_warning() {
+    let (code, stdout) = validate("gamepad_number_above_seats");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("gamepad_number_above_seats");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("gamepad_number_above_seats") && stdout.contains("gamepad: 5 is above the number of seats (4)"), "{stdout}");
+}
+
+/// `join_key_collides_with_seat` (strict): the key whose trigger runs JoinPlayer is also a key of a joining seat. The passing twin moves the seat's key.
+#[test]
+fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("join_key_collides_with_seat");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("join_key_collides_with_seat")
+            && stdout.contains("key KeyJ runs JoinPlayer in scene \"main\" and is also a key of seat p3 (left)")
+            && stdout.contains("pressing it moves p3's player and joins again"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("press does both"), "excluded from the generic collision check:\n{stdout}");
+    for clean in ["join_key_free_of_seats", "join_only_seat_valid"] {
+        let (code, stdout) = validate_strict(clean);
+        assert_eq!(code, 0, "{clean}:\n{stdout}");
+    }
+}
+
+/// `components.controls` / `target_range` on a prefab that is not a player (strict); on a player they are fine.
+#[test]
+fn controls_on_a_prop_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("controls_on_non_player");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("prefab \"crate\": components.controls and components.target_range only mean something on a player"), "{stdout}");
+    let (code, stdout) = validate_strict("controls_on_player_valid");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+/// `gamepad: 0`, a second entry for one seat and a removed field inside an entry are parse errors, each with its text or hint.
+#[test]
+fn seat_inputs_parse_errors_carry_their_text_and_hint() {
+    let (code, stdout) = validate("seat_inputs_gamepad_zero");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("controllers count from 1: write gamepad: 1 for the first controller, or None for keyboard only"), "{stdout}");
+    let (code, stdout) = validate("seat_inputs_duplicate_entry");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("seat p2 has two entries in seat_inputs; keep one entry per seat"), "{stdout}");
+    let (code, stdout) = validate("seat_inputs_removed_fields");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("Unexpected field named `controls`") && stdout.contains("write components.controls on the prefab"), "{stdout}");
+}
+
+// ── S1b-1b review fixes: Decisions 6-8, target_range, the query from the seats a project uses ─────────────────────────────
+
+/// Decision 8: two seats of one scene that keep the default left-mouse strafe button (`seats_share_strafe_mouse_button`, strict). The passing twin writes
+/// `strafe_mouse_button: None`.
+#[test]
+fn two_seats_on_the_default_strafe_mouse_button_are_a_strict_warning() {
+    let (code, stdout) = validate("seats_share_strafe_mouse_button");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("seats_share_strafe_mouse_button");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("seats p1 and p2 both strafe with the left mouse button in scene \"main\" (neither writes strafe_mouse_button, so both use the default); one click puts both players into strafe mode. Write strafe_mouse_button: None in the seat_inputs entry of seat p2."),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("seat_inputs_two_seats_valid");
+    assert_eq!(code, 0, "writing None on both seats is clean:\n{stdout}");
+}
+
+/// Decision 7: a scene with join slots whose placed seats keep the default controller (`join_scene_seat_seeds_pad`, strict). Writing `gamepad:` silences it.
+#[test]
+fn a_join_scene_whose_placed_seats_keep_the_default_controller_is_a_strict_warning() {
+    let (code, stdout) = validate("join_scene_seat_seeds_pad");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("join_scene_seat_seeds_pad");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\" lets players join, but seat p1 and p2 keep the default controller (no gamepad: written); a newcomer's controller can bind to such a seat instead of joining. Write gamepad: None on a keyboard seat, or the controller number you mean."),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("join_only_seat_valid");
+    assert_eq!(code, 0, "gamepad: None written on the placed seats:\n{stdout}");
+}
+
+/// `components.target_range` must be a number above 0 (an error, like `aim_target.range`).
+#[test]
+fn a_zero_target_range_is_an_error() {
+    let (code, stdout) = validate("invalid_target_range");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("prefab \"test_player\": components.target_range 0 must be a number above 0 -- otherwise target_next never finds a target") || stdout.contains("components.target_range 0 must be a number above 0"), "{stdout}");
+    let (code, stdout) = validate_strict("controls_on_player_valid");
+    assert_eq!(code, 0, "a valid range is fine:\n{stdout}");
+}
+
+/// `query bindings` shows the seats the project uses: p1 up to the highest used seat, a used seat without an entry with a marker and the defaults, and
+/// only the prefabs placed in that seat.
+#[test]
+fn query_bindings_shows_the_seats_the_project_uses_and_marks_a_seat_without_an_entry() {
+    let (code, stdout) = query_bindings("seat_unconfigured", false);
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("seat p1  (controls: ThirdPerson, used by coop_player_a)"), "{stdout}");
+    assert!(stdout.contains("seat p2  (controls: ThirdPerson, used by coop_player_b, no seat_inputs entry: defaults)"), "{stdout}");
+    assert!(!stdout.contains("seat p3"), "only seats up to the highest used one:\n{stdout}");
+    let p2 = stdout.split("seat p2").nth(1).unwrap();
+    assert!(p2.lines().any(|l| l.trim_start().starts_with("forward") && l.contains("KeyW") && l.contains("default")), "{stdout}");
+    let (code, stdout) = query_bindings("seat_unconfigured", true);
+    assert_eq!(code, 0, "{stdout}");
+    let v: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    let arr = v.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!((arr[0]["seat"].as_str(), arr[0]["has_entry"].as_bool()), (Some("p1"), Some(true)));
+    assert_eq!((arr[1]["seat"].as_str(), arr[1]["has_entry"].as_bool()), (Some("p2"), Some(false)));
+}
+
 // ── input_strafe_bindings.md: `InputMap` key diagnostics ─────────────────────────────────────
 
-/// An unrecognised key name in a prefab's `inputs:` is silently unbound at runtime, so it is a
+/// An unrecognised key name in a `seat_inputs:` entry is silently unbound at runtime, so it is a
 /// hard error (the sibling of `bad_action_bar_key` for slot keys).
 #[test]
 fn unrecognised_input_map_key_exits_1() {
@@ -2574,7 +2736,7 @@ fn unrecognised_input_map_key_exits_1() {
     assert_eq!(code, 1, "expected exit 1, got {code}:
 {stdout}");
     assert!(
-        stdout.contains("KeyWW") && stdout.contains("inputs.forward"),
+        stdout.contains("seat_inputs: seat p1: forward \"KeyWW\" is not a recognised key name"),
         "expected the bad key name and field in output:
 {stdout}"
     );
@@ -2597,17 +2759,17 @@ fn strict_input_map_binding_warnings() {
     assert_eq!(code, 1, "expected exit 1 (strict warnings), got {code}:
 {stdout}");
     assert!(
-        stdout.contains("inputs.left and inputs.strafe_left"),
+        stdout.contains("seat p1: left and strafe_left are both bound to \"ArrowLeft\" -- one key press triggers both actions"),
         "expected the duplicate left/strafe_left warning:
 {stdout}"
     );
     assert!(
-        stdout.contains("inputs.jump is an empty string"),
+        stdout.contains("seat_inputs: seat p1: jump is an empty string -- it is treated as an unrecognised key, so the binding is silently ignored"),
         "expected the empty-string binding warning:
 {stdout}"
     );
     assert!(
-        stdout.contains("inputs.strafe_right") && stdout.contains("ActionBar \"skill_bar\" slot \"KeyE\""),
+        stdout.contains("seat p1 (entity player_01): strafe_right \"KeyE\" is also ActionBar \"skill_bar\" slot \"KeyE\" -- one key press does both"),
         "expected the movement-key/slot-key collision warning:
 {stdout}"
     );
@@ -2639,7 +2801,7 @@ fn strict_controls_first_person_without_a_first_person_camera_warns() {
     let (code, stdout) = validate_strict("strict_controls_camera_mismatch");
     assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
     assert!(
-        stdout.contains("inputs.controls is FirstPerson but its camera_mode is not"),
+        stdout.contains("components.controls is FirstPerson but its camera_mode is not"),
         "expected the controls/camera mismatch warning:\n{stdout}"
     );
     let (plain_code, plain_out) = validate("strict_controls_camera_mismatch");
@@ -2654,12 +2816,12 @@ fn clean_first_person_controls_pass_strict() {
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
 }
 
-/// `query bindings` lists each player's effective bindings with their source.
+/// `query bindings` lists each seat's effective bindings (per control scheme the player prefabs use) with their source.
 #[test]
 fn query_bindings_shows_each_effective_binding_and_where_it_came_from() {
     let (code, stdout) = query_bindings("clean_controls_first_person", false);
     assert_eq!(code, 0, "{stdout}");
-    assert!(stdout.contains("controls: FirstPerson"), "{stdout}");
+    assert!(stdout.contains("seat p1") && stdout.contains("controls: FirstPerson") && stdout.contains("used by test_player"), "{stdout}");
     let line = |field: &str| {
         stdout
             .lines()
@@ -2668,20 +2830,22 @@ fn query_bindings_shows_each_effective_binding_and_where_it_came_from() {
             .to_string()
     };
     assert!(line("strafe_left").contains("KeyA") && line("strafe_left").contains("scheme:FirstPerson"), "{}", line("strafe_left"));
-    assert!(line("strafe_right").contains("KeyE") && line("strafe_right").contains("authored"), "{}", line("strafe_right"));
+    assert!(line("strafe_right").contains("KeyE") && line("strafe_right").contains("seat_inputs"), "{}", line("strafe_right"));
     assert!(line("left ").contains("(unbound)") && line("left ").contains("scheme:FirstPerson"), "{}", line("left "));
     assert!(line("forward").contains("KeyW") && line("forward").contains("default"), "{}", line("forward"));
-    assert!(line("run_mode").contains("Toggle") && line("run_mode").contains("authored"), "{}", line("run_mode"));
+    assert!(line("run_mode").contains("Toggle") && line("run_mode").contains("seat_inputs"), "{}", line("run_mode"));
+    assert!(line("controller").contains('1') && line("controller").contains("default"), "{}", line("controller"));
 }
 
 #[test]
-fn query_bindings_json_has_one_entry_per_player_prefab() {
+fn query_bindings_json_has_one_entry_per_seat_and_scheme() {
     let (code, stdout) = query_bindings("clean_controls_first_person", true);
     assert_eq!(code, 0, "{stdout}");
     let v: serde_json::Value = serde_json::from_str(&stdout).expect("valid json");
     let arr = v.as_array().expect("an array");
     assert_eq!(arr.len(), 1);
-    assert_eq!(arr[0]["prefab"], "test_player");
+    assert_eq!(arr[0]["seat"], "p1");
+    assert_eq!(arr[0]["prefabs"], serde_json::json!(["test_player"]));
     assert_eq!(arr[0]["controls"], "FirstPerson");
     assert!(arr[0]["bindings"]
         .as_array()
@@ -2713,7 +2877,7 @@ fn strict_aim_and_mouse_wiring_warnings() {
     let (code, stdout) = validate_strict("strict_aim_mouse_wiring");
     assert_eq!(code, 1, "expected exit 1 (strict warnings), got {code}:\n{stdout}");
     assert!(stdout.contains("only fires while the mouse is captured"), "{stdout}");
-    assert!(stdout.contains("is also a player's `strafe_mouse_button`"), "{stdout}");
+    assert!(stdout.contains("is also the strafe_mouse_button of seat p1"), "{stdout}");
     assert!(stdout.contains("has nothing to aim at"), "{stdout}");
     let (plain, plain_out) = validate("strict_aim_mouse_wiring");
     assert_eq!(plain, 0, "the plain run stays clean, got {plain}:\n{plain_out}");

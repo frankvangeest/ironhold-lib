@@ -46,22 +46,9 @@
                         require_line_of_sight: true,
                     ),
                 )),
-                inputs: (
-                    // `FirstPerson` supplies the shooter defaults: A/D strafe, no turn keys, the
-                    // mouse buttons are free for firing, and Shift is hold-to-sprint. Anything you
-                    // write here beats the scheme: leave a field out to get the scheme's key, write
-                    // `None` to unbind it, write a key name to replace it. For example (A and D then do
-                    // nothing: bind `left`/`right` too if you want keys that turn):
-                    //   strafe_left: "KeyQ", strafe_right: "KeyE", run_mode: Toggle,
-                    controls: FirstPerson,
-                    // A gamepad only works for a player that names one. 0 = the first controller.
-                    gamepad_index: 0,
-                    // Sprint on the left trigger (LT / L2). The engine default is the B button, but B and the A
-                    // jump button are both worked by the right thumb, which makes running jumps awkward; the
-                    // left trigger is free (the left thumb moves, the right stick looks). Any button name
-                    // works here, e.g. "LeftTrigger" (the bumper) or "LeftThumb" (click the left stick).
-                    gamepad_run: "LeftTrigger2",
-                ),
+                // The control scheme is the character's trait: A/D strafe, no turn keys. The keys and the controller are the seat's: see
+                // `seat_inputs:` in first_person_starter.project.ron.
+                controls: FirstPerson,
             ),
         ),
 

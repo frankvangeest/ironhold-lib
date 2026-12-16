@@ -170,7 +170,7 @@
   ui: [
     Label((
       id: "controls_hint",
-      text: "P1: WASD+Space+Shift | P2: Arrows+Enter+RShift | +controller (pad 0/1)",
+      text: "P1: WASD+Space+Shift | P2: Arrows+Enter+RShift | +controller (1/2)",
       position: (20.0, 20.0),
       size: (900.0, 32.0),
     )),
@@ -184,8 +184,8 @@
     )),
     // Phase 1 (per_player_split_screen_targeting.md) playtest aid: separate line so the existing
     // two hints above stay under their own width budget. Each player's target_next key is
-    // deliberately distinct (KeyT / KeyM, not the InputMap "Tab" default — Tab is intercepted by
-    // browsers for focus navigation in WASM builds).
+    // deliberately distinct (KeyT / KeyM, set in the project's seat_inputs, not the "Tab" default — Tab is
+    // intercepted by browsers for focus navigation in WASM builds).
     Label((
       id: "targeting_hint",
       text: "Target: P1=T P2=M | Click a sphere to select",
@@ -215,7 +215,7 @@
     )),
     // gamepad_player_binding_hardening.md playtest aid: invites the controller-unplug/replug
     // regression check this feature exists for — same canonical two-pad room as controls_hint
-    // above (pad 0/1). See docs/20_data_formats.md's "How a controller gets assigned to a
+    // above (controller 1/2). See docs/20_data_formats.md's "How a controller gets assigned to a
     // player" note for the exact behavior this is demonstrating (replugging into a DIFFERENT
     // port is not guaranteed to be recognized as the same device, hence "SAME port" below).
     Label((
@@ -256,10 +256,10 @@
         (
           key: "KeyG",
           key_hint: "P1",
-          gamepad_key: "RightTrigger",  // pairs with player_p1_split's gamepad_index: 0 (in
-          // prefabs/prefabs.ron) — without that pairing this binding would be silently inert
-          // (validated: ironhold_cli flags a mismatched pairing). Not "South" — that's this
-          // player's gamepad_jump default (schema/player.rs), and a slot sharing it would fire
+          gamepad_key: "RightTrigger",  // fires from seat p1's controller (controller 1, the default for p1);
+          // a seat that writes `gamepad: None` would leave this binding silently inert (validate flags
+          // that pairing). Not "South" — that's the seat's
+          // gamepad_jump default, and a slot sharing it would fire
           // the ability *and* jump on one press. See docs/20_data_formats.md's gamepad button
           // names table (gamepad_action_bar_slots.md).
           cost: (stat: "mana", amount: 20.0),
@@ -280,10 +280,10 @@
         (
           key: "KeyL",
           key_hint: "P2",
-          gamepad_key: "RightTrigger",  // pairs with player_p2_split's gamepad_index: 1 (in
-          // prefabs/prefabs.ron) — without that pairing this binding would be silently inert
-          // (validated: ironhold_cli flags a mismatched pairing). Not "South" — that's this
-          // player's gamepad_jump default (schema/player.rs), and a slot sharing it would fire
+          gamepad_key: "RightTrigger",  // fires from seat p2's controller (controller 2, the default for p2);
+          // a seat that writes `gamepad: None` would leave this binding silently inert (validate flags
+          // that pairing). Not "South" — that's the seat's
+          // gamepad_jump default, and a slot sharing it would fire
           // the ability *and* jump on one press. See docs/20_data_formats.md's gamepad button
           // names table (gamepad_action_bar_slots.md).
           cost: (stat: "mana", amount: 20.0),

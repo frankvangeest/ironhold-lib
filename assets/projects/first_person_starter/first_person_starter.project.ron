@@ -30,4 +30,15 @@
     // The Start button of a gamepad that belongs to a player pauses too (the "unclaimed" map only
     // applies to pads no player owns).
     global_claimed_gamepad_bindings: { "Start": "toggle_pause" },
+
+    // The player's keys and controller. Controller 1 is the default for seat p1 (the stick moves, the right stick looks).
+    // The prefab's `components.controls: FirstPerson` makes the seat's sideways keys strafe: A and D here (the defaults), with no
+    // turn keys, the mouse buttons free for firing and Shift as hold-to-sprint. Anything you write here beats that: write
+    // `strafe_left: "KeyQ", strafe_right: "KeyE"` to move the strafe keys (A and D then do nothing, unless you also write `left`/`right`: a turn key needs both its own key and a strafe key written), or `None` to unbind.
+    seat_inputs: [
+        // Sprint on the left trigger (LT / L2). The engine default is the B button, but B and the A jump button are both worked
+        // by the right thumb, which makes running jumps awkward; the left trigger is free (the left thumb moves, the right stick
+        // looks). Any button name works here, e.g. "LeftTrigger" (the bumper) or "LeftThumb" (click the left stick).
+        (seat: "p1", gamepad_run: "LeftTrigger2"),
+    ],
 )

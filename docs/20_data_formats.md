@@ -106,10 +106,11 @@ Entry point for a project. References all other files.
 | `prefab_catalog` | `Option<String>` | v2+ | Path to a `prefabs/prefabs.ron` file. When absent, no prefab catalog loads for this project at all. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). Same `ironhold_cli validate`/`query prefabs`/`query scenes`/`stats` behavior as `asset_catalog` above. |
 | `state_machine_path` | `Option<String>` | v3 | Path to `logic/state_machine.ron` — every project's game logic. When absent, no logic file loads for this project at all (no convention-path fallback once a `.project.ron` exists). If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field the same way the runtime does — see `docs/15_authoring_tools.md`. |
 | `model_fixes_path` | `Option<String>` | v1+ | Path to `overrides/model_fixes.ron`. When absent, only the inline `model_fixes` apply. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field, not the convention path — see `asset_catalog` above. |
+| `seat_inputs` | `Vec<SeatInputsDef>` | — | The keys and the controller of each seat, one entry per seat: `seat_inputs: [(seat: "p1", target_next: "KeyT"), (seat: "p2", forward: "ArrowUp", ..)]`. A player takes them from the entry of the seat it sits in, whichever prefab it is. Left out: an empty list (seat p1 takes the engine defaults). See [Where the keys and the controller live](#where-the-keys-and-the-controller-live) and the **`seat_inputs:` entry fields** table further down. Two entries for one seat are a parse error |
 | `global_environment` | `Option<EnvironmentMapConfig>` | — | Project-wide fallback IBL lighting |
 | `global_key_bindings` | `Map<String, String>` | — | Key name → trigger name (e.g. `"Escape": "toggle_pause"`; key presses are the first events the rules read in a step, see [Same-frame event order](30_runtime_events_and_logic.md#same-frame-event-order)). The value is used **as-is** — do not prefix it with `ui.` (unlike a `Button`'s `action:`, this map's value has no `ui.` stripping). Fires `ui.button_pressed:<trigger>`; `ironhold_cli validate` reports a value with no matching rule/transition/binding as `unreachable_trigger`. If several bound keys are pressed in the same frame, their triggers fire in **key-name order** (text order of the key name as written: digits before capitals before lower-case, e.g. `"Escape"` before `"KeyI"`, `"KeyE"` before `"i"`) on every machine. |
 | `global_claimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, fired (as `ui.button_pressed:<trigger>`) only for a pad a **live player owns** — the way a joined gamepad player reaches a pause menu (`"Start": "toggle_pause"`). Mirror image of `global_unclaimed_gamepad_bindings`; project file only. Each trigger fires at most once per rendered frame across all pads; works while paused. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) and [Pausing the game](30_runtime_events_and_logic.md#pausing-the-game). |
-| `global_unclaimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, project-wide. **Not a general gamepad analogue of `global_key_bindings`** — only ever fires on a gamepad not currently assigned to any live player (a player whose `gamepad_index` hasn't resolved to a real controller yet does not reserve one), intended for join-style triggers. Fires `ui.button_pressed:<trigger>` (value used as-is, same as `global_key_bindings`); covered by `ironhold_cli validate`'s `unreachable_trigger` check. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) below. If one pad presses several bound buttons in the same frame, only the first **by button name** is serviced (text order, e.g. `"East"` before `"South"`). Across all unclaimed pads only **one** trigger is serviced per frame (lowest pad first), so two players pressing Join together join one at a time. |
+| `global_unclaimed_gamepad_bindings` | `Map<String, String>` | — | Gamepad button name → trigger name, project-wide. **Not a general gamepad analogue of `global_key_bindings`** — only ever fires on a gamepad not currently assigned to any live player (a player whose seat's controller hasn't resolved to a real pad yet does not reserve one), intended for join-style triggers. Every seat reads the controller with its own number by default, so **a seat's controller never fires these**: put buttons for a player's own controller (a pause button) in `global_claimed_gamepad_bindings`. Fires `ui.button_pressed:<trigger>` (value used as-is, same as `global_key_bindings`); covered by `ironhold_cli validate`'s `unreachable_trigger` check. See [Gamepad-triggered hot join](#gamepad-triggered-hot-join) below. If one pad presses several bound buttons in the same frame, only the first **by button name** is serviced (text order, e.g. `"East"` before `"South"`). Across all unclaimed pads only **one** trigger is serviced per frame (lowest pad first), so two players pressing Join together join one at a time. |
 | `primitive_default_color` | `Option<(f32,f32,f32)>` | — | Default sRGB color for all `kind: "primitive"` prefabs that omit their own `color`. Falls back to grey `(0.7, 0.7, 0.7)` when absent. |
 | `stats_path` | `Option<String>` | — | Path to a `stats.ron` file. When absent, the stat system is inactive for this project. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field, not the `stats/stats.ron` convention path (falls back to checking the convention path only when this field itself is unset). |
 | `items_path` | `Option<String>` | — | Path to an `items/items.ron` file. When absent, the inventory system is inactive for this project. If the field is present but the file cannot be loaded (a parse error or a missing file), the game stops on the error screen instead (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)). `ironhold_cli validate` reads this field the same way — see `asset_catalog` above. |
@@ -139,6 +140,7 @@ Entry point for a project. References all other files.
         "Escape": "toggle_pause",
     },
     // global_unclaimed_gamepad_bindings: { "South": "join" },  // see Gamepad-triggered hot join
+    // seat_inputs: [(seat: "p1", target_next: "KeyT")],  // keys and controller per seat, see Players and seats
     // max_frame_delta_secs: 0.25,  // default; see max_frame_delta_secs below
     // ui_scale: (reference: (1280.0, 720.0)),  // see Responsive UI: ui_scale below
 )
@@ -319,6 +321,40 @@ Note the difference in the last row: for an `ActionBar` the missing seat means p
 
 A `seat:` on a prefab that is not tagged `"player"` (or that is tagged both `"player"` and `"flycam"`, which spawns as a flycam) is an `ironhold validate` error (`seat_on_non_player`) and ignored at run time with a warning. A scene that places players and has an `ActionBar` for a seat nobody is in (and no `join_prefab_keys` entry can fill) warns when it loads. Seat checks are listed in [15_authoring_tools.md](15_authoring_tools.md) under "Players, items and dialogue" (`duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`) and the strict-only checks (`seat_gap`, `action_bar_without_seat`).
 
+#### Where the keys and the controller live
+
+A seat says **who controls** a player (keys and controller); the prefab says **what is controlled** (the character, and its control scheme). The keys and the controller of each seat are written once, in the project file:
+
+```ron
+// my_game.project.ron
+seat_inputs: [
+    (seat: "p1", target_next: "KeyT", strafe_mouse_button: None),  // everything else: engine defaults (WASD, Space, ShiftLeft run), controller 1
+                                                             // strafe_mouse_button: None, or one left click strafes every seat that keeps the default
+    (seat: "p2", forward: "ArrowUp", backward: "ArrowDown",
+     left: "ArrowLeft", right: "ArrowRight", jump: "Enter",
+     run: "ShiftRight", target_next: "KeyM",
+     strafe_mouse_button: None),                             // controller 2; run and target_next are written because
+                                                             // a key left out is the SAME default key for every seat
+    (seat: "p3", forward: "KeyI", /* ... */ gamepad: None),  // keyboard only
+],
+```
+
+and a prefab keeps only its trait, the control scheme: `components: ( controls: FirstPerson, .. )`. A player takes its keys and controller from the entry of the seat it sits in (`seat:` on its scene entity or `Spawn`), whichever prefab it is: the same prefab at `"p1"` and `"p2"` gets different keys. `Action::JoinPlayer` takes the joiner's keys from the entry of the seat it takes, not from the joiner prefab.
+
+| What you write | What it means |
+|---|---|
+| Seat p1 has no entry | The engine defaults, silently: a single-player project writes nothing |
+| Seat p2 to p4 has no entry | `ironhold validate` reports `seat_unconfigured` (an error), and at run time the seat gets the default keys, the same as seat p1, with a warning. Write one entry per seat you use |
+| A key left out of an entry | The engine default (or the control scheme's key), **the same default for every seat**. Give each extra seat its own `run` and `target_next` (about 7 fields for a keyboard seat), or two seats share a key (`seats_share_key`) |
+| `gamepad:` left out | The seat's own number, counted from 1 (p1 reads controller 1). Every project now seeds controller 1 for the player in seat p1 |
+| `gamepad: None` | Keyboard only |
+| `gamepad: 2` | Controller 2. `0` is a parse error. There is no upper limit: a number above the connected controllers is simply never filled |
+| A seat that only fills by joining | It ignores its `gamepad:` (a joiner binds the controller that pressed the join button) |
+| A hot-join scene | Keyboard seats of a scene with join slots write `gamepad: None`, or a newcomer's controller binds to them instead of joining (`ironhold validate --strict` warns: `join_scene_seat_seeds_pad`). A player that joined and is later replaced by an `Action::Spawn` into its seat is placed by seat number and does **not** keep the controller it joined with |
+| Two seats on the default strafe button | The engine default `strafe_mouse_button` is the left mouse button: write `strafe_mouse_button: None` on every seat of a co-op game, or one click puts several seats into strafe mode (`ironhold validate --strict` warns: `seats_share_strafe_mouse_button`) |
+
+The entry's fields are listed in the **`seat_inputs:` entry fields** table further down; the control scheme in [Control schemes](#control-schemes); how a controller finds its player in [How a controller gets assigned to a seat](#how-a-controller-gets-assigned-to-a-seat-). One consequence of the controller default: controller 1 now belongs to the player, so `global_unclaimed_gamepad_bindings` never fire from it. Put buttons for a player's own controller (a pause button) in `global_claimed_gamepad_bindings`.
+
 #### Removed: `player_index` and `owner_player`
 
 Seats replace two numeric fields. Both fail to load with a hint that names `seat:`; the number maps to a seat name by adding one (`0` was the first player, which is `"p1"`).
@@ -327,6 +363,8 @@ Seats replace two numeric fields. Both fail to load with a hint that names `seat
 |---|---|
 | `player_index: N` on a player prefab (`prefabs.ron`) | no field on the prefab; write `seat: "p{N+1}"` on the scene entity (and on a `Spawn` of that prefab) |
 | `owner_player: N` on an `ActionBar`, `CameraShake` or `SetCameraMode` | `seat: "p{N+1}"` |
+| `inputs: (..)` on a player prefab (`components.inputs`) | the keys and the controller move into the project's `seat_inputs: [(seat: "p1", ..)]`; the scheme becomes `components.controls`; `target_range` becomes `components.target_range`; `gamepad_index: N` becomes `gamepad: N+1` (controllers count from 1; the seat's own number is the default). Only one prefab is reported at a time: search `prefabs.ron` for `inputs:` |
+| `controls:`, `gamepad_index:` or `target_range:` inside a `seat_inputs:` entry | `controls` and `target_range` go on the prefab's `components`; `gamepad_index` is `gamepad:`, counted from 1 |
 
 Example: `player_index: 1` becomes `seat: "p2"` on the scene entity, `owner_player: 0` becomes `seat: "p1"`.
 
@@ -1163,15 +1201,11 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > connected pad. Bind both on the same slot to let a mixed keyboard+gamepad local-coop pairing use
 > either device. `local_coop_demo`'s `scenes/room3.scene.ron` has both halves live and working —
 > copy the pairing from `action_bar_p1`/`action_bar_p2` there and `player_p1_split`/
-> `player_p2_split` in `prefabs/prefabs.ron`:
+> `player_p2_split` in `prefabs/prefabs.ron`, with the seat entries in `local_coop_demo.project.ron`:
 > ```ron
-> // prefabs.ron — the player placed in seat p2 reads from gamepad number 1 (pad numbering is
-> // independent of the seat — with a single controller attached, use gamepad_index: 0 instead)
-> "player_p2": (
->   kind: Actor,
->   model: "character_female",
->   components: ( tags: ["player"], inputs: ( /* ...movement keys... */ gamepad_index: 1 ), /* ... */ ),
-> ),
+> // my_game.project.ron — the player in seat p2 reads controller 2 (the default for p2; with a single
+> // controller attached, give seat p1 `gamepad: None` and p2 `gamepad: 1` instead)
+> seat_inputs: [ (seat: "p2", /* ...movement keys... */ gamepad: 2) ],
 > ```
 > ```ron
 > // scene.ron
@@ -1185,16 +1219,16 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > ```
 > Pressing `L` on the keyboard **or** the right trigger (Xbox RB / PlayStation R1) on the pad bound to
 > seat p2 fires this slot; the player in seat p1 pressing the same button on a *different* pad never does.
-> Pick a button the owning player's own `InputMap` isn't already using — `gamepad_jump`/
+> Pick a button the owning seat's own `seat_inputs:` entry isn't already using — `gamepad_jump`/
 > `gamepad_run`/`gamepad_interact`/`gamepad_target_next` default to South/East/West/North, and a
 > slot sharing one of those fires the ability **and** the movement action on a single press; this
 > overlap is not currently flagged by either the scene-load warning or `ironhold validate`.
 >
-> **Both halves of the pairing are required.** A `gamepad_key` on a player whose prefab sets no
-> `gamepad_index` at all is silently inert — no crash, no console message, the slot simply never
-> fires from gamepad (its `key` binding, if any, still works). This one **is** flagged: a scene-load
+> **A keyboard-only seat cannot use a `gamepad_key`.** A `gamepad_key` on a bar whose seat writes
+> `gamepad: None` is silently inert — no crash, no console message, the slot simply never
+> fires from a controller (its `key` binding, if any, still works). This one **is** flagged: a scene-load
 > warning in the browser console, and an `ironhold_cli validate` error
-> (`gamepad_key_without_gamepad_index`).
+> (`gamepad_key_on_keyboard_seat`). A seat that writes no `gamepad:` reads the controller with its own number.
 >
 > `gamepad_key` has no auto-derived on-screen glyph — `key_hint` has no gamepad-button mode, so a
 > gamepad-routed slot's corner glyph is still whatever `key`/`key_hint` resolves to (or author
@@ -2129,7 +2163,8 @@ Named entity templates. Scenes reference prefabs by key; the runtime resolves th
 | `material` | `Option<String>` | Key into `AssetCatalog.materials` to override the model's material |
 | `components.tags` | `Vec<String>` | Runtime-meaningful tags: `"player"` and `"flycam"` affect spawning; others are design-time only |
 | `components.movement` | `MovementConfig` | Movement tuning for player prefabs. See [Special tag: `"player"`](#special-tag-player-) below. |
-| `components.inputs` | `Option<InputMap>` | Key bindings for the player character. Only read for `"player"` prefabs. Omit to use WASD defaults. See [Special tag: `"player"`](#special-tag-player-) below. |
+| `components.controls` | `ThirdPerson` \| `FirstPerson` | `ThirdPerson` | The player's control scheme: how a seat's keys are used by this character (see [Control schemes](#control-schemes)). The keys and the controller themselves belong to the seat: `seat_inputs:` in the project file (see [Players and seats](#players-and-seats)). Only read for `"player"` prefabs |
+| `components.target_range` | `f32` | `30.0` | Maximum world-space distance (units) for the player's `target_next` targeting. Entities beyond this range are excluded. Only read for `"player"` prefabs |
 | `components.flycam` | `Option<FlyCamDef>` | Speed and sensitivity tuning for the free-fly camera. Only read for `"flycam"` prefabs. Omit to use defaults. See [Special tag: `"flycam"`](#special-tag-flycam-) below. |
 | `components.camera` | `Option<CameraConfig>` | Orbit camera settings (offset, zoom, orbit speed, radius limits). Only read for `"player"` prefabs. Omit to use engine defaults. See [Special tag: `"player"`](#special-tag-player-) below. |
 | `components.npc` | `Option<NpcDef>` | NPC AI configuration. When set, the entity gets a dynamic physics body and an NPC behaviour driver. See [NPC behaviour](#npc-behaviour-componentsnpc-) below. |
@@ -2307,7 +2342,7 @@ What still works / what doesn't, compared to a normal player scene:
   flycam's default WASD/Space/Q fly controls fire from the same keypresses at once — neither system
   knows the other exists. Re-bind one side if you want them separate: give the flycam prefab its
   own `flycam: (forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-  ...)`, or change the player prefab's `inputs:`.
+  ...)`, or change the seat's keys in `seat_inputs:`.
 
 See `assets/projects/camera_modes/scenes/flycam_spectator_test.scene.ron` for a working example
 (reachable from that project's hub scene via the "Spectator" pad).
@@ -2326,7 +2361,7 @@ See `assets/projects/camera_modes/scenes/flycam_spectator_test.scene.ron` for a 
 
 ### Special tag: `"player"` ✅
 
-A prefab with `components.tags: ["player"]` spawns a third-person character controller with an orbit camera. Works on both `kind: "actor"` (GLB model) and `kind: "primitive"` (capsule shape). Movement is tuned via `components.movement`; key bindings are tuned via `components.inputs`.
+A prefab with `components.tags: ["player"]` spawns a third-person character controller with an orbit camera. Works on both `kind: "actor"` (GLB model) and `kind: "primitive"` (capsule shape). Movement is tuned via `components.movement`; the control scheme is `components.controls` and the aim range `components.target_range`; the key bindings and the controller belong to the seat (`seat_inputs:` in the project file, see [Where the keys and the controller live](#where-the-keys-and-the-controller-live)).
 
 **Which top-level `PrefabDef` fields take effect on a `tags: ["player"]` prefab** (same for `kind: "actor"` and `kind: "primitive"`, except where noted):
 
@@ -2338,27 +2373,26 @@ Both player model sources now get the same collider `Friction` (`combine_rule: M
 
 See `local_coop_demo`'s `player_p1_primitive`/`player_p2_primitive` prefabs (`prefabs/prefabs.ron`) and `scenes/room7.scene.ron` for a minimal working example — two bare-capsule primitive-shaped players in one split-screen scene, each with its own tint, mana pool, and overhead bar (mana there is decorative; nothing spends it, so both bars stay full). For a **mixed** pairing — one GLB player and one composed-multi-part-body primitive player side by side, sharing per-player targeting, a live spendable action-bar mana pool, and own-viewport-only target rings — see `scenes/room10.scene.ron` and its `player_p2_primitive_split_ring` prefab.
 
-**`InputMap` fields** (`components.inputs`, all optional — omit individual fields or the entire block to use WASD/Space defaults):
+**`seat_inputs:` entry fields** (one entry per seat in the project file: `seat: "p2"` plus any of these; everything is optional, a field you leave out is the engine default, and **the same default for every seat**, so an extra seat writes its own `jump`, `run` and `target_next`):
 
-> **Every keyboard key field can be unbound** (the `gamepad_*` button fields cannot). A field you leave out takes its default; write a bare `None` to unbind it (`forward: None`), or a key name to rebind it (`forward: "ArrowUp"`, no `Some(...)` needed). `ironhold validate` rejects an unrecognised key name (it would be silently ignored) and, with `--strict`, warns on an empty `""` (use `None`), on one key bound to two actions in the same `inputs:` block (e.g. `left` and `strafe_left` on one key), and on a movement key that is also an action-bar slot key or a `scene_key_bindings`/`global_key_bindings` entry in a scene that uses the player.
+> **Every keyboard key field can be unbound** (the `gamepad_*` button fields cannot). A field you leave out takes its default; write a bare `None` to unbind it (`forward: None`), or a key name to rebind it (`forward: "ArrowUp"`, no `Some(...)` needed). `ironhold validate` rejects an unrecognised key name (it would be silently ignored) and, with `--strict`, warns on an empty `""` (use `None`), on one key bound to two actions in the same `seat_inputs:` entry (e.g. `left` and `strafe_left` on one key), and on a movement key that is also an action-bar slot key or a `scene_key_bindings`/`global_key_bindings` entry in a scene that uses the player.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `controls` | `ThirdPerson` \| `FirstPerson` | `ThirdPerson` | Which [control scheme](#control-schemes) supplies the defaults of every field you leave out. `ThirdPerson` is today's behaviour; `FirstPerson` is the shooter layout |
+| `seat` | `"p1"` to `"p4"` | required | The seat this entry configures. Two entries for one seat are a parse error. The control scheme is **not** here: it is the character's trait, `components.controls` on the prefab (see [Control schemes](#control-schemes)) |
 | `forward` | `Option<String>` | `"KeyW"` | Move forward |
 | `backward` | `Option<String>` | `"KeyS"` | Move backward |
-| `left` | `Option<String>` | `"KeyA"` (`FirstPerson`: unbound) | **Turn** left (rotates the character). Strafes instead while `strafe_mouse_button` is held |
-| `right` | `Option<String>` | `"KeyD"` (`FirstPerson`: unbound) | **Turn** right (rotates the character). Strafes instead while `strafe_mouse_button` is held |
-| `strafe_left` | `Option<String>` | `None` (`FirstPerson`: `"KeyA"`) | Strafe left, relative to the character's facing. Unbound by default. Works alongside `left` (bind a different key, or `left` would turn **and** strafe on one press) |
-| `strafe_right` | `Option<String>` | `None` (`FirstPerson`: `"KeyD"`) | Strafe right, relative to the character's facing. Unbound by default. Bind a different key from `right`, or one press turns **and** strafes |
+| `left` | `Option<String>` | `"KeyA"` | The seat's left key. A `ThirdPerson` character **turns** with it (it strafes instead while `strafe_mouse_button` is held); a `FirstPerson` character **strafes** with it, and it is also a turn key only when `strafe_left` is written too (see [Control schemes](#control-schemes)) |
+| `right` | `Option<String>` | `"KeyD"` | The seat's right key: turns a `ThirdPerson` character, strafes a `FirstPerson` one (a turn key too only when `strafe_right` is written as well) |
+| `strafe_left` | `Option<String>` | `None` (`FirstPerson`: the seat's `left`, else `"KeyA"`) | Strafe left, relative to the character's facing. Unbound by default for a `ThirdPerson` character. Works alongside `left` (bind a different key, or `left` would turn **and** strafe on one press) |
+| `strafe_right` | `Option<String>` | `None` (`FirstPerson`: the seat's `right`, else `"KeyD"`) | Strafe right, relative to the character's facing. Unbound by default. Bind a different key from `right`, or one press turns **and** strafes |
 | `jump` | `Option<String>` | `"Space"` | Jump |
 | `run` | `Option<String>` | `"ShiftLeft"` | The run key. What it does depends on `run_mode` |
 | `run_mode` | `Toggle` \| `Hold` | `Toggle` (`FirstPerson`: `Hold`) | `Toggle`: each press switches between walking and running. `Hold`: run only while the key (or the gamepad run button) is held |
 | `interact` | `Option<String>` | `"KeyF"` | Interact with the nearest `interactable` in range |
 | `strafe_mouse_button` | `Option<String>` | `Some("Left")` (`FirstPerson`: `None`) | Mouse button that enables strafe-mode (the `left`/`right` keys strafe instead of turn): `"Left"`, `"Right"`, or `None` to disable entirely |
 | `target_next` | `Option<String>` | `"Tab"` | Key to cycle to the next nearest `targetable: true` entity (an exact tie in distance goes to the spawn `id` that sorts first; Shift reverses the whole order, ties included). Hold Shift while pressing to cycle in reverse. `None` turns keyboard cycling off (the gamepad button still works); an unrecognised name falls back to `"Tab"`. **Note:** `"Tab"` is intercepted by browsers for focus navigation in WASM builds — prefer another key such as `"KeyT"` (as `3rd_person_game_demo` does). |
-| `target_range` | `f32` | `30.0` | Maximum world-space distance (units) for Tab targeting. Entities beyond this range are excluded. |
-| `gamepad_index` | `Option<usize>` | `None` | **Required for any gamepad input, single-player included** (it is also how local co-op seeds each player's pad). When set, this player **additionally** reads movement/camera input from a connected gamepad: left stick = move/strafe, right stick X = turn, right stick Y = camera pitch (through a `FirstPerson` camera the right stick instead looks: X turns the player, Y pitches the camera), jump/run/interact/target-cycle use the buttons below (all overridable, not fixed), and any `ActionSlotDef.gamepad_key` on a bar for this player's seat (the bar's `seat:` matching the seat this player takes) resolves against this same gamepad. **This is additive, not a replacement** — the player's keyboard bindings stay fully active; gamepad input is layered on top, so one player can freely mix both at once (e.g. move with the stick, jump with the keyboard). `None` (default) means no gamepad is bound; keyboard behaves exactly as before. **Note:** this is a one-time *seed*, not a live slot — see "How a controller gets assigned to a player" below for exactly what it means and what it doesn't. |
+| `gamepad` | `Option<u8>` | the seat's own number | The controller this seat reads, **counted from 1** (`gamepad: 1` is the first controller). Left out: the seat's own number (p1 reads controller 1, p2 controller 2, ...). `None` makes the seat keyboard-only for good. When a controller is read, this seat's player **additionally** reads movement/camera input from it: left stick = move/strafe, right stick X = turn, right stick Y = camera pitch (through a `FirstPerson` camera the right stick instead looks: X turns the player, Y pitches the camera), jump/run/interact/target-cycle use the buttons below (all overridable), and any `ActionSlotDef.gamepad_key` on a bar for this seat resolves against this same controller. **Additive, not a replacement** — the keyboard bindings stay fully active. `0` is a parse error (`controllers count from 1: write gamepad: 1 for the first controller, or None for keyboard only`). A seat that only fills by `JoinPlayer` ignores its `gamepad:` (a joiner binds the controller that pressed the join button), and there is no upper limit: a number above the connected controllers is simply never filled. **Note:** a one-time *seed*, not a live slot — see "How a controller gets assigned to a seat" below. |
 | `gamepad_jump` | `String` | `"South"` | Gamepad button for jump — Xbox **A** / PlayStation **Cross**. |
 | `gamepad_run` | `String` | `"East"` | Gamepad button to run (toggle or hold, see `run_mode`) — Xbox **B** / PlayStation **Circle**. |
 | `gamepad_interact` | `String` | `"West"` | Gamepad button to interact with the nearest `interactable` in range — Xbox **X** / PlayStation **Square**, the genre-conventional "use/interact/action" face button. Works in local co-op (each player's own gamepad button is checked independently). |
@@ -2371,25 +2405,28 @@ See `local_coop_demo`'s `player_p1_primitive`/`player_p2_primitive` prefabs (`pr
 
 #### Control schemes
 
-`controls:` picks the layout the engine uses for every `inputs:` field you leave out. **Resolution order for each field: the value you wrote, then the scheme's default, then the engine default.** One sentence to remember: *leave a field out to get the scheme's key; write `None` to unbind it; write a key name to replace it.*
+`components.controls` on the prefab picks how a seat's keys are used by this character (`ThirdPerson` by default). **Resolution order for each field: the seat's entry in `seat_inputs:`, then the prefab's scheme, then the engine default.** The scheme remaps *roles*, not keys: a seat's `left`/`right` are its sideways keys, and a `ThirdPerson` character **turns** with them while a `FirstPerson` one **strafes** with them, so one `seat_inputs:` entry is right for every prefab the seat plays. One sentence to remember: *leave a field out to get the scheme's key; write `None` to unbind it; write a key name to replace it.*
 
 | Field | `ThirdPerson` (default) | `FirstPerson` |
 |-------|-------------------------|---------------|
-| `left` / `right` (turn) | `"KeyA"` / `"KeyD"` | unbound (the mouse and stick turn the character) |
-| `strafe_left` / `strafe_right` | unbound | `"KeyA"` / `"KeyD"` |
+| `left` / `right` (turn) | the seat's `left` / `right` (default `"KeyA"` / `"KeyD"`) | unbound (the mouse and stick turn the character). A side keeps a turn key only when the seat writes **both** `left` and `strafe_left` (resp. `right` and `strafe_right`): then `left` turns and `strafe_left` strafes |
+| `strafe_left` / `strafe_right` | unbound | the seat's written `strafe_*`, else its `left` / `right` (default `"KeyA"` / `"KeyD"`) |
 | `strafe_mouse_button` | `"Left"` | `None` (the left mouse button is free for firing) |
 | `run_mode` | `Toggle` | `Hold` |
 | right stick (gamepad) | turns the character | looks: X turns, Y pitches (owned by the `FirstPerson` camera, see below) |
 | everything else | engine defaults | engine defaults |
 
 ```ron
-inputs: (
-  controls: FirstPerson,   // A/D strafe, mouse + right stick look, hold Shift to sprint
-  gamepad_index: 0,        // a gamepad only works for a player that names one
+// prefabs.ron: the character's trait
+components: ( tags: ["player"], controls: FirstPerson, /* ... */ ),
+
+// my_game.project.ron: the seat's keys and controller (controller 1 is the default for p1)
+seat_inputs: [(
+  seat: "p1",              // A/D strafe (the defaults of FirstPerson), mouse + right stick look, hold Shift to sprint
   run_mode: Toggle,        // anything you write beats the scheme
-  strafe_left: "KeyQ",     // ... including the keys (A then does nothing: bind `left`/`right` if you want turn keys)
-  strafe_right: "KeyE",
-)
+  strafe_left: "KeyQ",     // ... including the keys: Q and E strafe now, and A and D do nothing
+  strafe_right: "KeyE",    // (to turn with A and D as well, write `left: "KeyA", right: "KeyD"` too: a turn key needs both its own key and a strafe key written)
+)],
 ```
 
 `SideScroll` is not a scheme yet: side-scrolling needs different movement, not just different keys.
@@ -2411,25 +2448,25 @@ Which camera owns the right stick is decided by the **live camera**: while a `Fi
 | `aim_target` | `Option<AimTargetDef>` | `None` | Aim with the crosshair: the player's target follows what the centre of the screen points at (see "Aim targeting" below). Left out, targets are picked with the mouse cursor / the Tab key as before |
 | `transition` | `Option<CameraTransition>` | `None` | Blend when a `SetCameraMode` switches onto this mode |
 
-Look comes from the mouse, the right stick (X turns the player, Y pitches the camera) and the player's `inputs.look_left/right/up/down` keys, all behind the pause gate. Stick and keyboard look are scaled by time; the mouse is not.
+Look comes from the mouse, the right stick (X turns the player, Y pitches the camera) and the seat's `look_left/right/up/down` keys, all behind the pause gate. Stick and keyboard look are scaled by time; the mouse is not.
 
 **`capture_cursor` and pointer lock.** With `capture_cursor: true` the first click on the game grabs and hides the mouse (a browser needs that click as a gesture), mouse look only turns the player while the mouse really is captured, and the mouse is released while the game is paused (so the pause menu is clickable) and when the camera leaves first person. After a pause, one click captures it again. In a browser the lock can also be taken away without the game's say-so: pressing **Escape** while the mouse is captured releases it, and the page never sees that key press. The engine then raises the **`cursor.lock_lost`** event (a game event, so a `global_on` rule can react to it) and shows the cursor again; `first_person_starter` maps it to `PauseGame`. The event only exists on the web (the web runner, `ironhold_web`, reports the browser's real lock state; a native build knows its own grab and never loses it that way). With no rule bound to it nothing else happens: the game keeps running with the cursor visible and mouse look off until the next click captures again. The capturing click is always the **left** mouse button, and any left click while unpaused captures, including a click on an in-game HUD button.
 
 **Aim targeting (`aim_target`).** A first-person game has no mouse cursor to pick a target with, so `aim_target: (range: 40.0, radius_deg: 3.0, require_line_of_sight: true)` makes the **crosshair** pick it: every frame the player's target (`PlayerTarget`, the thing `{target}` means) becomes the `targetable: true` entity nearest the centre of the screen that is within `radius_deg` of the view axis (an angle, so it covers the same share of the view on a phone and on a 4K screen) and `range` metres away, and, with `require_line_of_sight`, only if a ray from the camera reaches it (a wall in between hides it; sensors and the player's own body are ignored). All three fields are optional (the values shown are the defaults). Nothing else changes: `{target}`, the `target.changed` / `target.cleared` events, the `target_name` / `target_id` variables (bind a `Label` to `target_name` for a crosshair readout) and the action-bar slots' `{target}` gating all follow the crosshair target. While a camera has `aim_target`, mouse-click and Tab selection are off for its player (a left click is a shot, not a selection). The aim point is the entity's origin plus its `select_aim_height` (default 1.0 m: right for a character whose origin is at its feet; give a prefab whose origin is its centre `select_aim_height: 0.0`). A target hidden with `SetEntityVisible` (a dead one), or not shown yet (its model is still loading), is skipped. A hidden target keeps its collider, so with `require_line_of_sight` it still blocks the ray to anything behind it. `radius_deg` is an angle from the view axis to the entity's aim point, so a tall target stood very close can be missed at its feet or head: raise the radius or the aim height. A slot with `mouse_button` ignores clicks on its own HUD box. `ironhold validate --strict` warns when a scene has an `aim_target` camera but no placed `targetable` entity. A complete example (the camera, a fire slot, a target with health that goes down and respawns): `assets/projects/first_person_starter`.
 
-#### How a controller gets assigned to a player ✅
+#### How a controller gets assigned to a seat ✅
 
-> `gamepad_index` is read only **once**, at the moment a matching gamepad has been continuously
+> A seat's `gamepad:` is read only **once**, at the moment a matching gamepad has been continuously
 > connected for about half a second — not re-checked every frame, and not the very instant a
 > controller appears. That brief delay is deliberate: some controllers (a confirmed real-hardware
 > case) can briefly register as two separate entries before the browser/OS settles on one, and
 > without the delay a player could permanently lock onto the wrong, short-lived one. Until a
 > controller has been stably connected long enough, the player simply plays on keyboard — this is
 > the ordinary, ongoing "no gamepad plugged in for this seed yet" case and is completely silent, no
-> matter how long it lasts. Once a controller is assigned, it stays assigned to that same player
+> matter how long it lasts. Once a controller is assigned, it stays assigned to that same seat
 > for the rest of the session, no matter what happens to any *other* controller — unplugging and
 > replugging a different pad, or even a whole session's worth of other players joining and leaving,
-> never reassigns an already-assigned player's controller out from under them. If a player's own
+> never reassigns an already-assigned seat's controller out from under it. If a seat's own
 > controller is unplugged, their gamepad input simply pauses (their keyboard bindings, if any,
 > keep working) — plugging the **same** controller back into the **same** USB port/slot resumes
 > their gamepad input automatically, no reload or rejoin needed. Plugging it into a *different*
@@ -2438,36 +2475,41 @@ Look comes from the mouse, the right stick (X turns the player, Y pitches the ca
 > already-assigned controller to a different player without restarting the scene — in
 > `local_coop_demo`, walking through a portal and back is enough; a full page reload also works.
 >
-> **Connect every controller before loading the scene, or press player 1's controller first.**
-> `gamepad_index` counts controllers in the order the game sees them connect — and in the browser,
+> **Connect every controller before loading the scene, or press seat p1's controller first.**
+> `gamepad:` counts controllers in the order the game sees them connect — and in the browser,
 > a controller isn't visible at all until its first button press (see below), so on the web
-> "connection order" really means **press order**. If a second player plugs in and presses a
-> button *after* the first player has already been assigned, the two can end up swapped for the
-> session, or — if two players share `gamepad_index` values 0 and 1 and only one pad is present so
-> far — the second player can end up simply unable to claim a real controller once one is already
+> "connection order" really means **press order**. If the player of a second seat plugs in and presses a
+> button *after* the first seat has already been assigned, the two can end up swapped for the
+> session, or — if two seats read controllers 1 and 2 and only one pad is present so
+> far — the second seat can end up simply unable to claim a real controller once one is already
 > taken by someone else's seed. In that case they are **not** automatically moved onto whatever pad
 > is left free: they stay on keyboard for the rest of the session, and after a few seconds the
-> browser console logs a one-time reminder naming them (e.g. `Player P2: gamepad_index 1 resolves
-> to a controller already bound to another player`) — this is informational, not an error, and it
+> browser console logs a one-time reminder naming them (e.g. `Seat p2: controller 2 is already bound
+> to another seat; seat p2 stays on the keyboard`) — this is informational, not an error, and it
 > doesn't repeat. If this happens, restart the scene (see above) with every controller already
-> connected and pressed once, in player order.
+> connected and pressed once, in seat order.
 >
-> **Two players must not author the same `gamepad_index`, whether both are placed in the scene's
-> `entities:` list, both are `join_prefab_keys` hot-join slots, or one of each.** One physical
-> controller would then drive both characters. Scene-placed players get both a scene-load warning
-> and an `ironhold_cli validate` error (`duplicate_gamepad_index`); a `join_prefab_keys` collision
-> is caught by `ironhold_cli validate` only — the scene-load warning only scans players already
-> instantiated at load time, before any hot-join can happen — so a WASM-only designer with no CLI
-> access won't see it until `gamepad_bind_system`'s runtime "already bound to another player"
-> warning fires a few seconds after the join. Give each player their own value.
+> **Two seats must not read the same controller** (both write the same `gamepad:`, or one writes
+> another seat's default number). One physical controller would then drive both characters. Seats
+> of a scene get both a scene-load warning and an `ironhold_cli validate` error (`duplicate_gamepad`).
+> A seat that only fills by `JoinPlayer` ignores its `gamepad:` (a joiner binds the controller that
+> pressed the join button), so it is left out of that check. Give each seat its own number, or
+> `gamepad: None` for the seat that plays on the keyboard.
 >
-> **Troubleshooting: `gamepad_index: 0` set but the controller does nothing.** On some Windows +
+> **Controller 1 is the default for seat p1.** A project that writes no `gamepad:` anywhere now seeds the
+> first controller for its player (before, a player read no controller unless the prefab named one). The
+> consequence: that controller is *claimed* by the player, so `global_unclaimed_gamepad_bindings` no longer
+> fire from it; put in-game buttons for a player's own controller in `global_claimed_gamepad_bindings`.
+> Write `gamepad: None` on the seat to stay keyboard-only. **The couch recipe:** p1 on the keyboard (`gamepad: None`)
+> and p2 on the first controller (`gamepad: 1`).
+>
+> **Troubleshooting: `gamepad: 1` set (or left out) but the controller does nothing.** On some Windows +
 > Chrome/Edge + controller combinations (confirmed with an Xbox 360 controller), one physical
 > controller can appear in the browser as **two separate gamepad entries** — one live, one an
-> inert duplicate that always reports zero for every axis/button. Since `gamepad_index` is just
-> "connection order," index `0` can land on the dead duplicate while the real controller sits at
-> index `1`. If a controller is visibly connected (check the browser console for a
-> `Gamepad ... connected` log line) but nothing responds, try `gamepad_index: 1` (or `2`) before
+> inert duplicate that always reports zero for every axis/button. Since `gamepad:` is just
+> "connection order," controller `1` can land on the dead duplicate while the real controller sits at
+> number `2`. If a controller is visibly connected (check the browser console for a
+> `Gamepad ... connected` log line) but nothing responds, try `gamepad: 2` (or `3`) before
 > assuming the feature itself is broken. This is a real, reproducible platform quirk, not a
 > hypothetical. **Note:** since a controller is now assigned once and locked in, if the dead
 > duplicate happens to get assigned first, don't expect it to later "fix itself" if the duplicate
@@ -2503,18 +2545,19 @@ keyboard key-name validation:
 > (LT/RT, L2/R2) themselves, read here as a digital press/release past a threshold. Easy to get
 > backwards from the name alone — the table above lists the correct physical button for each.
 
-Example `inputs:` block wiring every gamepad field (movement/turn are always active when `gamepad_index` is set; the fields below only change which button/deadzone is used):
+Example `seat_inputs:` entry wiring every gamepad field (movement/turn are always active when a controller is read; the fields below only change which button/deadzone is used):
 ```ron
-inputs: (
+seat_inputs: [(
+  seat: "p2",
   forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
   jump: "Space", run: "ShiftLeft",
-  gamepad_index: 1,
+  gamepad: 2,
   gamepad_jump: "South",
   gamepad_run: "East",
   gamepad_interact: "West",
   gamepad_target_next: "North",
   gamepad_deadzone: 0.15,
-),
+)],
 ```
 
 > **Camera pitch via right-stick-Y reuses `CameraConfig.look_speed`** (the same dial governing keyboard-held `look_up`/`look_down` — see below), so a gamepad-only player's `camera:` block referencing `look_speed` isn't a keyboard-only leftover left in by mistake. A full stick deflection reproduces the keyboard-hold rate; partial deflection scales proportionally.
@@ -2538,7 +2581,7 @@ inputs: (
 | Arrows | `"ArrowUp"`, `"ArrowDown"`, `"ArrowLeft"`, `"ArrowRight"` |
 | Punctuation | `"Comma"`, `"Period"`, `"Semicolon"`, `"Quote"`, `"Slash"`, `"BracketLeft"`, `"BracketRight"`, `"Minus"`, `"Equal"` |
 
-An unrecognised key string never fires. `ironhold validate` reports it as `invalid_key` for action-bar slots, flycam keys and player `inputs:` keys (the runtime itself does not warn for player keys). Case is significant for multi-character names — `"space"` and `"shiftleft"` are not valid. **Exception:** a single bare letter (e.g. `"q"`) is case-insensitive and resolves the same as `"Q"`; only letter keys get this leniency.
+An unrecognised key string never fires. `ironhold validate` reports it as `invalid_key` for action-bar slots, flycam keys and `seat_inputs:` keys (the runtime itself does not warn for player keys). Case is significant for multi-character names — `"space"` and `"shiftleft"` are not valid. **Exception:** a single bare letter (e.g. `"q"`) is case-insensitive and resolves the same as `"Q"`; only letter keys get this leniency.
 
 **`MovementConfig` fields** (all optional — defaults apply when omitted):
 
@@ -2615,19 +2658,16 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 > | Numpad | 5/1/2/3 | `"Numpad7"` / `"Numpad9"` |
 >
 > ```ron
-> inputs: (
->   forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
->   jump: "Space", run: "ShiftLeft",
->   strafe_mouse_button: None,
->   look_left: "KeyZ", look_right: "KeyX",
->   // Pitch is also supported (same mechanism) — bind if wanted:
+> seat_inputs: [
+>   (seat: "p1", strafe_mouse_button: None, look_left: "KeyZ", look_right: "KeyX"),
+>   // Pitch is also supported (same mechanism) - bind if wanted:
 >   // look_up: "KeyC", look_down: "KeyV",
-> ),
+> ],
 > ```
 >
 > A `Shared` scene (`screen_layout: Shared(..)`, one shared camera for every player) has no per-player
-> viewport to attribute a look binding to — `look_left`/etc. are simply not authored there. See
-> `local_coop_demo/prefabs/prefabs.ron`'s `player_p1`/`player_p2` for the reference example.
+> viewport to attribute a look binding to — the look keys sit on the seat, and a shared-camera room simply ignores them. See
+> `local_coop_demo.project.ron`'s `seat_inputs:` for the reference example.
 
 **Jump sound** — the player system emits `GameEvent::Trigger("player.jumped")` on every jump. Wire a sound to it in `logic/state_machine.ron`:
 ```ron
@@ -2922,10 +2962,6 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
       max_radius:     28.0,
       orbit_button:   "Right",
     ),
-    inputs: (
-      forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
-      jump: "Space", run: "ShiftLeft",
-    ),
   ),
 ),
 
@@ -2937,10 +2973,6 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
   display_name: "Player 2",
   components: (
     tags: ["player"],
-    inputs: (
-      forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-      jump: "Enter", run: "ShiftRight",
-    ),
   ),
 ),
 ```
@@ -2999,11 +3031,6 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
       orbit_button:   "None",
       character_rotate_button: None,
     ),
-    inputs: (
-      forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
-      jump: "Space", run: "ShiftLeft",
-      strafe_mouse_button: None,
-    ),
   ),
 ),
 
@@ -3024,11 +3051,6 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
       max_radius:     9.0,
       orbit_button:   "None",
       character_rotate_button: None,
-    ),
-    inputs: (
-      forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-      jump: "Enter", run: "ShiftRight",
-      strafe_mouse_button: None,
     ),
   ),
 ),
@@ -3076,7 +3098,7 @@ read, no warning is logged at runtime, and this is a documented no-op, not a bug
 > with a non-hot-join `Action::Spawn` of a new `"player"`-tagged prefab is warned rather than
 > silently mishandled: that spawn path's camera never restricts its own viewport, so the new player
 > would otherwise see no rings at all, not even their own. `duplicate_seat` is scoped to `entities:`
-> only, unlike the sibling `duplicate_gamepad_index` check: a hot-joined player always takes the join
+> only, unlike the sibling `duplicate_gamepad` check: a hot-joined player always takes the join
 > seat, so checking `join_prefab_keys` here would false-positive on reusing one prefab across seats.
 
 **Example** — same two-player vertical split as above, with rings restricted to each player's own viewport. Only the scene changes; the prefabs are the same `player_p1_split`/`player_p2_split` as above:
@@ -3152,11 +3174,6 @@ entities: [ (id: "player_01", prefab: "player_p1_dynamic", seat: "p1", ..), (id:
       orbit_button:   "None",
       character_rotate_button: None,
     ),
-    inputs: (
-      forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
-      jump: "Space", run: "ShiftLeft",
-      strafe_mouse_button: None,
-    ),
   ),
 ),
 ```
@@ -3201,11 +3218,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
       max_radius:     9.0,
       orbit_button:   "None",
     ),
-    inputs: (
-      forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
-      jump: "Space", run: "ShiftLeft",
-      strafe_mouse_button: None,
-    ),
   ),
 ),
 
@@ -3228,11 +3240,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
       max_radius:     9.0,
       orbit_button:   "None",
     ),
-    inputs: (
-      forward: "KeyI", backward: "KeyK", left: "KeyJ", right: "KeyL",
-      jump: "KeyU", run: "KeyO",
-      strafe_mouse_button: None,
-    ),
   ),
 ),
 
@@ -3254,11 +3261,6 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
       min_radius:     4.5,
       max_radius:     9.0,
       orbit_button:   "None",
-    ),
-    inputs: (
-      forward: "Numpad5", backward: "Numpad2", left: "Numpad1", right: "Numpad3",
-      jump: "Numpad0", run: "Numpad4",
-      strafe_mouse_button: None,
     ),
   ),
 ),
@@ -3325,8 +3327,8 @@ scene_key_bindings: {
 ( event: "ui.button_pressed:join", do_actions: [ JoinPlayer ] ),
 ```
 
-> **Pick a join key that no join-target prefab's own `inputs:` also binds.** `global_input_system`
-> reads the physical key unconditionally, independent of any player's `InputMap` — so if a scene's
+> **Pick a join key that no joining seat's `seat_inputs:` entry also binds** (`ironhold validate --strict` warns: `join_key_collides_with_seat`). `global_input_system`
+> reads the physical key unconditionally, independent of any player's keys — so if a scene's
 > join key collides with an already-joined player's own movement/action key (e.g. binding join to
 > `"KeyJ"` in a scene whose IJKL-scheme player uses `KeyJ` for `left`), that player's
 > ordinary movement input will *also* re-trigger `Action::JoinPlayer` every time they press it —
@@ -3405,7 +3407,7 @@ has no hot-leave to fix a bad join after the fact).
 direct `( event: "ui.button_pressed:<trigger>", do_actions: [ JoinPlayer ] )` binding, not a chain
 that routes through `EmitEvent` into a second binding or a delayed event. The pad identity is only valid
 for the one step that reads the trigger (a join through a chain keeps no pad: bind the join **directly**); a `JoinPlayer` that fires a step later still joins, just with
-no gamepad bound (falls back to the join prefab's own authored default), which can look like a
+no gamepad bound (a keyboard join binds no pad: the seat's configured `gamepad:` is ignored for a joiner), which can look like a
 confusing "sometimes gamepad join doesn't work" bug if a project's rules aren't wired directly.
 
 **The first press counts — no priming press or hold needed.** A pad's very first button press
@@ -3417,20 +3419,22 @@ first press seems to do nothing, press again.
 
 **A gamepad only ever binds to a player at the moment they join by pressing it.** There is no way
 to hand a controller to an already-joined player, or to a player placed directly in a scene's
-`entities:` list — give those their own `gamepad_index` in the player prefab's `inputs:` block
-instead (see the `InputMap` fields table above).
+`entities:` list — give the seat its `gamepad:` in `seat_inputs:` instead (a placed seat reads
+the controller with its own number by default; see the `seat_inputs:` entry fields table above). A seat that only
+fills by joining **ignores its `gamepad:`**: a joiner binds only the controller that pressed the join button, and a
+keyboard-triggered join binds none.
 
 **`Action::JoinPlayer` additionally binds the pressing pad directly to the new player** when
 triggered by a gamepad (a keyboard-triggered join never inherits a pad identity from an earlier
 step — the identity is reset every step it isn't freshly captured) — mirrors the
 slot-assignment behavior above (step 5), but for the controller instead. This is the exact
 same controller that pressed the join button, assigned immediately with no extra step of delay —
-not merely a `gamepad_index` seed that gets re-resolved later. **This does not disable that
+not merely a controller-number seed that gets re-resolved later. **This does not disable that
 player's keyboard scheme** — gamepad and keyboard input are checked additively (`||`), never
 exclusively, everywhere in this engine, so a gamepad-joined player can freely mix their join
-slot's authored keyboard scheme and the bound pad (confirmed against source during implementation,
+seat's configured keys (the `seat_inputs:` entry of the seat it takes) and the bound pad (confirmed against source during implementation,
 not assumed). Unplugging and replugging this controller into the **same** port later resumes this
-player's gamepad input automatically — see [How a controller gets assigned to a player](#how-a-controller-gets-assigned-to-a-player-) above.
+player's gamepad input automatically — see [How a controller gets assigned to a seat](#how-a-controller-gets-assigned-to-a-seat-) above.
 
 A full working example (gamepad join alongside the keyboard one) lives in
 `assets/projects/local_coop_demo/scenes/room8.scene.ron`.
@@ -5239,7 +5243,7 @@ The same built-in handles an authored `Button`, key or gamepad binding whose tri
 
 Buy, Use, Sell and Destroy have a built-in action (Sell and Destroy are in [Selling and destroying items](#selling-and-destroying-items)): `close_*` and `take_all_from_container` still need rules. A right click on an item with no `use:` block (a sword, a key) runs no built-in action, but the `use_item:{item_key}` event still fires, so a rule can catch it.
 
-**Gamepad and keyboard players** cannot click the bag. Give them an [item slot](#item-slots-on-the-action-bar) on the action bar: `( key: "6", item: "health_potion", gamepad_key: "DPadUp", cooldown_secs: 2.0 )`. (The older `do_actions: [ UseItem("health_potion") ]` form still works, but it has no count, no dimming, and burns the cooldown and the cost even when none is left, with `item.use_failed` telling you so; `item:` refuses without cooldown or cost.) In local co-op the bag is shared and `{self}` in `use:` is always player 1, also when player 2 clicks the bag or presses their own action bar slot, so a potion drunk from player 2's slot heals player 1. (`gamepad_key` needs `inputs.gamepad_index` on that player's prefab.)
+**Gamepad and keyboard players** cannot click the bag. Give them an [item slot](#item-slots-on-the-action-bar) on the action bar: `( key: "6", item: "health_potion", gamepad_key: "DPadUp", cooldown_secs: 2.0 )`. (The older `do_actions: [ UseItem("health_potion") ]` form still works, but it has no count, no dimming, and burns the cooldown and the cost even when none is left, with `item.use_failed` telling you so; `item:` refuses without cooldown or cost.) In local co-op the bag is shared and `{self}` in `use:` is always player 1, also when player 2 clicks the bag or presses their own action bar slot, so a potion drunk from player 2's slot heals player 1. (`gamepad_key` fires from the controller the bar's seat reads: controller 1 for p1 by default, and not for a seat that writes `gamepad: None`.)
 
 Not supported yet: equipping, item cooldowns, cast or drink times, using an item on a target (`{target}`), effects over time (`ApplyModifier` is the nearest tool), combining or crafting, use conditions (for example "not at full health"), hover tooltips, gamepad or keyboard bag navigation, dragging an item to the action bar (use the bag menu's **Put on bar** instead).
 

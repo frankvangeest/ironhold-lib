@@ -421,6 +421,14 @@ pub struct PlayerTarget(pub Option<String>);
 #[derive(Component, Default)]
 pub struct BoundGamepad(pub Option<Entity>);
 
+/// The engine default for `components.target_range` (how far, in world units, `target_next` looks for a target), defined in `schema::catalog`.
+pub use crate::schema::catalog::DEFAULT_TARGET_RANGE;
+
+/// How far this player's `target_next` looks for a target (`components.target_range` of the prefab). A separate component, not a `CharacterController`
+/// field, so the many `CharacterController` literals in tests do not change; a player without it uses [`DEFAULT_TARGET_RANGE`].
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct TargetRange(pub f32);
+
 #[derive(Component)]
 pub struct CharacterController {
     pub walk_speed: f32,

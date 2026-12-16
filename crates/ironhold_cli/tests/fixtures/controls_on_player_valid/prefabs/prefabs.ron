@@ -1,0 +1,19 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "coop_player_a": (
+            kind: Primitive,
+            shape: Cuboid,
+            components: (
+                tags: ["player"],
+                controls: FirstPerson,
+                camera_mode: FirstPerson((eye_offset: (0.0, 1.6, 0.0))),
+                target_range: 20.0,
+            ),
+            primitive: (
+                radius: 0.4,
+                height: 1.8,
+            ),
+        ),
+    },
+)

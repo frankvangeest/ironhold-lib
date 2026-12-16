@@ -243,11 +243,13 @@ pub fn gamepad_bind_system(
     }
     stable_secs.retain(|e, _| connected.contains(e));
 
-    let mut claimed: HashSet<Entity> = query.iter().filter_map(|(_, _, _, bound)| bound.0) // det: lookup-only
+    // pad -> the slot of the seat that owns it (for the "already bound to seat p1" text). Lookup-only: never iterated.
+    let mut claimed: HashMap<Entity, u32> = query.iter() // det: lookup-only
+        .filter_map(|(_, idx, _, bound)| bound.0.map(|pad| (pad, crate::capabilities::player::slot_of(idx))))
         .chain(
             pending_spawns.0.iter()
                 .filter(|q| q.is_hot_join)
-                .filter_map(|q| q.player_config.as_ref().and_then(|pc| pc.bound_gamepad))
+                .filter_map(|q| q.player_config.as_ref().and_then(|pc| pc.bound_gamepad.map(|pad| (pad, pc.slot))))
         )
         .collect();
 
@@ -280,9 +282,8 @@ pub fn gamepad_bind_system(
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player {}: gamepad disconnected — reconnect it to the same port/slot to \
-                     resume gamepad input (keyboard bindings, if any, are unaffected).",
-                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label()
+                    "Seat {}: controller disconnected — reconnect it to the same port to resume controller input (keyboard bindings, if any, are unaffected).",
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index))
                 );
             }
         }
@@ -293,15 +294,15 @@ pub fn gamepad_bind_system(
         let Some(seed) = controller.inputs.gamepad_index else { continue };
         let Some(&gp_entity) = sorted_gamepads.get(seed) else { continue };
 
-        if claimed.contains(&gp_entity) {
+        if let Some(&owner) = claimed.get(&gp_entity) {
             let elapsed = stuck_secs.entry(player_entity).or_insert(0.0);
             *elapsed += time.delta_secs();
             if *elapsed >= GAMEPAD_DIAGNOSTIC_WARN_SECS && warned.insert(player_entity) {
                 warn!(
-                    "Player {}: gamepad_index {} resolves to a controller already bound to \
-                     another player — staying on keyboard. Give this player a different \
-                     gamepad_index.",
-                    crate::capabilities::player::PlayerSlot(crate::capabilities::player::slot_of(player_index)).label(), seed
+                    "Seat {}: controller {} is already bound to seat {}; seat {} stays on the keyboard. Give each seat its own gamepad: number in seat_inputs.",
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index)), seed + 1,
+                    crate::schema::seat_name(owner),
+                    crate::schema::seat_name(crate::capabilities::player::slot_of(player_index))
                 );
             }
             continue;
@@ -312,7 +313,7 @@ pub fn gamepad_bind_system(
         }
 
         bound.0 = Some(gp_entity);
-        claimed.insert(gp_entity);
+        claimed.insert(gp_entity, crate::capabilities::player::slot_of(player_index));
         stuck_secs.remove(&player_entity);
         warned.remove(&player_entity);
     }

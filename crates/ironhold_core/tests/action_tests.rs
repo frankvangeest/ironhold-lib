@@ -256,7 +256,7 @@ fn test_player_jump_emits_game_event() {
                 interact: Some("KeyF".to_string()),
                 strafe_mouse_button: Some("Left".to_string()),
                 target_next: Some("Tab".to_string()),
-                target_range: 30.0,
+
                 gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
@@ -604,7 +604,7 @@ fn test_target_indicator_spawns_on_set_target_and_despawns_on_clear() {
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0,
+                target_next: Some("Tab".to_string()),
                 gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
@@ -661,7 +661,7 @@ fn test_character_controller_for_ring_tests() -> CharacterController {
             strafe_left: None, strafe_right: None,
             jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
             interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-            target_next: Some("Tab".to_string()), target_range: 30.0,
+            target_next: Some("Tab".to_string()),
             gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
             gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
             gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
@@ -826,7 +826,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0, gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+                target_next: Some("Tab".to_string()), gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
                 gamepad_deadzone: 0.15, ..InputMap::default()
@@ -847,7 +847,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0, gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+                target_next: Some("Tab".to_string()), gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
                 gamepad_deadzone: 0.15, ..InputMap::default()
@@ -949,7 +949,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0, gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+                target_next: Some("Tab".to_string()), gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
                 gamepad_deadzone: 0.15, ..InputMap::default()
@@ -970,7 +970,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0, gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+                target_next: Some("Tab".to_string()), gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
                 gamepad_deadzone: 0.15, ..InputMap::default()
@@ -1040,7 +1040,7 @@ fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
                 strafe_left: None, strafe_right: None,
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-                target_next: Some("Tab".to_string()), target_range: 30.0, gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+                target_next: Some("Tab".to_string()), gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
                 gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
                 gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
                 gamepad_deadzone: 0.15, ..InputMap::default()

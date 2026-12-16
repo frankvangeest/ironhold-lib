@@ -9,8 +9,7 @@
 <!-- b:1530.rule -->
 <!-- b:1530.ref -->
 
-**Gamepad routing (post-`gamepad_player_binding_hardening.md`)** — `InputMap.gamepad_index:
-Option<usize>` lets a player prefab bind to a specific gamepad *in addition to* the keyboard
+**Gamepad routing (post-`gamepad_player_binding_hardening.md`)** — `InputMap.gamepad_index: Option<usize>` (resolved from the seat's 1-based `gamepad:` in `seat_inputs`, default the seat's own number) lets a seat's player bind to a specific gamepad *in addition to* the keyboard
 (additive, not a replacement — see the doc comment on the field itself), but it is only ever read
 as a **one-time seed**, never a live positional lookup. `BoundGamepad(pub Option<Entity>)`
 (`capabilities/player.rs`) is the actual source of truth every gamepad-consuming system reads:
@@ -101,7 +100,7 @@ unconditionally at the top of every run so a non-join gamepad trigger (e.g. a pa
 never leave a stale pad identity for a later frame's keyboard-triggered join to inherit.
 `Action::JoinPlayer`'s executor arm (site 5 in `docs/dev/player-spawn-sites.md`) `.take()`s this
 resource after resolving the joiner's `PlayerConfig` and, if set, writes it directly into
-`PlayerConfig.bound_gamepad` — no round-trip through `inputs.gamepad_index`/`resolve_gamepad` (the
+`PlayerConfig.bound_gamepad` — no round-trip through `inputs.gamepad_index`/`resolve_gamepad` (and `seat_player(.., SeatFill::Join, ..)` clears the resolved `gamepad_index` first, so a keyboard-triggered join binds no pad) (the
 pre-hardening design re-resolved a converted sorted index back to an `Entity` ≥1 frame later, a
 window any pad churn could exploit to bind the wrong device). `spawn_player_entity_core` inserts
 `BoundGamepad(player_config.bound_gamepad)` instead of always `None` for this one call path. A

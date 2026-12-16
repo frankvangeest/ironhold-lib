@@ -1759,10 +1759,10 @@ fn test_prefab_components_typo_is_error() {
     assert!(result.is_err(), "typo `movements` must be rejected, not silently ignored");
 }
 
-// ── PrefabComponents.inputs (M-2) ─────────────────────────────────────────────
+// ── PrefabComponents.controls / target_range (S1b-1b: keys and controller moved to the project's `seat_inputs:`) ──
 
 #[test]
-fn test_player_prefab_inputs_all_keys_parses() {
+fn test_player_prefab_controls_and_target_range_parse() {
     let ron_str = r#"
         (
             schema_version: 2,
@@ -1770,144 +1770,9 @@ fn test_player_prefab_inputs_all_keys_parses() {
                 "player": (
                     kind: Actor,
                     model: "hero",
-                    components: (
-                        tags: ["player"],
-                        inputs: (
-                            forward:      "KeyW",
-                            backward:     "KeyS",
-                            left:         "KeyA",
-                            right:        "KeyD",
-                            strafe_left:  "KeyQ",
-                            strafe_right: "KeyE",
-                            jump:         "Space",
-                            run:          "ShiftLeft",
-                            interact:     "KeyF",
-                        ),
-                    ),
+                    components: ( tags: ["player"], controls: FirstPerson, target_range: 12.5 ),
                 ),
-            },
-        )
-    "#;
-    let catalog: PrefabCatalog = from_str(ron_str).expect("player with full inputs block should parse");
-    assert!(catalog.validate().is_ok());
-    let inputs = catalog.prefabs["player"].components.inputs.as_ref()
-        .expect("inputs should be Some after explicit RON block");
-    assert_eq!(inputs.forward.as_deref(),      Some("KeyW"));
-    assert_eq!(inputs.backward.as_deref(),     Some("KeyS"));
-    assert_eq!(inputs.left.as_deref(),         Some("KeyA"));
-    assert_eq!(inputs.right.as_deref(),        Some("KeyD"));
-    assert_eq!(inputs.strafe_left.as_deref(),  Some("KeyQ"));
-    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyE"));
-    assert_eq!(inputs.jump.as_deref(),         Some("Space"));
-    assert_eq!(inputs.run.as_deref(),          Some("ShiftLeft"));
-    assert_eq!(inputs.interact.as_deref(),     Some("KeyF"));
-}
-
-#[test]
-fn test_player_prefab_inputs_optional_keys_default() {
-    // `run` and `interact` have serde defaults; omitting them must not fail.
-    let ron_str = r#"
-        (
-            schema_version: 2,
-            prefabs: {
-                "player": (
-                    kind: Actor,
-                    model: "hero",
-                    components: (
-                        tags: ["player"],
-                        inputs: (
-                            forward:      "ArrowUp",
-                            backward:     "ArrowDown",
-                            left:         "ArrowLeft",
-                            right:        "ArrowRight",
-                            strafe_left:  "KeyQ",
-                            strafe_right: "KeyE",
-                            jump:         "Space",
-                        ),
-                    ),
-                ),
-            },
-        )
-    "#;
-    let catalog: PrefabCatalog = from_str(ron_str).expect("inputs missing run/interact should parse");
-    let inputs = catalog.prefabs["player"].components.inputs.as_ref().unwrap();
-    assert_eq!(inputs.run.as_deref(),      Some("ShiftLeft"), "run should default to ShiftLeft");
-    assert_eq!(inputs.interact.as_deref(), Some("KeyF"),      "interact should default to KeyF");
-    assert_eq!(inputs.forward.as_deref(),  Some("ArrowUp"));
-    assert_eq!(inputs.strafe_mouse_button, Some("Left".to_string()),
-        "strafe_mouse_button should default to Left");
-}
-
-#[test]
-fn test_player_prefab_inputs_strafe_mouse_button_explicit() {
-    let ron_str = r#"
-        (
-            schema_version: 2,
-            prefabs: {
-                "player": (
-                    kind: Actor,
-                    model: "hero",
-                    components: (
-                        tags: ["player"],
-                        inputs: (
-                            forward:      "KeyW",
-                            backward:     "KeyS",
-                            left:         "KeyA",
-                            right:        "KeyD",
-                            strafe_left:  "KeyQ",
-                            strafe_right: "KeyE",
-                            jump:         "Space",
-                            strafe_mouse_button: Some("Right"),
-                        ),
-                    ),
-                ),
-            },
-        )
-    "#;
-    let catalog: PrefabCatalog = from_str(ron_str).expect("inputs with strafe_mouse_button should parse");
-    let inputs = catalog.prefabs["player"].components.inputs.as_ref().unwrap();
-    assert_eq!(inputs.strafe_mouse_button, Some("Right".to_string()));
-}
-
-#[test]
-fn test_player_prefab_inputs_strafe_mouse_button_none() {
-    let ron_str = r#"
-        (
-            schema_version: 2,
-            prefabs: {
-                "player": (
-                    kind: Actor,
-                    model: "hero",
-                    components: (
-                        tags: ["player"],
-                        inputs: (
-                            forward:      "KeyW",
-                            backward:     "KeyS",
-                            left:         "KeyA",
-                            right:        "KeyD",
-                            strafe_left:  "KeyQ",
-                            strafe_right: "KeyE",
-                            jump:         "Space",
-                            strafe_mouse_button: None,
-                        ),
-                    ),
-                ),
-            },
-        )
-    "#;
-    let catalog: PrefabCatalog = from_str(ron_str).expect("strafe_mouse_button: None should parse");
-    let inputs = catalog.prefabs["player"].components.inputs.as_ref().unwrap();
-    assert_eq!(inputs.strafe_mouse_button, None);
-}
-
-#[test]
-fn test_player_prefab_inputs_omitted_backward_compat() {
-    // Existing prefabs without an inputs block must still parse cleanly.
-    let ron_str = r#"
-        (
-            schema_version: 2,
-            prefabs: {
-                "player": (
+                "plain": (
                     kind: Actor,
                     model: "hero",
                     components: ( tags: ["player"] ),
@@ -1915,9 +1780,34 @@ fn test_player_prefab_inputs_omitted_backward_compat() {
             },
         )
     "#;
-    let catalog: PrefabCatalog = from_str(ron_str).expect("player without inputs block should parse");
-    assert!(catalog.prefabs["player"].components.inputs.is_none(),
-        "inputs should be None when the field is absent");
+    let catalog: PrefabCatalog = from_str(ron_str).expect("controls and target_range parse");
+    assert!(catalog.validate().is_ok());
+    assert_eq!(catalog.prefabs["player"].components.controls, ironhold_core::schema::player::ControlScheme::FirstPerson);
+    assert_eq!(catalog.prefabs["player"].components.target_range, 12.5);
+    assert_eq!(catalog.prefabs["plain"].components.controls, ironhold_core::schema::player::ControlScheme::ThirdPerson, "the default scheme");
+    assert_eq!(catalog.prefabs["plain"].components.target_range, 30.0, "the default range");
+    assert_eq!(PrefabComponentsDefaultProbe::range(), 30.0, "Default and the serde default agree");
+}
+
+/// `PrefabComponents::default()` is hand-written: a derived `Default` would give 0.0 here.
+struct PrefabComponentsDefaultProbe;
+impl PrefabComponentsDefaultProbe {
+    fn range() -> f32 {
+        ironhold_core::schema::catalog::PrefabComponents::default().target_range
+    }
+}
+
+/// `inputs:` on a prefab is gone (keys and controller are per seat): a parse error, with the removal hint.
+#[test]
+fn test_player_prefab_inputs_block_is_rejected() {
+    let ron_str = r#"
+        (
+            schema_version: 2,
+            prefabs: { "player": ( kind: Actor, model: "hero", components: ( tags: ["player"], inputs: (forward: "KeyW") ) ) },
+        )
+    "#;
+    let err = from_str::<PrefabCatalog>(ron_str).unwrap_err().to_string();
+    assert!(err.contains("inputs"), "{err}");
 }
 
 // ── PrefabComponents.camera (M-8) ─────────────────────────────────────────────
@@ -4487,221 +4377,155 @@ fn test_scene_no_target_indicator_defaults_to_none() {
     assert!(scene.target_indicator.is_none(), "omitting target_indicator must default to None");
 }
 
-// InputMap tests — `forward`/`backward`/`left`/`right`/`strafe_left`/`strafe_right`/`jump` used
-// to be the only 7 fields on `InputMap` with no `#[serde(default)]`, unlike every other field on
-// the struct — so a partial `inputs:` block authored only to set e.g. `gamepad_index` hard-failed
-// RON parsing with a confusing "missing field `forward`" error instead of falling back to
-// WASD/Space like every other omitted field does. `InputMap::default()` (`schema/player.rs`) is
-// built from these same per-field default fns, so there is no separate hand-maintained copy for
-// these defaults to drift against.
+// ── `seat_inputs:` and `InputMap::resolve` (S1b-1b): what a seat's keys and controller come to ──
+//
+// The seat entry's key fields are three-state (left out, written `None`, written key), so a partial entry works like the old partial `inputs:`
+// block did: everything left out is the engine default. `InputMap` itself is never written in RON any more.
+
+use ironhold_core::schema::player::{ControlScheme, SeatInputsDef};
+
+fn seat_entry(text: &str) -> SeatInputsDef {
+    let config: ProjectConfig = from_str(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [{text}])")).expect("seat_inputs parses");
+    config.seat_inputs.into_iter().next().expect("one entry")
+}
 
 #[test]
-fn test_input_map_empty_defaults_to_wasd_space() {
-    let ron_str = "()";
-    let inputs: InputMap = from_str(ron_str).expect("a fully-empty inputs: block must parse");
+fn test_seat_entry_empty_defaults_to_wasd_space() {
+    let inputs = InputMap::resolve(Some(&seat_entry(r#"(seat: "p1")"#)), ControlScheme::ThirdPerson, 0);
     assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
     assert_eq!(inputs.backward.as_deref(), Some("KeyS"));
     assert_eq!(inputs.left.as_deref(), Some("KeyA"));
     assert_eq!(inputs.right.as_deref(), Some("KeyD"));
-    assert_eq!(inputs.strafe_left, None);
-    assert_eq!(inputs.strafe_right, None);
     assert_eq!(inputs.jump.as_deref(), Some("Space"));
+    assert_eq!(inputs.run.as_deref(), Some("ShiftLeft"));
+    assert_eq!(inputs.interact.as_deref(), Some("KeyF"));
+    assert_eq!(inputs.target_next.as_deref(), Some("Tab"));
+    assert_eq!(inputs.strafe_left, None);
+    assert_eq!(inputs.gamepad_index, Some(0), "a seat that writes no `gamepad:` reads the controller with its own number");
 }
 
-/// The bug's own real-world repro: a designer authoring `inputs: (gamepad_index: 0)` purely to
-/// set a controller seed, without repeating every keyboard binding just to satisfy the parser.
+/// A seat entry that writes only gamepad fields still parses (the old partial `inputs:` block shape).
 #[test]
-fn test_input_map_partial_gamepad_only_still_parses() {
-    let ron_str = "(gamepad_index: 0)";
-    let inputs: InputMap = from_str(ron_str)
-        .expect("a partial inputs: block authoring only gamepad_index must parse, not hard-fail");
-    assert_eq!(inputs.gamepad_index, Some(0));
-    // Every omitted keyboard field must fall back to the same WASD/Space scheme
-    // `InputMap::default()` uses for a fully-omitted `inputs:` block.
+fn test_seat_entry_partial_gamepad_only_still_parses() {
+    let entry = seat_entry(r#"(seat: "p1", gamepad_run: "LeftTrigger2")"#);
+    let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 0);
+    assert_eq!(inputs.gamepad_run, "LeftTrigger2");
+    assert_eq!(inputs.gamepad_jump, "South");
     assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
-    assert_eq!(inputs.backward.as_deref(), Some("KeyS"));
-    assert_eq!(inputs.left.as_deref(), Some("KeyA"));
-    assert_eq!(inputs.right.as_deref(), Some("KeyD"));
-    assert_eq!(inputs.strafe_left, None);
-    assert_eq!(inputs.strafe_right, None);
-    assert_eq!(inputs.jump.as_deref(), Some("Space"));
 }
 
-/// `impl Default for InputMap`'s fn-backed fields structurally can't drift from their
-/// `#[serde(default = ...)]` counterparts (both call the same fn) -- but its hand-written
-/// `None` literals (`strafe_left`/`strafe_right`, `gamepad_index`, `look_left`/`right`/`up`/`down`) are matched against bare
-/// `#[serde(default)]` only by convention, not by construction. If a future field ever gained a
-/// `Some(...)`-returning default fn without `impl Default` being updated to match, this is the
-/// one test that would catch it (debug-detective finding, `input_map_defaults` review).
-/// `InputMap` derives no `PartialEq`, so this is field-by-field rather than one `assert_eq!`.
 #[test]
-fn test_input_map_default_impl_matches_fully_empty_ron() {
-    let from_ron: InputMap = from_str("()").expect("a fully-empty inputs: block must parse");
+fn test_input_map_default_impl_matches_a_seat_with_no_entry_except_the_controller() {
+    let from_entry = InputMap::resolve(None, ControlScheme::ThirdPerson, 0);
     let from_default = InputMap::default();
-    assert_eq!(from_ron.forward, from_default.forward);
-    assert_eq!(from_ron.backward, from_default.backward);
-    assert_eq!(from_ron.left, from_default.left);
-    assert_eq!(from_ron.right, from_default.right);
-    assert_eq!(from_ron.strafe_left, from_default.strafe_left);
-    assert_eq!(from_ron.strafe_right, from_default.strafe_right);
-    assert_eq!(from_ron.jump, from_default.jump);
-    assert_eq!(from_ron.run, from_default.run);
-    assert_eq!(from_ron.interact, from_default.interact);
-    assert_eq!(from_ron.strafe_mouse_button, from_default.strafe_mouse_button);
-    assert_eq!(from_ron.target_next, from_default.target_next);
-    assert_eq!(from_ron.target_range, from_default.target_range);
-    assert_eq!(from_ron.gamepad_index, from_default.gamepad_index);
-    assert_eq!(from_ron.gamepad_jump, from_default.gamepad_jump);
-    assert_eq!(from_ron.gamepad_run, from_default.gamepad_run);
-    assert_eq!(from_ron.gamepad_interact, from_default.gamepad_interact);
-    assert_eq!(from_ron.gamepad_target_next, from_default.gamepad_target_next);
-    assert_eq!(from_ron.gamepad_deadzone, from_default.gamepad_deadzone);
-    assert_eq!(from_ron.look_left, from_default.look_left);
-    assert_eq!(from_ron.look_right, from_default.look_right);
-    assert_eq!(from_ron.look_up, from_default.look_up);
-    assert_eq!(from_ron.look_down, from_default.look_down);
+    assert_eq!(from_entry.forward, from_default.forward);
+    assert_eq!(from_entry.left, from_default.left);
+    assert_eq!(from_entry.jump, from_default.jump);
+    assert_eq!(from_entry.run, from_default.run);
+    assert_eq!(from_entry.interact, from_default.interact);
+    assert_eq!(from_entry.strafe_mouse_button, from_default.strafe_mouse_button);
+    assert_eq!(from_entry.target_next, from_default.target_next);
+    assert_eq!(from_entry.gamepad_jump, from_default.gamepad_jump);
+    assert_eq!(from_entry.gamepad_run, from_default.gamepad_run);
+    assert_eq!(from_entry.gamepad_interact, from_default.gamepad_interact);
+    assert_eq!(from_entry.gamepad_target_next, from_default.gamepad_target_next);
+    assert_eq!(from_entry.gamepad_deadzone, from_default.gamepad_deadzone);
+    assert_eq!(from_entry.look_left, from_default.look_left);
+    assert_eq!(from_entry.run_mode, from_default.run_mode);
+    // The one difference, on purpose: `default()` is "engine keys, no controller"; a runtime seat seeds its own controller.
+    assert_eq!(from_default.gamepad_index, None);
+    assert_eq!(from_entry.gamepad_index, Some(0));
 }
 
-/// Explicitly-authored keyboard fields must still override the default, proving this is a real
-/// default (only applied when the field is absent), not a hardcoded post-parse overwrite.
 #[test]
-fn test_input_map_explicit_keys_override_defaults() {
-    let ron_str = r#"(forward: "ArrowUp", jump: "Enter")"#;
-    let inputs: InputMap = from_str(ron_str).expect("must parse");
+fn test_seat_entry_explicit_keys_override_defaults() {
+    let entry = seat_entry(r#"(seat: "p2", forward: "ArrowUp", jump: "Enter", target_next: "KeyM", look_left: "Comma")"#);
+    let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 1);
     assert_eq!(inputs.forward.as_deref(), Some("ArrowUp"));
     assert_eq!(inputs.jump.as_deref(), Some("Enter"));
-    // Untouched fields still default.
-    assert_eq!(inputs.backward.as_deref(), Some("KeyS"));
-    assert_eq!(inputs.left.as_deref(), Some("KeyA"));
+    assert_eq!(inputs.target_next.as_deref(), Some("KeyM"));
+    assert_eq!(inputs.look_left.as_deref(), Some("Comma"));
+    assert_eq!(inputs.backward.as_deref(), Some("KeyS"), "left out: the engine default");
 }
 
-/// `input_strafe_bindings.md`: a bare `None` unbinds a key field (and `implicit_some` keeps the
-/// plain `"KeyW"` form working in the same block), while an authored strafe key parses as bound.
 #[test]
-fn test_input_map_none_unbinds_and_authored_strafe_binds() {
-    let inputs: InputMap = from_str(r#"(forward: None, left: "ArrowLeft", strafe_left: "KeyQ")"#)
-        .expect("None and bare key strings must both parse for Option<String> key fields");
-    assert_eq!(inputs.forward, None, "`forward: None` must unbind, not fall back to the default");
+fn test_seat_entry_none_unbinds_and_authored_strafe_binds() {
+    let entry = seat_entry(r#"(seat: "p1", forward: None, left: "ArrowLeft", strafe_left: "KeyQ")"#);
+    let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 0);
+    assert_eq!(inputs.forward, None, "a written None unbinds");
     assert_eq!(inputs.left.as_deref(), Some("ArrowLeft"));
     assert_eq!(inputs.strafe_left.as_deref(), Some("KeyQ"));
-    assert_eq!(inputs.strafe_right, None, "an omitted strafe key stays unbound");
-    assert_eq!(inputs.backward.as_deref(), Some("KeyS"), "an omitted key still takes its default");
 }
 
-// ── `controls:` schemes: authored > scheme default > engine default (first_person_starter.md) ──
+// ── `controls:` schemes: seat's entry > scheme > engine default (first_person_starter.md) ──
 
-/// Source of a layered binding by field name, for the `sources` map `inspect` prints.
 fn binding_source(inputs: &InputMap, field: &str) -> ironhold_core::schema::player::BindingSource {
-    *inputs.sources.get(field).unwrap_or_else(|| panic!("no source recorded for {field}"))
+    inputs.sources.get(field).copied().unwrap_or_else(|| panic!("no source recorded for {field}"))
 }
 
 #[test]
 fn test_controls_first_person_supplies_its_defaults() {
-    use ironhold_core::schema::player::{BindingSource, ControlScheme, RunMode};
-    let inputs: InputMap = from_str("(controls: FirstPerson)").expect("must parse");
+    use ironhold_core::schema::player::{BindingSource, RunMode};
+    let inputs = InputMap::resolve(Some(&seat_entry(r#"(seat: "p1")"#)), ControlScheme::FirstPerson, 0);
     assert_eq!(inputs.controls, ControlScheme::FirstPerson);
-    assert_eq!(inputs.left, None, "FirstPerson leaves the turn keys unbound");
-    assert_eq!(inputs.right, None);
     assert_eq!(inputs.strafe_left.as_deref(), Some("KeyA"));
     assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"));
-    assert_eq!(inputs.strafe_mouse_button, None, "left mouse is the fire button");
+    assert_eq!((inputs.left.clone(), inputs.right.clone()), (None, None), "no turn keys");
+    assert_eq!(inputs.strafe_mouse_button, None, "the mouse buttons are free for firing");
     assert_eq!(inputs.run_mode, RunMode::Hold);
-    // Fields the scheme has no opinion on keep the engine defaults.
-    assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
-    assert_eq!(inputs.jump.as_deref(), Some("Space"));
     assert_eq!(binding_source(&inputs, "strafe_left"), BindingSource::Scheme(ControlScheme::FirstPerson));
-    assert_eq!(binding_source(&inputs, "run_mode"), BindingSource::Scheme(ControlScheme::FirstPerson));
     assert_eq!(binding_source(&inputs, "forward"), BindingSource::Default);
 }
 
 #[test]
 fn test_controls_third_person_is_exactly_the_engine_default() {
-    use ironhold_core::schema::player::{ControlScheme, RunMode};
-    let explicit: InputMap = from_str("(controls: ThirdPerson)").expect("must parse");
-    let omitted: InputMap = from_str("()").expect("must parse");
-    let default = InputMap::default();
-    for inputs in [&explicit, &omitted, &default] {
-        assert_eq!(inputs.controls, ControlScheme::ThirdPerson);
-        assert_eq!(inputs.left.as_deref(), Some("KeyA"));
-        assert_eq!(inputs.right.as_deref(), Some("KeyD"));
-        assert_eq!(inputs.strafe_left, None);
-        assert_eq!(inputs.strafe_right, None);
-        assert_eq!(inputs.strafe_mouse_button.as_deref(), Some("Left"));
-        assert_eq!(inputs.run_mode, RunMode::Toggle);
+    let explicit = InputMap::resolve(Some(&seat_entry(r#"(seat: "p1")"#)), ControlScheme::ThirdPerson, 0);
+    let none = InputMap::resolve(None, ControlScheme::ThirdPerson, 0);
+    for (a, b) in [(&explicit.forward, &none.forward), (&explicit.left, &none.left), (&explicit.strafe_left, &none.strafe_left)] {
+        assert_eq!(a, b);
     }
+    assert_eq!(explicit.run_mode, none.run_mode);
+    assert_eq!(explicit.strafe_mouse_button, none.strafe_mouse_button);
 }
 
-/// The reason `InputMapDef` exists: under `implicit_some` a plain `Option<String>` cannot tell an
-/// omitted field from a written `None`, so `strafe_left: None` would silently get the scheme's key
-/// back. A written `None` must stay unbound, and a written key must replace the scheme's.
 #[test]
 fn test_controls_authored_fields_beat_the_scheme() {
     use ironhold_core::schema::player::{BindingSource, RunMode};
-    let inputs: InputMap = from_str(
-        r#"(controls: FirstPerson, strafe_left: None, strafe_right: "KeyE", left: "KeyZ", run_mode: Toggle)"#,
-    )
-    .expect("must parse");
-    assert_eq!(inputs.strafe_left, None, "a written `None` must stay unbound under a scheme");
-    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyE"), "a written key replaces the scheme's");
-    assert_eq!(inputs.left.as_deref(), Some("KeyZ"));
+    let entry = seat_entry(r#"(seat: "p1", strafe_left: "KeyQ", strafe_mouse_button: "Right", run_mode: Toggle)"#);
+    let inputs = InputMap::resolve(Some(&entry), ControlScheme::FirstPerson, 0);
+    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyQ"));
+    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"), "left out: the scheme's key");
+    assert_eq!(inputs.strafe_mouse_button.as_deref(), Some("Right"));
     assert_eq!(inputs.run_mode, RunMode::Toggle);
     assert_eq!(binding_source(&inputs, "strafe_left"), BindingSource::Authored);
-    assert_eq!(binding_source(&inputs, "strafe_right"), BindingSource::Authored);
-    assert_eq!(binding_source(&inputs, "run_mode"), BindingSource::Authored);
-    assert_eq!(inputs.right, None, "an unwritten field still takes the scheme's default");
 }
 
 #[test]
 fn test_controls_unknown_scheme_name_is_a_parse_error() {
-    let result: Result<InputMap, _> = from_str("(controls: SideScroll)");
-    assert!(result.is_err(), "SideScroll is deliberately not a scheme yet");
+    let result: Result<PrefabCatalog, _> = from_str(r#"(schema_version: 2, prefabs: {"p": (kind: Actor, model: "h", components: (tags: ["player"], controls: SideScroll))})"#);
+    assert!(result.is_err(), "an unknown scheme name must be rejected, not silently defaulted");
 }
 
-/// `InputMap` now carries `#[serde(deny_unknown_fields)]` -- added alongside the 7 new per-field
-/// defaults, since defaulting a field also silently drops a typo'd version of it (e.g.
-/// `frward: "KeyT"` used to hard-fail as "missing field `forward`"; post-fix it would otherwise
-/// have silently parsed with `forward` at its WASD default and the typo'd key going nowhere).
-/// This is the same `deny_unknown_fields` convention `InputMap`'s own container,
-/// `PrefabComponents`, already uses (`schema/catalog.rs`) -- it does not propagate into a nested
-/// struct on its own, so `InputMap` needs its own attribute (debug-detective finding).
 #[test]
-fn test_input_map_rejects_unknown_field() {
-    let ron_str = r#"(frward: "ArrowUp")"#;
-    let result: Result<InputMap, _> = from_str(ron_str);
-    assert!(result.is_err(), "a typo'd field name must be a parse error, not silently dropped");
+fn test_seat_entry_rejects_unknown_field() {
+    let result: Result<ProjectConfig, _> = from_str(r#"(schema_version: 1, initial_scene: "s", seat_inputs: [(seat: "p1", forwrad: "KeyW")])"#);
+    assert!(result.is_err(), "a typo'd key field must be rejected, not silently ignored");
 }
 
-/// The bug's real designer-facing path, not just `InputMap` standalone: a partial `inputs:`
-/// block authored on a real player prefab, behind `PrefabComponents`'s own
-/// `#[serde(deny_unknown_fields)]`. Models `entity_logic_demo/prefabs/prefabs.ron`'s own
-/// gamepad-controller-input playtest aid, which authors exactly this shape.
+/// The seat names are checked like every other `seat:` (`"p1"` to `"p4"`), and a missing seat is an error.
 #[test]
-fn test_prefab_catalog_partial_inputs_block_parses() {
-    let ron_str = r#"
-        (
-            schema_version: 2,
-            prefabs: {
-                "player": (
-                    kind: Primitive,
-                    model: "",
-                    shape: Capsule3d,
-                    components: (
-                        tags: ["player"],
-                        inputs: (
-                            gamepad_index: 0,
-                        ),
-                    ),
-                ),
-            },
-        )
-    "#;
-    let catalog: PrefabCatalog = from_str(ron_str)
-        .expect("a player prefab with a partial inputs: block must parse");
-    let inputs = catalog.prefabs["player"].components.inputs.as_ref()
-        .expect("inputs must be Some");
-    assert_eq!(inputs.gamepad_index, Some(0));
-    assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
-    assert_eq!(inputs.jump.as_deref(), Some("Space"));
+fn test_seat_entry_needs_a_valid_seat() {
+    for bad in [r#"(seat: "P2")"#, r#"(seat: "p5")"#, r#"(forward: "KeyW")"#] {
+        let result: Result<ProjectConfig, _> = from_str(&format!("(schema_version: 1, initial_scene: \"s\", seat_inputs: [{bad}])"));
+        assert!(result.is_err(), "{bad} must not parse");
+    }
+}
+
+/// A project with no `seat_inputs:` parses to an empty list (a single-player project writes nothing).
+#[test]
+fn test_project_without_seat_inputs_has_an_empty_list() {
+    let config: ProjectConfig = from_str(r#"(schema_version: 1, initial_scene: "s")"#).expect("parses");
+    assert!(config.seat_inputs.is_empty());
 }
 
 /// D1: `StatCatalog.stats` is an `IndexMap`, so the order stats are written in `stats.ron` is the

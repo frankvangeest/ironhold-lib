@@ -291,7 +291,9 @@ use ironhold_core::schema::player::InputMap;
 
 fn player_controller() -> CharacterController {
     let prefabs: PrefabCatalog = read("prefabs/prefabs.ron");
-    let inputs: InputMap = prefabs.prefabs["player_warrior"].components.inputs.clone().expect("player_warrior declares inputs");
+    let project: ironhold_core::schema::ProjectConfig = read("3rd_person_game_demo.project.ron");
+    let entry = project.seat_inputs.iter().find(|e| e.seat.index() == 0).expect("the demo configures seat p1");
+    let inputs: InputMap = InputMap::resolve(Some(entry), prefabs.prefabs["player_warrior"].components.controls, 0);
     CharacterController {
         walk_speed: 5.0, run_speed: 8.0, rot_speed: 2.0, inputs, is_running: false, jump_velocity: 5.94,
         double_jump_enabled: false, double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1, collider_radius: 0.4,

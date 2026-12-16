@@ -1,0 +1,19 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "test_player_1": (
+            kind: Primitive,
+            shape: Capsule3d,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "test_player_2": (
+            kind: Primitive,
+            shape: Capsule3d,
+            components: (
+                tags: ["player"],
+            ),
+        ),
+    },
+)

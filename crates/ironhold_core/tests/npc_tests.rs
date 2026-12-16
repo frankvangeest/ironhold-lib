@@ -17,7 +17,7 @@ fn npc_aggro_test_player_controller() -> CharacterController {
             strafe_left: None, strafe_right: None,
             jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
             interact: Some("KeyF".to_string()), strafe_mouse_button: None,
-            target_next: Some("Tab".to_string()), target_range: 30.0,
+            target_next: Some("Tab".to_string()),
             gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
             gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
             gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),

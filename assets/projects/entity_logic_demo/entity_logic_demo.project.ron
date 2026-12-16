@@ -18,4 +18,11 @@
     ),
 
     primitive_default_color: (0.70, 0.68, 0.65),
+
+    // Player keys and controller live here, per seat. The default (nothing written) is WASD + Space and controller 1, which is what
+    // this demo uses; a sample entry showing the gamepad fields (they already match their defaults) and how to opt out:
+    // seat_inputs: [
+    //     (seat: "p1", gamepad_jump: "South", gamepad_run: "East", gamepad_interact: "West", gamepad_target_next: "North",
+    //      gamepad_deadzone: 0.15),            // write `gamepad: None` to make this seat keyboard-only
+    // ],
 )

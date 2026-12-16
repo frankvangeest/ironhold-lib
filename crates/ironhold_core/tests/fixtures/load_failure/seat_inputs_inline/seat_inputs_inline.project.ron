@@ -1,0 +1,8 @@
+(
+    schema_version: 2,
+    initial_scene: "scenes/main.scene.ron",
+    seat_inputs: [
+        (seat: "p1", target_next: "KeyT"),
+        (seat: "p2", forward: "ArrowUp", gamepad: None),
+    ],
+)

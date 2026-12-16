@@ -194,7 +194,8 @@ carried by `PlayerConfig` and forwarded by `assemble_player_config`. The rule an
 ## Hot join: the executor `.take()`s `PendingJoinGamepad`
 
 `Action::JoinPlayer`'s arm (`action_executor.rs`) `.take()`s `PendingJoinGamepad` after resolving the joiner's
-`PlayerConfig` and writes it into `PlayerConfig.bound_gamepad`; do not route it through `inputs.gamepad_index`. The full
+`PlayerConfig` and writes it into `PlayerConfig.bound_gamepad`; do not route it through `inputs.gamepad_index`. `seat_player(.., SeatFill::Join, ..)` has already cleared the resolved `gamepad_index`, so a keyboard-triggered
+join binds no pad. The keys come from the `seat_inputs:` entry of the joiner's slot (`SeatInputs`, `seat_inputs.rs`), never from the joiner prefab. The full
 rules are in `../CLAUDE.md`.
 
 <!-- b:1121.rule -->

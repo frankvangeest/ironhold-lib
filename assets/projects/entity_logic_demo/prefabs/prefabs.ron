@@ -39,21 +39,10 @@
           run_speed: 10.0,
           jump: RelativeToHeight(percent: 100.0),
         ),
-        // gamepad_controller_input.md playtest aid — left stick moves, right stick turns/pitches
-        // camera, buttons below use genre-convention defaults (Xbox naming; see
-        // docs/20_data_formats.md for the PlayStation equivalents). Movement/jump/run/interact/
-        // target-cycle all work with just `gamepad_index` set; the gamepad_* fields below are
-        // shown for reference and already match their defaults, as does the omitted keyboard
-        // half (WASD/Space) — every `InputMap` field has a `#[serde(default)]` now, so a partial
-        // `inputs:` block like this one is a fully-supported authoring pattern, not a workaround.
-        inputs: (
-          gamepad_index: 0,
-          gamepad_jump: "South",
-          gamepad_run: "East",
-          gamepad_interact: "West",
-          gamepad_target_next: "North",
-          gamepad_deadzone: 0.15,
-        ),
+        // Gamepad playtest aid — controller 1 is the default for the player (seat p1): left stick moves, right stick
+        // turns/pitches the camera, buttons use genre-convention defaults (Xbox naming; see docs/20_data_formats.md
+        // for the PlayStation equivalents). The keys and controller live in the project's `seat_inputs:` (see
+        // entity_logic_demo.project.ron for a sample), not on the prefab.
       ),
       primitive: (
         radius: 0.4,

@@ -25,6 +25,7 @@ pub mod fsm_interpreter;
 pub mod entity_fsm_interpreter;
 pub mod scene_ready_order;
 pub mod scene_replace;
+pub mod seat_inputs;
 
 pub use project_loader::*;
 pub use load_failure::{LoadFailure, LoadFailureEntry, FailureKind, report_load_failure};
@@ -34,6 +35,7 @@ pub use action_executor::*;
 pub use fsm_interpreter::*;
 pub use entity_fsm_interpreter::*;
 pub use scene_ready_order::SceneReadyWatermark;
+pub use seat_inputs::{seat_player, SeatFill, SeatInputs};
 pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
@@ -703,6 +705,8 @@ pub struct SpawnParams<'w, 's> {
     /// `PlayerConfig.bound_gamepad`. `None` for a keyboard-triggered join — see
     /// `planning/features/gamepad_player_binding_hardening.md`.
     pub pending_join_gamepad: ResMut<'w, PendingJoinGamepad>,
+    /// The keys and controller of each seat (the project's `seat_inputs:`), read by `Action::Spawn` and `Action::JoinPlayer` through `seat_player`.
+    pub seat_inputs: Res<'w, SeatInputs>,
 }
 
 /// A bundled SystemParam grouping the catalog resources to stay within Bevy's 16-param limit.
@@ -731,6 +735,8 @@ pub struct SceneV2Params<'w> {
     /// `spawn_scene_v2`) but can't join them as bare params without exceeding the limit.
     /// See `planning/features/gamepad_hot_join.md`.
     pub project_gamepad_bindings: Res<'w, ProjectGamepadBindings>,
+    /// The keys and controller of each seat, read by `seat_player` when the scene's players are collected. Same 16-param ceiling reason.
+    pub seat_inputs: Res<'w, SeatInputs>,
     pub loaded_gamepad_bindings: ResMut<'w, LoadedGamepadBindings>,
     /// A Replace-mode scene load releases the `Menu` hold (auto-resume). Same 16-param ceiling reason as above.
     pub sim_clock: ResMut<'w, crate::runtime::sim_clock::SimClock>,

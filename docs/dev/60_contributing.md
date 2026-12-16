@@ -182,9 +182,8 @@ If you add a new UI button that should be testable, note its canvas coordinates 
   click), so the forward check skips them and the reverse check treats every item's `use_item:` as reachable. `orphan_binding` only inspects `ui.button_pressed:*`-shaped events.
 - **`missing_reference` on `Action::Spawn`'s `spawn_point`**: a `{self}`/`{target}`-templated value is skipped because
   it is resolved before the check would see it; a `requires_item` naming a missing key fails *closed* at runtime, so
-  that one also has a scene-load `warn!` (the only diagnostic a WASM-only designer sees). The `join_prefab_keys` half
-  of `duplicate_gamepad_index` has no runtime counterpart (the runtime warning scans scene-instantiated players at load
-  time, before any hot join).
+  that one also has a scene-load `warn!` (the only diagnostic a WASM-only designer sees). A join-only seat is left out of
+  `duplicate_gamepad` (its configured controller is ignored; `gamepad_on_join_only_seat` is the strict warning for it).
 - **`missing_file` on `PrefabDef.animation_policy`**: `entity_spawner.rs` spawns the entity `Visibility::Hidden`
   pending the policy load, so a missing path means a permanently invisible character.
 - **`duplicate_node_id`**: the runtime's `jump_to` resolution only ever reaches the first node with a given id.

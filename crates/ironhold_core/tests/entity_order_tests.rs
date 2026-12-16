@@ -16,7 +16,7 @@ use ironhold_core::capabilities::physics::CollisionEventQueue;
 use ironhold_core::capabilities::player::CharacterController;
 use ironhold_core::capabilities::{collectible_system, stat_modifier_system, stat_threshold_system, trigger_zone_system, Collectable, TriggerZone, TriggerZoneId};
 use ironhold_core::runtime::{GameEvent, SpawnId};
-use ironhold_core::schema::player::{InputMap, InputMapDef};
+use ironhold_core::schema::player::InputMap;
 use ironhold_core::schema::stats::StatMap;
 use ironhold_core::schema::{ActiveModifier, LiveStat, LoadedStats, StatDef, StatThreshold, ThresholdCondition};
 
@@ -36,7 +36,7 @@ fn controller() -> CharacterController {
         walk_speed: 5.0,
         run_speed: 8.0,
         rot_speed: 2.0,
-        inputs: InputMap::from(InputMapDef::default()),
+        inputs: InputMap::default(),
         is_running: false,
         jump_velocity: 5.94,
         double_jump_enabled: false,

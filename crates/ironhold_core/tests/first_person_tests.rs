@@ -24,12 +24,15 @@ use ironhold_core::schema::Action;
 mod support;
 use support::{connect_test_gamepad, set_gamepad_axis, setup_test_app};
 
-/// Parses an `inputs:` block exactly as the loader does (`implicit_some`).
-fn inputs_from_ron(ron_str: &str) -> InputMap {
-    ron::Options::default()
+/// Resolves seat p1's inputs for a prefab with the given control scheme: `fields` is the body of the seat's `seat_inputs:` entry (parsed exactly as the
+/// loader does, `implicit_some`), `resolve` is what a spawned player gets.
+fn inputs_from_ron(controls: ironhold_core::schema::player::ControlScheme, fields: &str) -> InputMap {
+    let text = format!("(seat: \"p1\"{}{fields})", if fields.is_empty() { "" } else { ", " });
+    let entry: ironhold_core::schema::player::SeatInputsDef = ron::Options::default()
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-        .from_str(ron_str)
-        .expect("inputs block must parse")
+        .from_str(&text)
+        .expect("seat entry must parse");
+    InputMap::resolve(Some(&entry), controls, 0)
 }
 
 fn controller(inputs: InputMap) -> CharacterController {
@@ -108,7 +111,8 @@ fn hold(app: &mut App, key: KeyCode, frames: usize) {
 
 fn look_keys() -> InputMap {
     inputs_from_ron(
-        r#"(controls: FirstPerson, look_left: "KeyZ", look_right: "KeyX", look_up: "KeyC", look_down: "KeyV")"#,
+        ironhold_core::schema::player::ControlScheme::FirstPerson,
+        r#"look_left: "KeyZ", look_right: "KeyX", look_up: "KeyC", look_down: "KeyV""#,
     )
 }
 
@@ -169,7 +173,7 @@ fn first_person_app_with_pad() -> (App, Entity, Entity, Entity) {
         .world_mut()
         .spawn((
             Transform::default(),
-            controller(inputs_from_ron("(controls: FirstPerson, gamepad_index: 0)")),
+            controller(inputs_from_ron(ironhold_core::schema::player::ControlScheme::FirstPerson, "")),
             BoundGamepad(Some(gp)),
         ))
         .id();
@@ -273,7 +277,7 @@ fn translator_only_skips_the_stick_turn_for_the_first_target_of_a_first_person_c
         app.world_mut()
             .spawn((
                 Transform::default(),
-                controller(inputs_from_ron("(gamepad_index: 0)")),
+                controller(inputs_from_ron(ironhold_core::schema::player::ControlScheme::ThirdPerson, "")),
                 BoundGamepad(Some(gp)),
             ))
             .id()
@@ -310,7 +314,7 @@ fn translator_still_turns_on_the_right_stick_without_a_first_person_camera() {
     app.update();
     app.world_mut().spawn((
         Transform::default(),
-        controller(inputs_from_ron("(gamepad_index: 0)")),
+        controller(inputs_from_ron(ironhold_core::schema::player::ControlScheme::ThirdPerson, "")),
         BoundGamepad(Some(gp)),
     ));
     set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickX, 1.0);
@@ -336,7 +340,7 @@ fn translate_keys(inputs: InputMap, keys: &[KeyCode]) -> Vec<InputAction> {
 
 #[test]
 fn first_person_scheme_a_and_d_strafe_and_never_turn() {
-    let inputs = inputs_from_ron("(controls: FirstPerson)");
+    let inputs = inputs_from_ron(ironhold_core::schema::player::ControlScheme::FirstPerson, "");
     let left = translate_keys(inputs.clone(), &[KeyCode::KeyA]);
     assert!(left.iter().any(|a| matches!(a, InputAction::Move(v) if v.x < 0.0)), "A strafes left, got {left:?}");
     assert!(!left.iter().any(|a| matches!(a, InputAction::Turn(_))), "A must not turn, got {left:?}");
@@ -354,7 +358,7 @@ fn third_person_scheme_a_and_d_still_turn() {
 
 #[test]
 fn hold_run_mode_reports_the_held_state_every_tick() {
-    let inputs = inputs_from_ron("(controls: FirstPerson)");
+    let inputs = inputs_from_ron(ironhold_core::schema::player::ControlScheme::FirstPerson, "");
     let held = translate_keys(inputs.clone(), &[KeyCode::ShiftLeft]);
     assert!(held.iter().any(|a| matches!(a, InputAction::Run(true))), "held Shift reports Run(true), got {held:?}");
     let released = translate_keys(inputs, &[]);

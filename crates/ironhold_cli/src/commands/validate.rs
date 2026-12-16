@@ -4,6 +4,8 @@ use std::path::Path;
 use ironhold_core::capabilities::camera::MAX_SPLIT_PLAYERS;
 use ironhold_core::capabilities::player::{PlayerSlot, PlayerSlots};
 use ironhold_core::schema::SeatRef;
+use ironhold_core::schema::catalog::DEFAULT_TARGET_RANGE;
+use ironhold_core::schema::player::{ControlScheme, SeatInputsDef};
 use ironhold_core::schema::scene_v2::SceneEntityDef;
 use ironhold_core::schema::camera::CameraModeDef;
 use ironhold_core::schema::catalog::{
@@ -541,12 +543,12 @@ fn input_map_unknown_key_problems(inputs: &InputMap, context: &str) -> Vec<Strin
         .filter(|(_, v)| !v.is_empty() && InputMap::parse_key(v).is_none())
         .map(|(name, v)| if name == "target_next" {
             format!(
-                "{context}: inputs.target_next {v:?} is not a recognised key name -- keyboard \
+                "{context}: target_next {v:?} is not a recognised key name -- keyboard \
                  target cycling falls back to Tab (write `None` to turn keyboard cycling off)"
             )
         } else {
             format!(
-                "{context}: inputs.{name} {v:?} is not a recognised key name -- the binding is \
+                "{context}: {name} {v:?} is not a recognised key name -- the binding is \
                  silently ignored (write `None` to unbind it on purpose)"
             )
         })
@@ -1370,7 +1372,7 @@ fn collect_actions(
     out
 }
 
-fn fsm_actions(fsm: &StateMachineAsset) -> Vec<Action> {
+pub(crate) fn fsm_actions(fsm: &StateMachineAsset) -> Vec<Action> {
     let mut out = Vec::new();
     for state in &fsm.states {
         out.extend(state.entry_actions.iter().cloned());
@@ -1555,7 +1557,7 @@ fn scene_label<'a>(scene: &'a GameSceneV2, path: &'a str) -> &'a str {
 
 /// Every `Action::Spawn` of a player prefab across the project's logic files: `(source file, prefab key, seat)`. Players a `Spawn` creates are not tied to
 /// one scene, so every seat check treats them project-wide.
-fn player_spawns<'a>(actions: &'a [(String, Action)], catalog: &'a PrefabCatalog) -> Vec<(&'a str, &'a str, Option<SeatRef>)> {
+pub(crate) fn player_spawns<'a>(actions: &'a [(String, Action)], catalog: &'a PrefabCatalog) -> Vec<(&'a str, &'a str, Option<SeatRef>)> {
     actions
         .iter()
         .filter_map(|(src, a)| match a {
@@ -1747,6 +1749,339 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
     out
 }
 
+// ── Seat inputs (S1b-1b): which keys and controller each seat uses ─────────────
+
+/// How a seat is filled in a scene, for the input checks: placed by the scene, created by a project-wide `Spawn`, or only ever filled by `JoinPlayer`
+/// (a `join_prefab_keys` entry whose seat no placed player holds; its configured controller is ignored at run time).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SeatUseKind {
+    Placed,
+    Spawned,
+    JoinOnly,
+}
+
+/// One seat as a scene uses it, with the inputs it resolves to (`InputMap::resolve`: the seat's entry in `seat_inputs`, then the prefab's `controls`).
+pub(crate) struct SeatUse {
+    pub(crate) slot: u32,
+    /// The prefab key of the player in this seat.
+    pub(crate) prefab_key: String,
+    /// For messages: `entity player_02`, `a Spawn of prefab "x"`, `join slot p3 (prefab "y")`.
+    who: String,
+    pub(crate) kind: SeatUseKind,
+    pub(crate) inputs: InputMap,
+    pub(crate) controls: ControlScheme,
+    pub(crate) has_entry: bool,
+}
+
+fn seat_inputs_entry(config: Option<&ProjectConfig>, slot: u32) -> Option<&SeatInputsDef> {
+    config.and_then(|c| c.seat_inputs.iter().find(|e| e.seat.index() == slot))
+}
+
+/// Every seat a scene uses. `Spawn`s count project-wide (a `Spawn` is not tied to one scene, like `missing_seat`).
+pub(crate) fn scene_seat_uses(
+    scene: &GameSceneV2,
+    catalog: &PrefabCatalog,
+    spawns: &[(&str, &str, Option<SeatRef>)],
+    config: Option<&ProjectConfig>,
+) -> Vec<SeatUse> {
+    let mut out = Vec::new();
+    let mut push = |slot: u32, who: String, kind: SeatUseKind, prefab_key: &str, prefab: &PrefabDef| {
+        let entry = seat_inputs_entry(config, slot);
+        let controls = prefab.components.controls;
+        out.push(SeatUse { slot, prefab_key: prefab_key.to_string(), who, kind, inputs: InputMap::resolve(entry, controls, slot), controls, has_entry: entry.is_some() });
+    };
+    let placed = scene_players(scene, catalog);
+    for p in &placed {
+        let key = scene.entities.iter().find(|e| e.id == p.entity_id).map_or("", |e| e.prefab.as_str());
+        push(p.slot, format!("entity {}", p.entity_id), SeatUseKind::Placed, key, p.prefab);
+    }
+    for (_, prefab_key, seat) in spawns {
+        if let Some(prefab) = catalog.prefabs.get(*prefab_key) {
+            push(bar_slot(*seat), format!("a Spawn of prefab {prefab_key:?}"), SeatUseKind::Spawned, prefab_key, prefab);
+        }
+    }
+    for (slot, entry) in scene.join_prefab_keys.iter().enumerate() {
+        let Some(prefab_key) = entry else { continue };
+        let Some(prefab) = catalog.prefabs.get(prefab_key) else { continue };
+        if !prefab.is_player() || prefab.is_flycam() || placed.iter().any(|p| p.slot == slot as u32) {
+            continue;
+        }
+        push(slot as u32, format!("join slot {} (prefab {prefab_key:?})", seat_text(slot as u32)), SeatUseKind::JoinOnly, prefab_key, prefab);
+    }
+    out
+}
+
+/// The `(field, key)` pairs two seats are compared on: the keyboard keys of an `InputMap` except `interact` (one shared interact key is the design:
+/// Decision 15 of the seat redesign).
+fn seat_compared_keys(inputs: &InputMap) -> Vec<(&'static str, String)> {
+    input_map_key_fields(inputs)
+        .into_iter()
+        .filter(|(name, _)| *name != "interact")
+        .filter_map(|(name, value)| InputMap::parse_key(value).map(|kc| (name, format!("{kc:?}"))))
+        .collect()
+}
+
+fn project_file_name(project_dir: &Path) -> String {
+    find_project_ron(project_dir).unwrap_or_else(|| "the project file".to_string())
+}
+
+/// Triggers (`ui.button_pressed:<trigger>`) whose rules run `Action::JoinPlayer`.
+fn join_triggers(state_machine: Option<(&str, &StateMachineAsset)>) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let Some((_, fsm)) = state_machine else { return out };
+    let bindings = fsm.states.iter().flat_map(|s| s.on.iter()).chain(fsm.global_on.iter());
+    for binding in bindings {
+        if binding.do_actions.iter().any(|a| matches!(a, Action::JoinPlayer)) {
+            if let Some(trigger) = binding.event.strip_prefix("ui.button_pressed:") {
+                out.insert(trigger.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The seat-input checks that are hard errors: `seat_unconfigured`, `seats_share_key`, `duplicate_gamepad`, `gamepad_key_on_keyboard_seat`.
+/// Skipped when the project has no `.project.ron` (there is nowhere to write a `seat_inputs:` entry, so nothing can be reported as missing).
+fn seat_input_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
+    let LoadedProject { project_dir, project_config, prefab_catalog, scenes, actions, .. } = project;
+    let (Some(config), Some(catalog)) = (project_config, prefab_catalog) else { return };
+    let spawns = player_spawns(actions, catalog);
+    let project_file = project_file_name(project_dir);
+    for (scene_path, scene) in scenes {
+        let label = scene_label(scene, scene_path);
+        let uses = scene_seat_uses(scene, catalog, &spawns, Some(config));
+        // seat_unconfigured: p2 to p4 used without an entry (p1 takes the defaults silently).
+        let mut reported: Vec<u32> = Vec::new();
+        for u in &uses {
+            if u.slot != 0 && !u.has_entry && !reported.contains(&u.slot) {
+                reported.push(u.slot);
+                let seat = seat_text(u.slot);
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "seat {seat} is used in scene {label:?} ({}) but has no entry in seat_inputs: of {project_file}; it would get the default keys, the same as seat p1. Add (seat: \"{seat}\", forward: .., run: .., target_next: ..) to seat_inputs.",
+                        u.who
+                    ),
+                    error_type: "seat_unconfigured",
+                });
+            }
+        }
+        // seats_share_key: the same key for two seats (a seat with no entry is already `seat_unconfigured`).
+        let mut seen: Vec<(u32, u32, String)> = Vec::new();
+        for (i, a) in uses.iter().enumerate() {
+            for b in &uses[i + 1..] {
+                if a.slot == b.slot || (a.slot != 0 && !a.has_entry) || (b.slot != 0 && !b.has_entry) {
+                    continue;
+                }
+                let (lo, hi) = if a.slot < b.slot { (a, b) } else { (b, a) };
+                for (role_lo, key_lo) in seat_compared_keys(&lo.inputs) {
+                    for (role_hi, key_hi) in seat_compared_keys(&hi.inputs) {
+                        if key_lo != key_hi || seen.contains(&(lo.slot, hi.slot, key_lo.clone())) {
+                            continue;
+                        }
+                        seen.push((lo.slot, hi.slot, key_lo.clone()));
+                        let written = |u: &SeatUse, role: &str| matches!(u.inputs.sources.get(role), Some(ironhold_core::schema::player::BindingSource::Authored));
+                        let (a_seat, b_seat) = (seat_text(lo.slot), seat_text(hi.slot));
+                        let what = if role_lo == role_hi { format!("for {role_lo}") } else { format!("({a_seat} {role_lo}, {b_seat} {role_hi})") };
+                        let why = if role_lo != role_hi {
+                            String::new()
+                        } else {
+                            match (written(lo, role_lo), written(hi, role_hi)) {
+                                (false, false) => format!(" (neither writes {role_lo}, so both use the default)"),
+                                (true, false) => format!(" (seat {a_seat} writes it, seat {b_seat} uses the default)"),
+                                (false, true) => format!(" (seat {b_seat} writes it, seat {a_seat} uses the default)"),
+                                (true, true) => " (both write it)".to_string(),
+                            }
+                        };
+                        let key_text = input_map_key_fields(&hi.inputs).into_iter().find(|(n, _)| *n == role_hi).map_or(key_hi.clone(), |(_, k)| k.to_string());
+                        errors.push(CrossFileError {
+                            source_file: scene_path.clone(),
+                            message: format!(
+                                "seats {a_seat} and {b_seat} both use {key_text} {what} in scene {label:?}{why}; one press drives both players. Write {role_hi}: \"..\" with another key in the seat_inputs entry of seat {b_seat}."
+                            ),
+                            error_type: "seats_share_key",
+                        });
+                    }
+                }
+            }
+        }
+        // duplicate_gamepad: two seats on one controller (join-only seats are left out: their controller is ignored).
+        let mut by_pad: Vec<(usize, &SeatUse)> = Vec::new();
+        for u in uses.iter().filter(|u| u.kind != SeatUseKind::JoinOnly) {
+            let Some(pad) = u.inputs.gamepad_index else { continue };
+            if let Some((_, first)) = by_pad.iter().find(|(p, f)| *p == pad && f.slot != u.slot) {
+                let describe = |s: &SeatUse| match seat_inputs_entry(Some(config), s.slot).and_then(|e| e.gamepad).flatten() {
+                    Some(n) => format!("{} writes gamepad: {n}", seat_text(s.slot)),
+                    None => format!("{} by default", seat_text(s.slot)),
+                };
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "seats {} and {} both use controller {} ({}, {}); write gamepad: None on {} if {} plays on the keyboard, or give {} another number.",
+                        seat_text(first.slot), seat_text(u.slot), pad + 1, describe(first), describe(u),
+                        seat_text(first.slot), seat_text(first.slot), seat_text(u.slot)
+                    ),
+                    error_type: "duplicate_gamepad",
+                });
+            } else if !by_pad.iter().any(|(p, f)| *p == pad && f.slot == u.slot) {
+                by_pad.push((pad, u));
+            }
+        }
+        // gamepad_key_on_keyboard_seat: a slot `gamepad_key` on a seat that writes `gamepad: None`.
+        for node in walk_ui_nodes(&scene.ui) {
+            let UiNodeDef::ActionBar(bar) = node else { continue };
+            let slot = bar_slot(bar.seat);
+            if !matches!(seat_inputs_entry(Some(config), slot).map(|e| e.gamepad), Some(Some(None))) {
+                continue;
+            }
+            for s in &bar.slots {
+                let Some(gk) = &s.gamepad_key else { continue };
+                errors.push(CrossFileError {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "ActionBar {:?} slot {:?} declares gamepad_key {gk:?}, but seat {} writes gamepad: None in seat_inputs, so this binding will never fire from a controller (the slot's keyboard key, if any, still works). Remove gamepad: None from that seat, or remove gamepad_key.",
+                        bar.id, s.key, seat_text(slot)
+                    ),
+                    error_type: "gamepad_key_on_keyboard_seat",
+                });
+            }
+        }
+    }
+}
+
+/// `--strict` seat-input checks: `gamepad_on_join_only_seat`, `unused_seat_inputs`, a `gamepad:` above the seat count, a duplicate key inside one
+/// seat, and `components.controls`/`target_range` on a prefab that is not a player.
+fn seat_input_warnings(project: LoadedProject) -> Vec<StrictWarning> {
+    let LoadedProject { project_dir, project_config, prefab_catalog, scenes, actions, .. } = project;
+    let mut out = Vec::new();
+    let Some(catalog) = prefab_catalog else { return out };
+    let spawns = player_spawns(actions, catalog);
+    // seats_share_strafe_mouse_button: two seats of one scene that strafe on the same mouse button (the engine default is the left button, so a
+    // click would put every seat that keeps the default into strafe mode at once). join_scene_seat_seeds_pad: a scene with join slots whose placed
+    // seats keep the default controller (no `gamepad:` written): a newcomer's controller can bind to such a seat instead of joining.
+    // (Only with a project file: the entries that fix these cannot be written without one.)
+    for (scene_path, scene) in scenes.iter().filter(|_| project_config.is_some()) {
+        let label = scene_label(scene, scene_path);
+        let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
+        let mut reported: Vec<(u32, u32)> = Vec::new();
+        for (i, a) in uses.iter().enumerate() {
+            for b in &uses[i + 1..] {
+                let (Some(x), Some(y)) = (&a.inputs.strafe_mouse_button, &b.inputs.strafe_mouse_button) else { continue };
+                if a.slot == b.slot || x != y { continue }
+                let (lo, hi) = if a.slot < b.slot { (a, b) } else { (b, a) };
+                if reported.contains(&(lo.slot, hi.slot)) { continue }
+                reported.push((lo.slot, hi.slot));
+                let written = |u: &SeatUse| matches!(u.inputs.sources.get("strafe_mouse_button"), Some(ironhold_core::schema::player::BindingSource::Authored));
+                let why = match (written(lo), written(hi)) {
+                    (false, false) => " (neither writes strafe_mouse_button, so both use the default)".to_string(),
+                    _ => String::new(),
+                };
+                out.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "seats {} and {} both strafe with the {} mouse button in scene {label:?}{why}; one click puts both players into strafe mode. Write strafe_mouse_button: None in the seat_inputs entry of seat {}.",
+                        seat_text(lo.slot), seat_text(hi.slot), x.to_lowercase(), seat_text(hi.slot)
+                    ),
+                    kind: "seats_share_strafe_mouse_button",
+                });
+            }
+        }
+        if uses.iter().any(|u| u.kind == SeatUseKind::JoinOnly) {
+            let mut seeds: Vec<u32> = uses.iter().filter(|u| u.kind == SeatUseKind::Placed && !matches!(seat_inputs_entry(project_config, u.slot).map(|e| e.gamepad), Some(Some(_)))).map(|u| u.slot).collect();
+            seeds.sort();
+            seeds.dedup();
+            if !seeds.is_empty() {
+                let names: Vec<String> = seeds.iter().map(|s| seat_text(*s)).collect();
+                out.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!(
+                        "scene {label:?} lets players join, but seat {} keep{} the default controller (no gamepad: written); a newcomer's controller can bind to such a seat instead of joining. Write gamepad: None on a keyboard seat, or the controller number you mean.",
+                        names.join(" and "), if names.len() == 1 { "s" } else { "" }
+                    ),
+                    kind: "join_scene_seat_seeds_pad",
+                });
+            }
+        }
+    }
+    if let Some(config) = project_config {
+        let project_file = project_file_name(project_dir);
+        let mut filled: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+        let mut warned_join: Vec<u32> = Vec::new();
+        for (scene_path, scene) in scenes {
+            let label = scene_label(scene, scene_path);
+            for u in scene_seat_uses(scene, catalog, &spawns, Some(config)) {
+                filled.insert(u.slot);
+                if u.kind == SeatUseKind::JoinOnly && !warned_join.contains(&u.slot) {
+                    if let Some(n) = seat_inputs_entry(Some(config), u.slot).and_then(|e| e.gamepad).flatten() {
+                        warned_join.push(u.slot);
+                        out.push(StrictWarning {
+                            source_file: project_file.clone(),
+                            message: format!(
+                                "seat {} only fills by joining in scene {label:?}, and a joiner binds the controller that pressed the join button, so gamepad: {n} in its seat_inputs entry is ignored there; remove it (the seat keeps gamepad: {n} if a scene places a player in it).",
+                                seat_text(u.slot)
+                            ),
+                            kind: "gamepad_on_join_only_seat",
+                        });
+                    }
+                }
+            }
+        }
+        for entry in &config.seat_inputs {
+            let seat = seat_text(entry.seat.index());
+            if !filled.contains(&entry.seat.index()) {
+                out.push(StrictWarning {
+                    source_file: project_file.clone(),
+                    message: format!("seat_inputs has an entry for seat {seat}, but no scene places or joins a player in seat {seat} and no Spawn names it"),
+                    kind: "unused_seat_inputs",
+                });
+            }
+            if let Some(Some(n)) = entry.gamepad {
+                if u32::from(n.get()) > MAX_SPLIT_PLAYERS {
+                    out.push(StrictWarning {
+                        source_file: project_file.clone(),
+                        message: format!("seat {seat}: gamepad: {n} is above the number of seats ({MAX_SPLIT_PLAYERS}); probably a typo (a controller {n} does work when {n} controllers are connected)"),
+                        kind: "gamepad_number_above_seats",
+                    });
+                }
+            }
+            // The same key twice inside one seat (e.g. `left` and `strafe_left` on one key turn **and** strafe at once), compared on the resolved key.
+            for controls in [ControlScheme::ThirdPerson, ControlScheme::FirstPerson] {
+                let inputs = InputMap::resolve(Some(entry), controls, entry.seat.index());
+                let mut seen: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
+                for (name, value) in input_map_key_fields(&inputs) {
+                    let Some(kc) = InputMap::parse_key(value) else { continue };
+                    if let Some(first) = seen.insert(format!("{kc:?}"), name) {
+                        out.push(StrictWarning {
+                            source_file: project_file.clone(),
+                            message: format!("seat {seat}: {first} and {name} are both bound to {value:?} -- one key press triggers both actions"),
+                            kind: "duplicate_input_key",
+                        });
+                    }
+                }
+                if controls == ControlScheme::ThirdPerson {
+                    // Only report once per seat when it is already wrong for the default scheme.
+                    if out.iter().any(|w| w.kind == "duplicate_input_key" && w.message.starts_with(&format!("seat {seat}:"))) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (key, def) in &catalog.prefabs {
+        if def.is_player() {
+            continue;
+        }
+        if def.components.controls != ControlScheme::ThirdPerson || (def.components.target_range - DEFAULT_TARGET_RANGE).abs() > f32::EPSILON {
+            out.push(StrictWarning {
+                source_file: "prefabs/prefabs.ron".to_string(),
+                message: format!("prefab {key:?}: components.controls and components.target_range only mean something on a player (`tags: [\"player\"]`); this prefab is not one, so they do nothing"),
+                kind: "controls_on_non_player",
+            });
+        }
+    }
+    out
+}
+
 fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     let LoadedProject {
         project_dir, project_config, asset_catalog, prefab_catalog, stat_catalog, item_catalog,
@@ -1760,6 +2095,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     action_slot_item_errors(scenes, &mut errors);
     assignable_slot_errors(scenes, actions, item_catalog, &mut errors);
     seat_errors(project, &mut errors);
+    seat_input_errors(project, &mut errors);
 
     // All four catalog types have real schema-level invariants their own `.validate()` enforces
     // (e.g. `AssetCatalog::validate()` rejects an empty `models[]`/`decals[]` path,
@@ -2940,88 +3276,18 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         }
     }
 
-    // A slot's `gamepad_key` resolves against its owning player's own `BoundGamepad` (seeded once
-    // from `InputMap.gamepad_index`; `gamepad_bind_system` never falls back to any connected
-    // pad), so a slot that declares `gamepad_key` for a player whose prefab sets no
-    // `gamepad_index` at all is silently inert: no crash, no runtime signal, the slot simply
-    // never fires from gamepad. Mirrors the `missing_player_stat_template` check above exactly,
-    // including the "no seat counts as p1" normalization. See `planning/features/gamepad_action_bar_slots.md`.
+    // `components.target_range` is a distance: a player prefab with a non-finite or non-positive one never finds a target. (The prefab loader warns too.)
     if let Some(catalog) = prefab_catalog {
-        for (scene_path, scene) in scenes {
-            for node in walk_ui_nodes(&scene.ui) {
-                let ironhold_core::schema::scene_v2::UiNodeDef::ActionBar(bar) = node else { continue };
-                let owner_player = bar_slot(bar.seat);
-                let player_prefab = scene_prefab_for_slot(scene, catalog, owner_player);
-                let Some(prefab) = player_prefab else { continue };
-                let has_gamepad_index = prefab.components.inputs.as_ref()
-                    .is_some_and(|i| i.gamepad_index.is_some());
-                if has_gamepad_index { continue; }
-                for slot in &bar.slots {
-                    let Some(gamepad_key) = &slot.gamepad_key else { continue };
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!(
-                            "ActionBar {:?} slot {:?} declares gamepad_key {:?}, but seat \
-                             {}'s prefab sets no inputs.gamepad_index — this binding will never \
-                             fire from gamepad (the slot's keyboard key, if any, still works)",
-                            bar.id, slot.key, gamepad_key, seat_text(owner_player)
-                        ),
-                        error_type: "gamepad_key_without_gamepad_index",
-                    });
-                }
-            }
-        }
-    }
-
-    // Two or more player-tagged prefabs **instantiated in the same scene's `entities:` list, or
-    // reachable via that scene's `join_prefab_keys` hot-join slots** authoring the same non-`None`
-    // `gamepad_index` — one physical controller would drive both characters at once, whether both
-    // are scene-placed, both are hot-join slots, or one of each (a hot-joined player's
-    // `gamepad_index` seed is read from its prefab exactly like a scene-placed player's, unless a
-    // gamepad-triggered join instead captures the triggering pad directly — see "Gamepad-triggered
-    // hot join" in `docs/dev/gamepad-routing.md` — so a keyboard-triggered join can still
-    // collide with an already-bound scene player via this same seed). Deliberately scoped to each
-    // scene's instantiated/reachable players, not the raw prefab catalog: `local_coop_demo`'s
-    // catalog legitimately reuses `gamepad_index` values across different rooms' player variants
-    // (never co-instantiated), which a catalog-wide check would false-positive on. Mirrors the
-    // runtime `warn!` in `scene_loader.rs`'s `warn_duplicate_gamepad_index` only for the
-    // `entities:` half — that warning only scans players already instantiated at scene-load time,
-    // so it cannot see a `join_prefab_keys` collision at all; this check is the only design-time
-    // (or any-time) signal for that case until the join spawn path itself. See
-    // `planning/features/gamepad_player_binding_hardening.md`.
-    if let Some(catalog) = prefab_catalog {
-        for (scene_path, scene) in scenes {
-            let mut seen: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
-            let mut check_seed = |id: String, prefab_key: &str, errors: &mut Vec<CrossFileError>| {
-                let Some(prefab) = catalog.prefabs.get(prefab_key) else { return };
-                if !prefab.is_player() { return }
-                let Some(seed) = prefab.components.inputs.as_ref().and_then(|i| i.gamepad_index)
-                else { return };
-                let prev = first_seen(&mut seen, seed, id.clone());
-                if let Some(other_id) = prev {
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!(
-                            "players {:?} and {:?} both use gamepad_index: {} — one physical \
-                             controller would drive both characters at once. Give each player a \
-                             different gamepad_index. Deliberately sharing one controller between \
-                             two characters is not supported",
-                            other_id, id, seed
-                        ),
-                        error_type: "duplicate_gamepad_index",
-                    });
-                }
-            };
-            for entity_def in &scene.entities {
-                check_seed(entity_def.id.clone(), &entity_def.prefab, &mut errors);
-            }
-            for (slot, entry) in scene.join_prefab_keys.iter().enumerate() {
-                let Some(prefab_key) = entry else { continue };
-                check_seed(
-                    format!("join_prefab_keys[{slot}] (prefab {prefab_key:?})"),
-                    prefab_key,
-                    &mut errors,
-                );
+        let mut keys: Vec<&String> = catalog.prefabs.keys().collect();
+        keys.sort();
+        for key in keys {
+            let def = &catalog.prefabs[key];
+            if def.is_player() && !(def.components.target_range.is_finite() && def.components.target_range > 0.0) {
+                errors.push(CrossFileError {
+                    source_file: "prefabs/prefabs.ron".to_string(),
+                    message: format!("prefab {key:?}: components.target_range {} must be a number above 0 -- otherwise target_next never finds a target", def.components.target_range),
+                    error_type: "invalid_target_range",
+                });
             }
         }
     }
@@ -3070,21 +3336,14 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         }
     }
 
-    // `InputMap` key fields: an unrecognised key name is silently ignored at runtime
-    // (`InputMap::key` returns `None`, same as `None`/unbound), so a typo like `"KeyWW"` or a
-    // Windows-only spelling never fires and never says why. Catalog-wide (a prefab is wrong by
-    // itself, no co-instantiation needed). See `planning/features/input_strafe_bindings.md`.
-    if let Some(catalog) = prefab_catalog {
-        let mut prefab_keys: Vec<&String> = catalog.prefabs.keys().collect();
-        prefab_keys.sort();
-        for key in prefab_keys {
-            let Some(inputs) = catalog.prefabs[key].components.inputs.as_ref() else { continue };
-            for message in input_map_unknown_key_problems(inputs, &format!("prefab {key:?}")) {
-                errors.push(CrossFileError {
-                    source_file: "prefabs/prefabs.ron".to_string(),
-                    message,
-                    error_type: "invalid_key",
-                });
+    // Seat input key fields: an unrecognised key name is silently ignored at runtime (`InputMap::key` returns `None`, same as unbound), so a typo like
+    // `"KeyWW"` or a Windows-only spelling never fires and never says why. One entry of `seat_inputs` is wrong by itself, no scene needed.
+    if let Some(config) = project_config {
+        let project_file = project_file_name(project_dir);
+        for entry in &config.seat_inputs {
+            let inputs = InputMap::resolve(Some(entry), ControlScheme::ThirdPerson, entry.seat.index());
+            for message in input_map_unknown_key_problems(&inputs, &format!("seat_inputs: seat {}", seat_text(entry.seat.index()))) {
+                errors.push(CrossFileError { source_file: project_file.clone(), message, error_type: "invalid_key" });
             }
         }
     }
@@ -4276,22 +4535,31 @@ fn pause_checks(project: LoadedProject) -> Vec<StrictWarning> {
             let project_ron = find_project_ron(project_dir).unwrap_or_default();
             // (description of the colliding control, effective button)
             let mut used = Vec::new();
+            // Every seat the project uses: its resolved controller buttons (a seat without an entry has the defaults; p1 is always counted).
+            let mut seat_buttons: Vec<(String, InputMap)> = Vec::new();
             if let Some(catalog) = prefab_catalog {
-                for (key, prefab) in &catalog.prefabs {
-                    if !prefab.is_player() {
-                        continue;
+                let spawns = player_spawns(actions, catalog);
+                let mut by_slot: std::collections::BTreeMap<u32, InputMap> = std::collections::BTreeMap::new();
+                for (_, scene) in scenes {
+                    for u in scene_seat_uses(scene, catalog, &spawns, project_config) {
+                        by_slot.entry(u.slot).or_insert(u.inputs);
                     }
-                    // A player prefab without `inputs` gets the InputMap defaults at runtime.
-                    let inputs = prefab.components.inputs.clone().unwrap_or_default();
-                    for (field, name) in [
-                        ("gamepad_jump", &inputs.gamepad_jump),
-                        ("gamepad_run", &inputs.gamepad_run),
-                        ("gamepad_interact", &inputs.gamepad_interact),
-                        ("gamepad_target_next", &inputs.gamepad_target_next),
-                    ] {
-                        if let Some(btn) = InputMap::parse_gamepad_button(name) {
-                            used.push((format!("player prefab {key:?} {field}"), btn));
-                        }
+                }
+                by_slot.entry(0).or_insert_with(|| InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0));
+                seat_buttons = by_slot.into_iter().map(|(slot, inputs)| (format!("seat {}", seat_text(slot)), inputs)).collect();
+            }
+            if seat_buttons.is_empty() {
+                seat_buttons.push(("seat p1".to_string(), InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0)));
+            }
+            for (who, inputs) in &seat_buttons {
+                for (field, name) in [
+                    ("gamepad_jump", &inputs.gamepad_jump),
+                    ("gamepad_run", &inputs.gamepad_run),
+                    ("gamepad_interact", &inputs.gamepad_interact),
+                    ("gamepad_target_next", &inputs.gamepad_target_next),
+                ] {
+                    if let Some(btn) = InputMap::parse_gamepad_button(name) {
+                        used.push((format!("{who} {field}"), btn));
                     }
                 }
             }
@@ -4373,73 +4641,60 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     let orphan_binding_prereqs_clean = logic_files_parsed_cleanly && scenes_parsed_cleanly;
     let mut warnings: Vec<StrictWarning> = Vec::new();
 
-    // `InputMap` binding diagnostics (`input_strafe_bindings.md`), `--strict`-only: nothing crashes,
-    // the bindings just do something other than what the designer meant.
-    //  * `empty_key_binding`: `""` is parsed as an unrecognised key, i.e. silently unbound. `None`
-    //    is the deliberate way to unbind.
-    //  * `duplicate_input_key`: one key bound to two actions in the same `InputMap` (e.g. `left`
-    //    and `strafe_left` on one key turns **and** strafes at once). Compared on the resolved
-    //    `KeyCode`, so `"KeyA"` and `"A"` count as the same key.
-    // Catalog-wide: a prefab is wrong by itself.
+    // Seat input diagnostics, `--strict`-only: nothing crashes, the bindings just do something other than what the designer meant.
+    //  * `empty_key_binding`: `""` is parsed as an unrecognised key, i.e. silently unbound. `None` is the deliberate way to unbind.
+    //  * `controls_camera_mismatch`: `components.controls: FirstPerson` on a prefab whose camera is not first-person.
+    // (`duplicate_input_key` lives in `seat_input_warnings`: it compares the keys of one seat.)
+    if let Some(config) = project_config {
+        let project_file = project_file_name(project_dir);
+        for entry in &config.seat_inputs {
+            let written: Vec<(&str, &Option<Option<String>>)> = vec![
+                ("forward", &entry.forward), ("backward", &entry.backward), ("left", &entry.left), ("right", &entry.right),
+                ("strafe_left", &entry.strafe_left), ("strafe_right", &entry.strafe_right), ("jump", &entry.jump), ("run", &entry.run),
+                ("interact", &entry.interact), ("target_next", &entry.target_next),
+            ];
+            let mut empties: Vec<&str> = written.iter().filter(|(_, v)| matches!(v, Some(Some(s)) if s.is_empty())).map(|(n, _)| *n).collect();
+            for (n, v) in [("look_left", &entry.look_left), ("look_right", &entry.look_right), ("look_up", &entry.look_up), ("look_down", &entry.look_down)] {
+                if v.as_deref() == Some("") {
+                    empties.push(n);
+                }
+            }
+            for name in empties {
+                let effect = if name == "target_next" { "keyboard target cycling falls back to Tab" } else { "the binding is silently ignored" };
+                warnings.push(StrictWarning {
+                    source_file: project_file.clone(),
+                    message: format!(
+                        "seat_inputs: seat {}: {name} is an empty string -- it is treated as an unrecognised key, so {effect}; write `None` to unbind it on purpose",
+                        seat_text(entry.seat.index())
+                    ),
+                    kind: "empty_key_binding",
+                });
+            }
+        }
+    }
     if let Some(catalog) = prefab_catalog {
         let mut prefab_keys: Vec<&String> = catalog.prefabs.keys().collect();
         prefab_keys.sort();
         for key in prefab_keys {
-            let Some(inputs) = catalog.prefabs[key].components.inputs.as_ref() else { continue };
-            for (name, value) in input_map_key_fields(inputs) {
-                if value.is_empty() {
-                    let effect = if name == "target_next" {
-                        "keyboard target cycling falls back to Tab"
-                    } else {
-                        "the binding is silently ignored"
-                    };
-                    warnings.push(StrictWarning {
-                        source_file: "prefabs/prefabs.ron".to_string(),
-                        message: format!(
-                            "prefab {key:?}: inputs.{name} is an empty string -- it is treated as an \
-                             unrecognised key, so {effect}; write `None` to unbind it on purpose"
-                        ),
-                        kind: "empty_key_binding",
-                    });
-                }
-            }
-            // `controls: FirstPerson` only makes sense seen through a first-person camera: its A/D strafe
-            // and right-stick look assume one. Compared on the authored `camera_mode`; a runtime
-            // `SetCameraMode` switch is invisible to `validate`, so a deliberate switch can ignore this.
-            // The reverse (the default `ThirdPerson` scheme with a first-person camera) is valid: it is
-            // the engine default and keeps A/D turning, so it is deliberately not reported.
+            // `controls: FirstPerson` only makes sense seen through a first-person camera: its strafe keys and right-stick look
+            // assume one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
+            // deliberate switch can ignore this. The reverse (the default `ThirdPerson` scheme with a first-person camera) is valid.
             let prefab = &catalog.prefabs[key];
             if prefab.is_player()
-                && inputs.controls == ironhold_core::schema::player::ControlScheme::FirstPerson
+                && prefab.components.controls == ControlScheme::FirstPerson
                 && !matches!(prefab.components.camera_mode, Some(CameraModeDef::FirstPerson(_)))
             {
                 warnings.push(StrictWarning {
                     source_file: "prefabs/prefabs.ron".to_string(),
                     message: format!(
-                        "prefab {key:?}: inputs.controls is FirstPerson but its camera_mode is not \
-                         FirstPerson(...) -- controls: FirstPerson makes A/D strafe and leaves nothing \
+                        "prefab {key:?}: components.controls is FirstPerson but its camera_mode is not \
+                         FirstPerson(...) -- controls: FirstPerson makes the seat's sideways keys strafe and leaves nothing \
                          to turn the character, which only suits a first-person camera. Give the \
                          prefab `camera_mode: FirstPerson(...)` (a later `SetCameraMode` switch is not \
                          visible to validate)"
                     ),
                     kind: "controls_camera_mismatch",
                 });
-            }
-            let mut seen: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
-            for (name, value) in input_map_key_fields(inputs) {
-                let Some(kc) = InputMap::parse_key(value) else { continue };
-                // `{:?}` of a bevy `KeyCode` is stable text; used only as the map key so the
-                // check needs no ordering/hash impl on `KeyCode` itself.
-                if let Some(first) = seen.insert(format!("{kc:?}"), name) {
-                    warnings.push(StrictWarning {
-                        source_file: "prefabs/prefabs.ron".to_string(),
-                        message: format!(
-                            "prefab {key:?}: inputs.{first} and inputs.{name} are both bound to \
-                             {value:?} -- one key press triggers both actions"
-                        ),
-                        kind: "duplicate_input_key",
-                    });
-                }
             }
         }
     }
@@ -4466,6 +4721,12 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                 .filter_map(|k| catalog.prefabs.get(*k))
                 .filter(|p| p.is_player())
                 .collect();
+            // What each seat of this scene resolves `strafe_mouse_button` to (the seat's entry, then the prefab's scheme, then the engine default).
+            let seat_strafe_buttons: Vec<(u32, Option<String>)> = {
+                let spawns = player_spawns(actions, catalog);
+                let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
+                if uses.is_empty() { vec![(0, InputMap::default().strafe_mouse_button)] } else { uses.iter().map(|u| (u.slot, u.inputs.strafe_mouse_button.clone())).collect() }
+            };
             // A capturing first-person camera can also come from the scene's `camera_modes:` registry (reached with
             // `SetCameraMode`).
             let captures = players.iter().any(|p| {
@@ -4487,36 +4748,37 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                             kind: "mouse_button_without_capture",
                         });
                     }
-                    for p in &players {
-                        let strafes = p.components.inputs.as_ref().map_or(
-                            InputMap::default().strafe_mouse_button, |i| i.strafe_mouse_button.clone(),
-                        );
-                        let orbits = match &p.components.camera_mode {
-                            Some(CameraModeDef::Orbit(c)) => Some(c.orbit_button.clone()),
-                            _ => None,
-                        };
-                        if strafes.as_deref() == Some(mb.as_str()) {
+                    // Once per offending seat (a seat that resolves to this button strafes on the click) ...
+                    let mut warned_seats: Vec<u32> = Vec::new();
+                    for (seat_slot, strafe) in &seat_strafe_buttons {
+                        if strafe.as_deref() == Some(mb.as_str()) && !warned_seats.contains(seat_slot) {
+                            warned_seats.push(*seat_slot);
                             warnings.push(StrictWarning {
                                 source_file: scene_path.clone(),
                                 message: format!(
-                                    "ActionBar {:?} slot {:?}: mouse_button {:?} is also a player's `strafe_mouse_button` -- a click \
-                                     fires the slot and strafes. Set `strafe_mouse_button: None` (the `FirstPerson` scheme does)",
-                                    bar.id, slot.key, mb
+                                    "ActionBar {:?} slot {:?}: mouse_button {:?} is also the strafe_mouse_button of seat {} -- a click \
+                                     fires the slot and strafes. Write `strafe_mouse_button: None` in the seat_inputs entry of seat {} (the `FirstPerson` scheme does)",
+                                    bar.id, slot.key, mb, seat_text(*seat_slot), seat_text(*seat_slot)
                                 ),
                                 kind: "mouse_button_shared_binding",
                             });
                         }
-                        if orbits.as_deref().is_some_and(|o| o == mb || o == "Either") {
-                            warnings.push(StrictWarning {
-                                source_file: scene_path.clone(),
-                                message: format!(
-                                    "ActionBar {:?} slot {:?}: mouse_button {:?} is also the orbit button of a player's Orbit \
-                                     camera -- a click fires the slot and orbits",
-                                    bar.id, slot.key, mb
-                                ),
-                                kind: "mouse_button_shared_binding",
-                            });
-                        }
+                    }
+                    // ... and once per bar slot for an Orbit camera (any player prefab of the scene with that orbit button).
+                    let orbiting = players.iter().any(|p| match &p.components.camera_mode {
+                        Some(CameraModeDef::Orbit(c)) => c.orbit_button == *mb || c.orbit_button == "Either",
+                        _ => false,
+                    });
+                    if orbiting {
+                        warnings.push(StrictWarning {
+                            source_file: scene_path.clone(),
+                            message: format!(
+                                "ActionBar {:?} slot {:?}: mouse_button {:?} is also the orbit button of a player's Orbit \
+                                 camera -- a click fires the slot and orbits",
+                                bar.id, slot.key, mb
+                            ),
+                            kind: "mouse_button_shared_binding",
+                        });
                     }
                 }
             }
@@ -4535,21 +4797,22 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
         }
     }
 
-    // `movement_key_slot_collision`: a player's movement/action key is also an `ActionBar` slot key
-    // (or a scene/global key binding) in a scene that instantiates that player -- the press both
-    // moves/acts and fires the slot. Scoped to each scene's instantiated players (`entities:` plus
-    // `join_prefab_keys`), never the whole prefab catalog, like the `gamepad_index` checks:
-    // `local_coop_demo`'s catalog reuses keys across rooms' player variants that are never
-    // co-instantiated. Flycam keys are deliberately not compared: a flycam shares WASD with the
-    // player on purpose (`camera_modes`' spectator room).
+    // `movement_key_slot_collision`: a seat's movement/action key is also an `ActionBar` slot key (or a scene/global key binding) in a scene
+    // that uses that seat -- the press both moves/acts and fires the slot. Scoped to each scene's seats (placed players and join slots), never
+    // the whole prefab catalog, and keyed on the **seat's** resolved keys. Spawns are not compared (they are not tied to one scene), and flycam keys
+    // are deliberately not compared: a flycam shares WASD with the player on purpose (`camera_modes`' spectator room).
+    // `join_key_collides_with_seat` is the one exception: the key whose trigger runs `JoinPlayer` colliding with a *joining* seat's key.
     if let Some(catalog) = prefab_catalog {
+        let join_triggers = join_triggers(state_machine);
+        let spawns = player_spawns(actions, catalog);
         for (scene_path, scene) in scenes {
-            let mut slot_keys: Vec<(String, String)> = Vec::new();
+            // (key, owner text, trigger when it is a key binding)
+            let mut slot_keys: Vec<(String, String, Option<String>)> = Vec::new();
             for node in walk_ui_nodes(&scene.ui) {
                 let UiNodeDef::ActionBar(bar) = node else { continue };
                 for slot in &bar.slots {
                     if let Some(kc) = InputMap::parse_key(&slot.key) {
-                        slot_keys.push((format!("{kc:?}"), format!("ActionBar {:?} slot {:?}", bar.id, slot.key)));
+                        slot_keys.push((format!("{kc:?}"), format!("ActionBar {:?} slot {:?}", bar.id, slot.key), None));
                     }
                 }
             }
@@ -4558,6 +4821,7 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     slot_keys.push((
                         format!("{kc:?}"),
                         format!("scene_key_bindings[{binding:?}] (fires {trigger:?})"),
+                        Some(trigger.clone()),
                     ));
                 }
             }
@@ -4570,39 +4834,40 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                         slot_keys.push((
                             format!("{kc:?}"),
                             format!("global_key_bindings[{binding:?}] (in the project's .project.ron, fires {trigger:?})"),
+                            Some(trigger.clone()),
                         ));
                     }
                 }
             }
             if slot_keys.is_empty() { continue }
-            let mut instantiated: Vec<(String, &str)> = scene.entities.iter()
-                .map(|e| (format!("{:?}", e.id), e.prefab.as_str())).collect();
-            for (slot, entry) in scene.join_prefab_keys.iter().enumerate() {
-                if let Some(prefab_key) = entry {
-                    instantiated.push((format!("join slot {slot} (prefab {prefab_key})"), prefab_key.as_str()));
-                }
-            }
-            for (id, prefab_key) in instantiated {
-                let Some(prefab) = catalog.prefabs.get(prefab_key) else { continue };
-                if !prefab.is_player() { continue }
-                // A player with no `inputs:` block still has the default WASD/Space/Shift/F/Tab
-                // bindings, so compare those too (the common beginner setup).
-                let default_inputs = InputMap::default();
-                let inputs = prefab.components.inputs.as_ref().unwrap_or(&default_inputs);
-                for (name, value) in input_map_key_fields(inputs) {
+            for u in scene_seat_uses(scene, catalog, &spawns, project_config) {
+                if u.kind == SeatUseKind::Spawned { continue }
+                let seat = seat_text(u.slot);
+                for (name, value) in input_map_key_fields(&u.inputs) {
                     let Some(kc) = InputMap::parse_key(value) else { continue };
                     let text = format!("{kc:?}");
-                    for (slot_text, owner) in &slot_keys {
-                        if *slot_text == text {
+                    for (slot_text, owner, trigger) in &slot_keys {
+                        if *slot_text != text { continue }
+                        let runs_join = trigger.as_ref().is_some_and(|t| join_triggers.contains(t));
+                        if runs_join && u.kind == SeatUseKind::JoinOnly {
+                            let label = scene_label(scene, scene_path);
                             warnings.push(StrictWarning {
                                 source_file: scene_path.clone(),
                                 message: format!(
-                                    "player {id}: inputs.{name} {value:?} is also {owner} -- one key \
-                                     press does both. Rebind one of them, or set the player's key to `None`"
+                                    "key {value} runs JoinPlayer in scene {label:?} and is also a key of seat {seat} ({name}); pressing it moves {seat}'s player and joins again. Give seat {seat} another key or bind the join to another key."
                                 ),
-                                kind: "movement_key_slot_collision",
+                                kind: "join_key_collides_with_seat",
                             });
+                            continue;
                         }
+                        warnings.push(StrictWarning {
+                            source_file: scene_path.clone(),
+                            message: format!(
+                                "seat {seat} ({}): {name} {value:?} is also {owner} -- one key press does both. Rebind one of them, or set the seat's key to `None`",
+                                u.who
+                            ),
+                            kind: "movement_key_slot_collision",
+                        });
                     }
                 }
             }
@@ -5060,6 +5325,7 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     // Seat hygiene (`seat_gap`, `action_bar_without_seat`); the hard seat errors (`duplicate_seat`, `missing_seat`, ...) are in `seat_errors`.
     warnings.extend(seat_warnings(project));
+    warnings.extend(seat_input_warnings(project));
 
     // `label_depth_scale.reference_distance` far outside the scene's reachable player-camera
     // radius range — design-time counterpart of the scene-load `warn!` in `scene_loader.rs::

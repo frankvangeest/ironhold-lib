@@ -119,6 +119,8 @@ single-camera player and an `Action::Spawn` player with its own full-window came
 | `Action::Spawn` | when the spawn is queued | `reserve`: the `Spawn`'s `seat:` (p1 when left out) when free; filled or reserved refuses the spawn with a warning, it never moves to another seat |
 | `Action::JoinPlayer` | when the join is queued | the lowest free slot that has a `join_prefab_keys` entry, reserved at once |
 
+**The keys and the controller are decided at the same place, by one helper.** Every site finishes through `seat_player`, the only writer of `PlayerConfig.slot` and `PlayerConfig.inputs`: it resolves the seat's `seat_inputs:` entry (`InputMap::resolve(entry, prefab controls, slot)`) and, with `SeatFill::Placed`, the seat's controller; `SeatFill::Join` clears the resolved controller (a joiner binds the pad that pressed the join button). A new spawn site calls it instead of writing those fields itself.
+
 `reconcile_player_slots_system` (fixed tick, after the spawn drain) turns a reservation live when its `PlayerSlot` appears and frees the slot of
 a player that is gone. `Action::Despawn` frees a player's slot **at once** (a respawn whose old entity is still despawning must get slot 0
 back, not slot 1). On a Replace load the `LoadScene` arm (through `reset_scene_bound_queues`) drops only the **reserved** slots, because the
