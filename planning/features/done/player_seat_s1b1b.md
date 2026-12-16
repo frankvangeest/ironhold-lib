@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1b (seat input config)
 
-_Status: Ready (revision 2; confirmation review 2026-12-13, architect Ready and UX Ready after one fix, both applied; Frank accepted Decisions 1-5)_
+_Status: Done (2026-12-16; Frank accepted Decisions 1-8, play-test passed)_
 _Planned at: `e9f4935` (2026-12-13)_
 
 Parent plans: `planning/features/player_seat_s1b1.md` (S1b-1 in three phases; this file is the detailed plan of its phase 1b) and `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay in force; 2, 12, 13, 15, 16, 20, 22 are the ones this phase builds). S1b-1a (seat identity) is shipped on `integration` (`41e2d8d`).

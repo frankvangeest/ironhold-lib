@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1 (seats and input config), three phases
 
-_Status: In Progress (S1b-1a Done, S1b-1b and S1b-1c Queued); Ready (revision 2; confirmation review 2026-12-12, architect and UX reviewer: small wording fixes applied; Frank accepted Decisions 1-9)_
+_Status: In Progress (S1b-1a and S1b-1b Done, S1b-1c Queued); Ready (revision 2; confirmation review 2026-12-12, architect and UX reviewer: small wording fixes applied; Frank accepted Decisions 1-9)_
 _Planned at: `d3d8696` (2026-12-12)_
 
 Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay in force; this file refines its S1b-1 task and answers its S1b-1 text items). S1a, S1b-0 and S1b-2 are shipped.
@@ -10,7 +10,7 @@ Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay
 | Phase | Backlog item | Status | Completed |
 |---|---|---|---|
 | S1b-1a | Seat identity: `SeatRef`, `seat:` on entities, `Spawn`, `ActionBar`, `CameraShake`, `SetCameraMode` | Done | `41e2d8d` (2026-12-13) |
-| S1b-1b | Seat input config: project `seat_inputs:`, `components.controls`, `gamepad:` default, `JoinPlayer` keys from `seat_inputs:` | Queued | — |
+| S1b-1b | Seat input config: project `seat_inputs:`, `components.controls`, `gamepad:` default, `JoinPlayer` keys from `seat_inputs:` | Done | `3ab9991` (2026-12-16) |
 | S1b-1c | Open seats: scene `seats:` (`starts_empty`), `coop.player_joined`, `join_prefab_keys` removed | Queued | — |
 
 All three ship to `integration` before anything goes to `main` (Frank: nothing on `main` until the fixed-tick batch is done). Each phase keeps every project under `assets/projects/` valid and migrated; no compat shim between phases.
@@ -102,7 +102,7 @@ CameraShake(.., seat: "p2")
 - Every new test fails on the pre-change code (mutation check).
 - Playtest checklist note: between 1a and 1b a prefab's keys still come from the prefab, so `player_p2` at `seat: "p1"` gives p1 the arrow keys (accepted interim state).
 
-## S1b-1b: input config (detailed plan: `planning/features/player_seat_s1b1b.md`; this outline is kept for context)
+## S1b-1b: input config (detailed plan: `planning/features/done/player_seat_s1b1b.md`; this outline is kept for context)
 
 Project `seat_inputs:` (`ProjectConfig`, `schema/project.rs` ~l.195-224, resource inserted in `project_loader.rs`), the `InputMapDef` shape minus `controls`; `gamepad:` 1-based default = seat number, `None` opts out; resolved `InputMap.gamepad_index` 0-based filled from it (Decision 2); `PrefabComponents.controls: ControlScheme` (default `ThirdPerson`, Decision 20); the implicit p1 uses the p1 entry. **Pulled in from 1c (Decision 9):** `JoinPlayer` reads the slot's `seat_inputs:` entry, p3/p4 entries added (IJKL area, numpad), a joiner ignores `gamepad:`. `seats_share_key` and `unknown_seat_ref` keep counting `join_prefab_keys` slots until 1c. Removed-field hints for prefab `inputs` fields; the `local_coop_demo` prefab collapse (about 25 prefabs to those that really differ; names after what they are, not a seat number); migrate `3rd_person_game_demo`, `camera_modes`, `entity_logic_demo`, `first_person_starter`, `local_coop_demo` and a commented example in `blank_project`; checks `seat_unconfigured`, `duplicate_gamepad`, `seats_share_key`, `join_key_collides_with_seat`, re-pointed input checks (`invalid_key`, `gamepad_key_without_gamepad_index`, `empty_key_binding`, `duplicate_input_key`, `controls_camera_mismatch`, `movement_key_slot_collision`, `same_player_gamepad_duplicate_key`); `query bindings`; docs line for the pad-1 default; real-pad playtest if a pad is available (backlog item).
 
@@ -118,8 +118,8 @@ Logic/behavior/dialogue parse errors on the failure screen; `seat: All` for came
 
 - [x] Confirmation plan-review of revision 2 (Ready, 2026-12-12)
 - [ ] S1b-1a: `/ship-feature` (own run)
-- [x] S1b-1b: detailed plan written (`player_seat_s1b1b.md`, Draft 2026-12-13)
-- [ ] S1b-1b: plan-review, then `/ship-feature`
+- [x] S1b-1b: detailed plan written (`done/player_seat_s1b1b.md`, Draft 2026-12-13)
+- [x] S1b-1b: plan-review (Ready 2026-12-13), `/ship-feature` (Done 2026-12-16)
 - [ ] S1b-1c: detailed plan + plan-review, then `/ship-feature`
 - [ ] Log the backlog candidates above
 
