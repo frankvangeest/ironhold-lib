@@ -139,7 +139,7 @@ pub struct GameSceneV2 {
     /// The **open seats** of this scene: seats that start empty and fill by hot join (`Action::JoinPlayer` takes the lowest free one,
     /// `Action::JoinPlayerBySeat("p3")` that seat). Each entry names the seat, the player prefab the joiner plays and, optionally, the
     /// `spawn_points` entry it appears at (default `player_{n}_start`, 1-based). Only joinable when the scene is `Grid`-split with at least
-    /// 2 players placed in `entities:` (`ironhold validate` errors otherwise). Replaces the removed `join_prefab_keys` list.
+    /// 2 players placed in `entities:` (`ironhold validate` errors otherwise). Replaces the old positional prefab list (a removed field with its own load hint).
     /// See `planning/features/player_seat_s1b1c.md`.
     #[serde(default)]
     pub seats: Vec<SceneSeatDef>,

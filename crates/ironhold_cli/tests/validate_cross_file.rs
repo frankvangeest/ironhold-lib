@@ -2801,6 +2801,27 @@ fn query_bindings_shows_the_seats_the_project_uses_and_marks_a_seat_without_an_e
     assert_eq!((arr[1]["seat"].as_str(), arr[1]["has_entry"].as_bool()), (Some("p2"), Some(false)));
 }
 
+/// `seat_gap` counts a scene's open seats as filled: players in p1 and p2 plus an open p4 leave p3 empty (the joiner would land in a later quadrant),
+/// while an open p3 right after p2 is no gap.
+#[test]
+fn an_open_seat_after_a_gap_is_a_seat_gap_warning() {
+    let (code, stdout) = validate_strict("seat_gap_open_seat");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("scene \"main\" fills seat p4 but leaves p3 empty"), "{stdout}");
+    let (code, stdout) = validate_strict("valid_join_player_spawn_point");
+    assert!(!stdout.contains("leaves p3 empty") && !stdout.contains("seat_gap"), "an open p3 right after p2 is no gap:\n{stdout}");
+    let _ = code;
+}
+
+/// `ironhold query actions` lists `JoinPlayerBySeat` next to `JoinPlayer`.
+#[test]
+fn query_actions_lists_join_player_by_seat() {
+    let out = ironhold().args(["query", "actions"]).arg(fixture("join_by_seat_valid")).output().expect("run ironhold");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("JoinPlayerBySeat"), "{stdout}");
+}
+
 // ── input_strafe_bindings.md: `InputMap` key diagnostics ─────────────────────────────────────
 
 /// An unrecognised key name in a `seat_inputs:` entry is silently unbound at runtime, so it is a

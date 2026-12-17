@@ -236,7 +236,13 @@ viewport with no RON-visible symptom (with no `screen_layout:` on a 2+ player sc
 `SceneCameraLayout` from `GameSceneV2.screen_layout` and passes it to `spawn_players_and_camera`; the terrain-deferred path carries
 it inside the `PendingPlayerConfig` component (a `LevelEntity`), never a resource, so a second `LoadScene` cannot leak it. `ActiveSplitSlotCount` is written explicitly (`spawn_players_and_camera` at scene load, and +1 in
 `drain_spawn_queue_system`'s hot-join branch) and **never derived live** from a camera query, which would reflow the grid on
-mid-transition entity churn. `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
+mid-transition entity churn. **Open seats (S1b-1c):** `OpenSeats` (`open_seats.rs`) is the scene's `seats:` resolved once in `spawn_scene_v2`'s Replace
+branch as a **local value** that is passed to the readers that run there (`action_bar_seat_warnings`, `warn_label_depth_scale_reference_distance`) and
+only then inserted (`commands.insert_resource` is deferred, so reading the resource in that system would give the previous scene's list); an overlay
+never touches it, and the join arms (`Action::JoinPlayer`, `Action::JoinPlayerBySeat`) read the resource, refusing quietly while a Replace load is pending.
+`drain_spawn_queue_system` writes `coop.player_joined` / `coop.player_joined:pN` for a hot join once the player exists, then `coop.lobby_full` once per tick
+after any fill of an open seat; the split cameras' slots are assigned by `split_viewport_seat_order_system` (a system after the drain, behind its commands
+sync point: two joins can drain in one tick and the second joiner's camera is not yet queryable inside the drain), never shifted inside the drain. `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
 
 <!-- b:383 -->
 `ring_layer_for_player(local_index)` and `all_ring_layers()` (`capabilities/camera.rs`) are the sole owners of the `RenderLayers`
@@ -324,7 +330,7 @@ and both use one shared `depth_scale_factor()` so the curve cannot drift.
   `min_scale` to `[0.0, 1.0]` silently (per-widget call site, too hot to log); the diagnostics are `validate`'s
   out-of-range `min_scale` error and `--strict` `reference_distance` warning, and `scene_loader.rs`'s matching
   scene-load `warn!`s for designers without the CLI. `CameraModeDef::radius_range()` (`schema/camera.rs`) is the single
-  source of truth for camera classification; both checks union `scene.join_prefab_keys` variants and skip player cameras
+  source of truth for camera classification; both checks union the open seats' (`scene.seats:`) join prefabs and skip player cameras
   when a `tags: ["flycam"]` entity is present. The CLI additionally scans project-wide `Action::Spawn` actions for player prefabs and the runtime cannot, so the two
   camera sets differ on purpose (a known, accepted asymmetry, not a bug; `planning/claude_suggestions.md`).
 

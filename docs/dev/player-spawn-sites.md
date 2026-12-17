@@ -66,10 +66,12 @@ remains is:
    assets, prefab catalog, built-materials map) so the `Primitive` arm can actually build a body;
    sites 2 and 3 pass `None` and would panic if they ever reached the `Primitive` arm — which they
    can't, since both reject primitive-shaped prefabs earlier (see sites 2 and 3).
-5. **Hot-join spawn** (`local_coop_hot_join_leave.md`) — `action_executor.rs`'s `Action::JoinPlayer`
-   arm assembles a `PlayerConfig` via the same `assemble_player_config()` helper as site 2, then
-   picks the **lowest free slot that has a `join_prefab_keys` entry** (`PlayerSlots::lowest_free_where`, behind the one guard
-   `can_join()`; R2: the camera slot is the contiguous split-camera count, not the slot), reserves it right there, sets `PlayerConfig.bound_gamepad` directly from any
+5. **Hot-join spawn** (`local_coop_hot_join_leave.md`, S1b-1c) — `action_executor.rs`'s `Action::JoinPlayer` / `Action::JoinPlayerBySeat` arm
+   (one arm, `JoinPlayerBySeat` carries the seat) assembles a `PlayerConfig` via the same `assemble_player_config()` helper as site 2, then
+   picks the **lowest free open seat** of the `OpenSeats` resource (`PlayerSlots::lowest_free_where`, behind the one guard `can_join()`), or the named
+   seat (refused with a warning when it is not open or taken); both are refused quietly while a Replace load is pending. The viewport slot is NOT
+   decided here: `split_viewport_seat_order_system` (after the drain) ranks every split camera by its owner's seat, so the order follows the seats however the
+   joins arrive. The arm reserves the slot right there, sets `PlayerConfig.bound_gamepad` directly from any
    captured `PendingJoinGamepad` (see `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join"), and pushes a
    `QueuedSpawn` with `is_hot_join: true`.
    `drain_spawn_queue_system`'s `is_hot_join` branch calls `spawn_player_entity_core` directly
@@ -117,7 +119,7 @@ single-camera player and an `Action::Spawn` player with its own full-window came
 | Scene-load collector (`spawn_scene_v2`) | after the entity loop, before any player spawns | `reserve_scene`, two passes: the first holder of each explicit `seat:` keeps it, then seatless players and duplicates take the lowest free slots (a warning unless a lone seatless player lands on p1); then one sort by slot |
 | Terrain-deferred (`spawn_player_when_terrain_ready`) | the same collector run, at scene load (the placeholder has no `SpawnId`) | same call; the system only spawns |
 | `Action::Spawn` | when the spawn is queued | `reserve`: the `Spawn`'s `seat:` (p1 when left out) when free; filled or reserved refuses the spawn with a warning, it never moves to another seat |
-| `Action::JoinPlayer` | when the join is queued | the lowest free slot that has a `join_prefab_keys` entry, reserved at once |
+| `Action::JoinPlayer` / `Action::JoinPlayerBySeat` | when the join is queued | the lowest free open seat (`OpenSeats`, the scene's `seats:` resolved at its Replace load), or the named one; reserved at once |
 
 **The keys and the controller are decided at the same place, by one helper.** Every site finishes through `seat_player`, the only writer of `PlayerConfig.slot` and `PlayerConfig.inputs`: it resolves the seat's `seat_inputs:` entry (`InputMap::resolve(entry, prefab controls, slot)`) and, with `SeatFill::Placed`, the seat's controller; `SeatFill::Join` clears the resolved controller (a joiner binds the pad that pressed the join button). A new spawn site calls it instead of writing those fields itself.
 
@@ -125,5 +127,5 @@ single-camera player and an `Action::Spawn` player with its own full-window came
 a player that is gone. `Action::Despawn` frees a player's slot **at once** (a respawn whose old entity is still despawning must get slot 0
 back, not slot 1). On a Replace load the `LoadScene` arm (through `reset_scene_bound_queues`) drops only the **reserved** slots, because the
 old world keeps ticking until the teardown; `spawn_scene_v2`'s teardown clears the live entries. **`can_join()`** (`action_executor.rs`) is the
-one join guard: Grid split, viewport cap not reached, and a free slot with a join entry; it also decides `coop.lobby_full`. Tests:
+one join guard: Grid split, viewport cap not reached, and a free open seat; `drain_spawn_queue_system` also asks it (once per tick, after any fill of an open seat) to decide `coop.lobby_full`, and writes `coop.player_joined` / `coop.player_joined:p3` for a hot join once the player exists. Tests:
 `local_coop_tests.rs` (`test_s1a_*`) reconcile the table against the live components after every path.
