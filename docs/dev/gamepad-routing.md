@@ -24,7 +24,7 @@ resolving a seed. `gamepad_bind_system` visits every player in one pass each tic
 not an accident of archetype/query order) and, for each still-pending player, attempts
 `sorted_gamepads.get(seed)` (sorted by `Entity::index()`, built fresh each call) against a
 `claimed: HashSet<Entity>` seeded from every already-bound player **and every undrained
-`is_hot_join` spawn's own captured `bound_gamepad`** (a hot-joined player can sit in
+hot-join (`SeatFill::Join`) spawn's own captured `bound_gamepad`** (a hot-joined player can sit in
 `PendingEntitySpawns` for a frame or more before `drain_spawn_queue_system`'s rate limit lets it
 through — without this half, a pending scene player could bind to the same pad in that window;
 system-architect/debug-detective finding, post-implementation review) and grown as the same pass
@@ -83,7 +83,7 @@ surface alongside the per-player `InputMap.gamepad_*` fields (described earlier 
 sites `ProjectKeyBindings`/`LoadedKeyBindings` already use (two in `project_loader.rs`, one in
 `scene_loader.rs`), same per-key overlay semantics. `unclaimed_gamepad_trigger_system`
 (`runtime/input.rs`, `CaptureSet::Ui` in `RunFixedMainLoop`, before the tick and so before the interpreters) checks these bindings only against
-gamepads **not** already claimed by a live player's `BoundGamepad`, by an undrained `is_hot_join`
+gamepads **not** already claimed by a live player's `BoundGamepad`, by an undrained hot-join (`SeatFill::Join`)
 entry's own captured `PlayerConfig.bound_gamepad` in `PendingEntitySpawns`, or by a still-pending
 live player's own seed resolving to that pad this same frame (the last case exists because
 `gamepad_bind_system` — the only system that actually writes a *resolved* `BoundGamepad` — runs in

@@ -73,8 +73,8 @@ remains is:
    decided here: `split_viewport_seat_order_system` (`Update`, before the viewport rectangles are computed) ranks every split camera by its owner's seat, so the order follows the seats however the
    joins arrive. The arm reserves the slot right there, sets `PlayerConfig.bound_gamepad` directly from any
    captured `PendingJoinGamepad` (see `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join"), and pushes a
-   `QueuedSpawn` with `is_hot_join: true`.
-   `drain_spawn_queue_system`'s `is_hot_join` branch calls `spawn_player_entity_core` directly
+   `QueuedSpawn` with `fill: SeatFill::Join`.
+   `drain_spawn_queue_system`'s split-fill branch (`SeatFill::takes_split_viewport`) calls `spawn_player_entity_core` directly
    (camera-less, `PrimitivePlayerCtx: None` — **GLB-only**, same reasoning as site 2) followed by
    `spawn_split_camera_for_player` (a thin wrapper factored out of `spawn_players_and_camera`'s
    `Grid` loop, adding just `SplitViewportSlot`/`Camera.order`), then increments
