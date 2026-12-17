@@ -26,6 +26,7 @@ pub mod entity_fsm_interpreter;
 pub mod scene_ready_order;
 pub mod scene_replace;
 pub mod seat_inputs;
+pub mod open_seats;
 
 pub use project_loader::*;
 pub use load_failure::{LoadFailure, LoadFailureEntry, FailureKind, report_load_failure};
@@ -36,6 +37,7 @@ pub use fsm_interpreter::*;
 pub use entity_fsm_interpreter::*;
 pub use scene_ready_order::SceneReadyWatermark;
 pub use seat_inputs::{seat_player, SeatFill, SeatInputs};
+pub use open_seats::{OpenSeat, OpenSeats};
 pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
@@ -689,9 +691,9 @@ pub struct SpawnParams<'w, 's> {
     pub pending_decals: ResMut<'w, crate::capabilities::decal::PendingDecalSpawns>,
     pub particle_quality: ResMut<'w, crate::capabilities::particle_budget::ParticleQuality>,
     pub nameplate_config: Res<'w, crate::capabilities::nameplate::NameplateSceneConfig>,
-    /// Read by `Action::JoinPlayer` to look up the current scene's `join_prefab_keys` — bundled
-    /// here (rather than added as a bare `action_executor_system` param) since that system is
-    /// already at Bevy's 16-param ceiling. See `planning/features/local_coop_hot_join_leave.md`.
+    /// The current scene handle (`Action::LoadScene` and the overlay actions read it). Bundled here (rather than added as a bare
+    /// `action_executor_system` param) since that system is already at Bevy's 16-param ceiling. The hot-join arms read `open_seats` instead of the
+    /// scene asset. See `planning/features/local_coop_hot_join_leave.md`.
     pub scene_handle: Option<Res<'w, SceneHandleV2>>,
     pub scenes: Res<'w, Assets<GameSceneV2>>,
     /// `Some(n)` only while the current scene is `Grid`-split (`n` = live camera-slot count);
@@ -707,6 +709,8 @@ pub struct SpawnParams<'w, 's> {
     pub pending_join_gamepad: ResMut<'w, PendingJoinGamepad>,
     /// The keys and controller of each seat (the project's `seat_inputs:`), read by `Action::Spawn` and `Action::JoinPlayer` through `seat_player`.
     pub seat_inputs: Res<'w, SeatInputs>,
+    /// The seats of the current scene that start empty and fill by hot join (`Action::JoinPlayer`, `Action::JoinPlayerBySeat`), resolved at its Replace load.
+    pub open_seats: Res<'w, OpenSeats>,
 }
 
 /// A bundled SystemParam grouping the catalog resources to stay within Bevy's 16-param limit.

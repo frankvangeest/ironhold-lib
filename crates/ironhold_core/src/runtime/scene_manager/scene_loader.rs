@@ -888,7 +888,14 @@ pub fn spawn_scene_v2(
             player_configs.sort_by_key(|pc| pc.slot);
         }
 
-        for msg in action_bar_seat_warnings(scene, &player_configs.iter().map(|p| p.slot).collect::<Vec<_>>()) {
+        // The open seats (`seats:`), resolved here once for this Replace load. A **local value** first: it goes to the two readers below, and only then
+        // into the resource (`commands.insert_resource` is deferred, so reading `OpenSeats` inside this system would give the previous scene's list).
+        let placed_slots: Vec<u32> = player_configs.iter().map(|p| p.slot).collect();
+        let (open_seats, open_seat_warnings) = super::open_seats::resolve_open_seats(scene, &placed_slots, prefab_catalog, asset_catalog);
+        for msg in open_seat_warnings {
+            warn!("{msg}");
+        }
+        for msg in action_bar_seat_warnings(scene, &placed_slots, &open_seats) {
             warn!("{msg}");
         }
         warn_missing_player_stat_templates(scene, &player_configs);
@@ -896,7 +903,8 @@ pub fn spawn_scene_v2(
         warn_duplicate_controller(scene, &player_configs);
         warn_missing_stat_widget_templates(scene, prefab_catalog);
         warn_label_depth_scale_min_scale_out_of_range(scene);
-        warn_label_depth_scale_reference_distance(scene, &player_configs, prefab_catalog, has_flycam);
+        warn_label_depth_scale_reference_distance(scene, &player_configs, &open_seats, prefab_catalog, has_flycam);
+        commands.insert_resource(open_seats);
         warn_missing_interactable_item_key(scene, prefab_catalog, item_catalog);
 
         // Flycam spawns unconditionally and immediately, ahead of the player/spawn-points/default
@@ -1468,9 +1476,9 @@ fn warn_cross_bar_duplicate_keys(scene: &GameSceneV2) {
     }
 }
 
-/// A scene that places players and has an `ActionBar` for a seat nobody sits in (and no `join_prefab_keys` entry can fill): that bar never fires. A scene with
+/// A scene that places players and has an `ActionBar` for a seat nobody sits in (and no open seat in `seats:` can fill): that bar never fires. A scene with
 /// no placed player is skipped on purpose: its players come from `Action::Spawn`, which this load cannot see. Pure, so a test can read the texts.
-pub(crate) fn action_bar_seat_warnings(scene: &GameSceneV2, placed_slots: &[u32]) -> Vec<String> {
+pub(crate) fn action_bar_seat_warnings(scene: &GameSceneV2, placed_slots: &[u32], open_seats: &super::OpenSeats) -> Vec<String> {
     use crate::schema::scene_v2::UiNodeDef;
     let mut out = Vec::new();
     if placed_slots.is_empty() {
@@ -1480,10 +1488,10 @@ pub(crate) fn action_bar_seat_warnings(scene: &GameSceneV2, placed_slots: &[u32]
         let UiNodeDef::ActionBar(bar) = el else { continue };
         let Some(seat) = bar.seat else { continue };
         let placed = placed_slots.contains(&seat.index());
-        let joinable = scene.join_prefab_keys.get(seat.index() as usize).is_some_and(|k| k.is_some());
+        let joinable = open_seats.contains(seat.index());
         if !placed && !joinable {
             out.push(format!(
-                "ActionBar '{}' is for seat {seat} (seat: \"{seat}\"), but nobody is in seat {seat} in this scene and no join_prefab_keys entry can fill it, so this bar will not fire unless a Spawn puts a player there.",
+                "ActionBar '{}' is for seat {seat} (seat: \"{seat}\"), but nobody is in seat {seat} in this scene and no open seat in seats: can fill it, so this bar will not fire unless a Spawn puts a player there.",
                 bar.id
             ));
         }
@@ -1593,8 +1601,8 @@ fn warn_label_depth_scale_min_scale_out_of_range(scene: &GameSceneV2) {
 
 /// Design-time counterpart: `ironhold_cli validate --strict`'s
 /// `label_depth_scale_reference_distance_outside_camera_range` warning — same camera-radius-union
-/// approach (player-tagged prefabs' `camera`/`camera_mode`, `join_prefab_keys` local-coop
-/// character-select variants, plus the scene's own `camera_modes:` registry), same generous
+/// approach (player-tagged prefabs' `camera`/`camera_mode`, the open seats' (`seats:`) local-coop
+/// join prefabs, plus the scene's own `camera_modes:` registry), same generous
 /// `0.5x`/`2.0x` band (this bug's own root cause showed actual camera-to-widget distance can
 /// exceed the raw radius range — `3rd_person_game_demo`: `Orbit` `3.0`-`18.0`, but real
 /// NPC-to-camera distances landed `16`-`26`). Skips entirely when no reachable camera has a radius
@@ -1606,6 +1614,7 @@ fn warn_label_depth_scale_min_scale_out_of_range(scene: &GameSceneV2) {
 fn warn_label_depth_scale_reference_distance(
     scene: &GameSceneV2,
     player_configs: &[PlayerConfig],
+    open_seats: &super::OpenSeats,
     prefab_catalog: &crate::schema::catalog::PrefabCatalog,
     has_flycam: bool,
 ) {
@@ -1626,8 +1635,8 @@ fn warn_label_depth_scale_reference_distance(
                 None => widen(Some((player.camera.min_radius, player.camera.max_radius))),
             }
         }
-        for key in scene.join_prefab_keys.iter().flatten() {
-            let Some(prefab) = prefab_catalog.prefabs.get(key) else { continue };
+        for open in &open_seats.0 {
+            let Some(prefab) = prefab_catalog.prefabs.get(&open.prefab_key) else { continue };
             match &prefab.components.camera_mode {
                 Some(mode) => widen(mode.radius_range()),
                 None => {
@@ -3970,33 +3979,38 @@ mod seat_warning_tests {
             .expect("scene parses")
     }
 
+    fn open(slots: &[u32]) -> super::super::OpenSeats {
+        super::super::OpenSeats(
+            slots.iter().map(|s| super::super::OpenSeat { slot: *s, prefab_key: "hero".into(), model_path: "m.glb".into(), spawn_point: "p".into() }).collect(),
+        )
+    }
+
     const BAR_P2: &str = r#"(schema_version: 2, entities: [], ui: [ActionBar((id: "bar", seat: "p2", slots: []))]"#;
 
     #[test]
     fn a_bar_for_a_seat_nobody_fills_warns_naming_the_seat() {
         let s = scene(&format!("{BAR_P2})"));
-        let w = action_bar_seat_warnings(&s, &[0]);
+        let w = action_bar_seat_warnings(&s, &[0], &open(&[]));
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].contains("ActionBar 'bar' is for seat p2") && w[0].contains("seat: \"p2\""), "{}", w[0]);
     }
 
     #[test]
     fn a_placed_player_in_the_seat_silences_it() {
-        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[0, 1]).is_empty());
+        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[0, 1], &open(&[])).is_empty());
     }
 
-    /// The seat fills later through `JoinPlayer`: a `join_prefab_keys` entry for p2 is enough, so no warning.
+    /// The seat fills later through `JoinPlayer`: an open seat (a `seats:` entry) for p2 is enough, so no warning.
     #[test]
     fn a_seat_a_hot_join_can_fill_later_does_not_warn() {
-        let s = scene(&format!(r#"{BAR_P2}, join_prefab_keys: [None, Some("hero")])"#));
-        assert!(action_bar_seat_warnings(&s, &[0]).is_empty());
-        let no_entry = scene(&format!(r#"{BAR_P2}, join_prefab_keys: [None, None])"#));
-        assert_eq!(action_bar_seat_warnings(&no_entry, &[0]).len(), 1, "an entry-less join slot cannot fill it");
+        let s = scene(&format!("{BAR_P2})"));
+        assert!(action_bar_seat_warnings(&s, &[0], &open(&[1])).is_empty());
+        assert_eq!(action_bar_seat_warnings(&s, &[0], &open(&[2])).len(), 1, "an open seat p3 cannot fill the bar of p2");
     }
 
     /// A scene that places no player (its players come from `Spawn`) is not judged here.
     #[test]
     fn a_scene_without_placed_players_is_skipped() {
-        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[]).is_empty());
+        assert!(action_bar_seat_warnings(&scene(&format!("{BAR_P2})")), &[], &open(&[])).is_empty());
     }
 }

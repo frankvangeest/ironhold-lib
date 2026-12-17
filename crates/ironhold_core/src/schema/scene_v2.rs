@@ -136,12 +136,13 @@ pub struct GameSceneV2 {
     /// untouched. Omit to disable — most scenes have no view box.
     #[serde(default)]
     pub max_view_box: Option<(f32, f32, f32, f32)>,
-    /// Player prefab per seat for `Action::JoinPlayer` hot-join, indexed by seat (0-based, p1 = `0`): a joiner takes the LOWEST FREE seat and uses `join_prefab_keys[seat index]`. A scene's `entities:`-declared players already hold their own seats (typically p1 and p2), so a 2-player scene that wants a 3rd/4th hot-join seat writes
-    /// `[None, None, Some("player_p3_grid"), Some("player_p4_grid")]`. A join into a seat with no entry here (missing index or explicit `None`) is a no-op with a `warn!`; a gap in the authored seats is a free seat too and needs its own entry, or every join stops at it. Only read
-    /// when the scene is currently `Grid`-split (`screen_layout: Split(orientation: Grid, ..)`, so `ActiveSplitSlotCount` is `Some`; `ironhold validate` errors on a list without it) — ignored
-    /// entirely otherwise. See `planning/features/local_coop_hot_join_leave.md`.
+    /// The **open seats** of this scene: seats that start empty and fill by hot join (`Action::JoinPlayer` takes the lowest free one,
+    /// `Action::JoinPlayerBySeat("p3")` that seat). Each entry names the seat, the player prefab the joiner plays and, optionally, the
+    /// `spawn_points` entry it appears at (default `player_{n}_start`, 1-based). Only joinable when the scene is `Grid`-split with at least
+    /// 2 players placed in `entities:` (`ironhold validate` errors otherwise). Replaces the removed `join_prefab_keys` list.
+    /// See `planning/features/player_seat_s1b1c.md`.
     #[serde(default)]
-    pub join_prefab_keys: Vec<Option<String>>,
+    pub seats: Vec<SceneSeatDef>,
     /// How the screen is shared between the scene's local co-op players (needs 2 or more
     /// `tags: ["player"]` entities): `Split(orientation: Vertical|Horizontal|Grid, dynamic: (..),
     /// own_viewport_only: bool)` (one viewport per player), `Shared(zoom_margin: f32,
@@ -155,6 +156,11 @@ pub struct GameSceneV2 {
 }
 
 impl GameSceneV2 {
+    /// The raw `seats:` entries, in the order written (the runtime and `ironhold validate` both read the open seats through here).
+    pub fn open_seats(&self) -> &[SceneSeatDef] {
+        &self.seats
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != GAME_SCENE_V2_SCHEMA_VERSION {
             return Err(format!(
@@ -404,6 +410,26 @@ pub struct TerrainConfigV2 {
 
 fn default_chunk_size() -> u32 { 64 }
 fn default_terrain_uv_scale() -> f32 { 10.0 }
+
+/// One open seat of a scene (`seats:`): empty at scene load, filled by a hot join.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SceneSeatDef {
+    /// The seat this entry opens: `"p1"` to `"p4"`.
+    pub seat: crate::schema::seat::SeatRef,
+    /// Prefab key of the player a joiner plays in this seat (must be a `tags: ["player"]` actor prefab).
+    pub prefab: String,
+    /// Name of a `spawn_points` entry of this scene the joiner appears at. Default: `player_{n}_start` (n = seat number, 1-based).
+    #[serde(default)]
+    pub spawn_point: Option<String>,
+}
+
+impl SceneSeatDef {
+    /// The spawn point name this entry resolves to: the written one, else `player_{n}_start`.
+    pub fn spawn_point_name(&self) -> String {
+        self.spawn_point.clone().unwrap_or_else(|| format!("player_{}_start", self.seat.index() + 1))
+    }
+}
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]

@@ -1449,9 +1449,8 @@ fn test_grid_split_with_five_players_caps_at_max_and_spawns_fifth_cameraless() {
 /// Builds a Grid-split scene RON starting with `initial` scene-authored players
 /// (`test_player_1..initial`, reusing `n_player_catalogs_with_split`'s catalog — call that first
 /// with `n = MAX_SPLIT_PLAYERS` so every slot's join prefab already exists), plus
-/// `spawn_points`/`join_prefab_keys` entries for every slot `0..MAX_SPLIT_PLAYERS` (slots below
-/// `initial` get `None` — already scene-authored — slots at/above it map to
-/// `test_player_{slot+1}`, mirroring room8's `[None, None, Some(...), Some(...)]` convention).
+/// `spawn_points` for every slot `0..MAX_SPLIT_PLAYERS` and a `seats:` entry (an open seat) for every slot at/above `initial`
+/// (`(seat: "p{slot+1}", prefab: "test_player_{slot+1}")`, mirroring room8's p3 and p4).
 /// `spawn_points` use **1-based** `player_N_start` keys (`N = slot + 1`), matching every real
 /// project scene (room6/room7/room8) and the `Action::JoinPlayer` executor's own `next_slot + 1`
 /// lookup — this is deliberate: an earlier version of this helper used 0-based keys, which
@@ -1477,22 +1476,20 @@ fn load_grid_scene_with_join_slots(app: &mut App, initial: u32) {
         ));
     }
     let mut spawn_points_ron = String::new();
-    let mut join_keys_ron = String::new();
+    let mut seats_ron = String::new();
     for slot in 0..MAX_SPLIT_PLAYERS {
         let x = -4.0 + (slot as f32) * 3.0;
         spawn_points_ron.push_str(&format!(
             r#""player_{one_based}_start": ({x:.1}, 0.5, 0.0), "#,
             one_based = slot + 1, x = x
         ));
-        if slot < initial {
-            join_keys_ron.push_str("None, ");
-        } else {
-            join_keys_ron.push_str(&format!("Some(\"test_player_{}\"), ", slot + 1));
+        if slot >= initial {
+            seats_ron.push_str(&format!("(seat: \"p{n}\", prefab: \"test_player_{n}\"), ", n = slot + 1));
         }
     }
     let ron_str = format!(
         "(schema_version: 2, entities: [{entities_ron}], ui: [], \
-         spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
+         spawn_points: {{{spawn_points_ron}}}, seats: [{seats_ron}])"
     );
     let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
@@ -1692,14 +1689,14 @@ fn test_hot_join_spawns_at_the_correct_1_based_spawn_point_not_on_top_of_an_exis
 }
 
 /// R2: like [`load_grid_scene_with_join_slots`], but the scene-authored players hold exactly the given `player_index` values (`test_player_{i+1}` has
-/// `player_index: i`), so a scene with GAPS can be built (`[0, 2]`). Every index not authored gets a `join_prefab_keys` entry.
+/// `player_index: i`), so a scene with GAPS can be built (`[0, 2]`). Every index not authored gets an open seat (`seats:` entry).
 fn load_grid_scene_with_authored_indices(app: &mut App, authored: &[u32]) {
     let entries: Vec<(u32, Option<u32>)> = authored.iter().map(|&i| (i, Some(i))).collect();
     load_grid_scene_entries(app, &entries);
 }
 
 /// A grid scene whose entity `p{i}` uses prefab `test_player_{i+1}` and writes `seat: "p{s+1}"` for `(i, Some(s))` (no `seat:` for `(i, None)`), listed in the
-/// given order. Every slot number that is an entity index `i` gets no `join_prefab_keys` entry, every other slot gets one.
+/// given order. Every slot number that is an entity index `i` gets no open seat, every other slot gets one.
 fn load_grid_scene_entries(app: &mut App, entries: &[(u32, Option<u32>)]) {
     let authored: Vec<u32> = entries.iter().map(|(i, _)| *i).collect();
     let authored = &authored[..];
@@ -1718,17 +1715,15 @@ fn load_grid_scene_entries(app: &mut App, entries: &[(u32, Option<u32>)]) {
         ));
     }
     let mut spawn_points_ron = String::new();
-    let mut join_keys_ron = String::new();
+    let mut seats_ron = String::new();
     for slot in 0..MAX_SPLIT_PLAYERS {
         spawn_points_ron.push_str(&format!(r#""player_{}_start": ({:.1}, 0.5, 0.0), "#, slot + 1, -4.0 + (slot as f32) * 3.0));
-        if authored.contains(&slot) {
-            join_keys_ron.push_str("None, ");
-        } else {
-            join_keys_ron.push_str(&format!("Some(\"test_player_{}\"), ", slot + 1));
+        if !authored.contains(&slot) {
+            seats_ron.push_str(&format!("(seat: \"p{n}\", prefab: \"test_player_{n}\"), ", n = slot + 1));
         }
     }
     let ron_str = format!(
-        "(schema_version: 2, entities: [{entities_ron}], ui: [], spawn_points: {{{spawn_points_ron}}}, join_prefab_keys: [{join_keys_ron}])"
+        "(schema_version: 2, entities: [{entities_ron}], ui: [], spawn_points: {{{spawn_points_ron}}}, seats: [{seats_ron}])"
     );
     let scene: GameSceneV2 = parse_scene(&ron_str);
     let scene_handle = add_scene(app.world_mut(), scene);
@@ -1759,9 +1754,9 @@ fn grid_catalogs(app: &mut App) {
     );
 }
 
-/// R2: a joiner takes the LOWEST FREE `player_index`, and its camera slot stays the contiguous viewport count. Scene players authored at 0 and 2 (a gap)
-/// plus one join: the joiner is index 1 (the old rule, the live slot count, gave a second index 2: the same P-label, colour and ring layer, and the
-/// action bar of owner 2 tied between two players), on camera slot 2.
+/// R2: a joiner takes the LOWEST FREE `player_index`. Scene players authored at 0 and 2 (a gap) plus one join: the joiner is index 1 (the old rule, the
+/// live slot count, gave a second index 2: the same P-label, colour and ring layer, and the action bar of owner 2 tied between two players). S1b-1c: the
+/// viewport order follows the seats, so the joiner's camera takes slot 1 and the seat-p3 player's camera moves to slot 2.
 #[test]
 fn test_hot_join_takes_the_lowest_free_player_index_not_the_live_slot_count() {
     let mut app = setup_test_app();
@@ -1773,17 +1768,17 @@ fn test_hot_join_takes_the_lowest_free_player_index_not_the_live_slot_count() {
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
     assert_eq!(
-        player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1)],
-        "the joiner fills the gap (player_index 1) and takes the next contiguous camera slot (2)"
+        player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (2, 2)],
+        "the joiner fills the gap (player_index 1) and the viewports follow the seats: camera slot 1, the seat-p3 camera moves to slot 2"
     );
 
     // The next join takes the next free index (3), on camera slot 3.
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
-    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1), (3, 3)]);
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (2, 2), (3, 3)]);
 }
 
-/// R2: two joins in one executor pass get distinct indices (1 then 3) and distinct camera slots (2 then 3): the second sees the first through the queue.
+/// R2: two joins in one executor pass get distinct indices (1 then 3); the camera slots follow the seats (S1b-1c), so all four are 0, 1, 2, 3.
 #[test]
 fn test_hot_join_same_frame_double_join_with_a_gap_gets_distinct_indices() {
     let mut app = setup_test_app();
@@ -1797,7 +1792,7 @@ fn test_hot_join_same_frame_double_join_with_a_gap_gets_distinct_indices() {
     }
     app.update();
     app.update();
-    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 2), (2, 1), (3, 3)]);
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (2, 2), (3, 3)]);
 }
 
 /// R2: a queued player spawn (`Action::Spawn` of a player prefab) holds its `player_index` until it drains: a join processed in the same pass skips it.
@@ -1850,11 +1845,7 @@ fn test_hot_join_is_refused_when_every_player_index_below_the_cap_is_taken() {
         player_config: Some(minimal_player_config(None, 3, None)),
         is_hot_join: false,
     });
-    // Give the scene a `join_prefab_keys` entry past the cap too (index 4), so the refusal below can only come from the index cap itself, not from a
-    // missing entry (the default list has exactly `MAX_SPLIT_PLAYERS` entries and would refuse anyway).
-    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
-    app.world_mut().resource_mut::<Assets<GameSceneV2>>().get_mut(&scene_handle).unwrap()
-        .join_prefab_keys.push(Some("test_player_4".to_string()));
+    // p4 is an open seat of this scene, but the queued spawn above holds it: the refusal below is the "no free open seat" one.
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
     app.update();
@@ -1937,8 +1928,8 @@ fn test_hot_join_in_party_scene_warns_and_noops() {
 fn test_hot_join_with_no_join_prefab_key_for_next_slot_warns_and_noops() {
     let mut app = setup_test_app();
     app.update();
-    // Only 2 catalog prefabs exist and the Grid scene starts at 2 — join_prefab_keys has no
-    // entry at all for slot 2 (the scene author simply never configured a 3rd join slot).
+    // Only 2 catalog prefabs exist and the Grid scene starts at 2 — the scene has no `seats:` entry
+    // at all for seat p3 (the scene author simply never configured a 3rd open seat).
     n_player_catalogs_with_split(
         &mut app, 2,
         Some(SplitScreenDef { orientation: SplitOrientation::Grid, dynamic: None, own_viewport_only: false }),
@@ -1952,14 +1943,14 @@ fn test_hot_join_with_no_join_prefab_key_for_next_slot_warns_and_noops() {
 
     assert_eq!(
         app.world_mut().query::<&CharacterController>().iter(app.world()).count(), 2,
-        "no join_prefab_keys entry for the next slot must no-op, not panic"
+        "no open seat for the next slot must no-op, not panic"
     );
 }
 
 #[test]
 fn test_hot_join_rejects_non_player_tagged_join_prefab() {
     // debug-detective finding: Action::JoinPlayer must mirror Action::Spawn's
-    // `tags: ["player"]` guard — without it, a join_prefab_keys typo pointing at a non-player
+    // `tags: ["player"]` guard — without it, a seats: typo pointing at a non-player
     // prefab would be silently assembled and spawned as a player.
     let mut app = setup_test_app();
     app.update();
@@ -1969,8 +1960,11 @@ fn test_hot_join_rejects_non_player_tagged_join_prefab() {
     );
     {
         let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
-        let joiner = catalog.0.prefabs.get_mut("test_player_3").expect("test_player_3 must exist");
-        joiner.components.tags.clear();
+        // Both open seats (p3 and p4) point at a non-player prefab: a broken entry is dropped at load, so it no longer hides a valid one behind it.
+        for key in ["test_player_3", "test_player_4"] {
+            let joiner = catalog.0.prefabs.get_mut(key).expect("the prefab must exist");
+            joiner.components.tags.clear();
+        }
     }
     load_grid_scene_with_join_slots(&mut app, 2);
 
@@ -1979,7 +1973,7 @@ fn test_hot_join_rejects_non_player_tagged_join_prefab() {
 
     assert_eq!(
         app.world_mut().query::<&CharacterController>().iter(app.world()).count(), 2,
-        "a join_prefab_keys entry with no player tag must no-op, not spawn a player"
+        "a seats: entry with no player tag must no-op, not spawn a player"
     );
 }
 
@@ -1996,8 +1990,10 @@ fn test_hot_join_rejects_primitive_kind_join_prefab_instead_of_panicking() {
     );
     {
         let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
-        let joiner = catalog.0.prefabs.get_mut("test_player_3").expect("test_player_3 must exist");
-        joiner.kind = PrefabKind::Primitive;
+        for key in ["test_player_3", "test_player_4"] {
+            let joiner = catalog.0.prefabs.get_mut(key).expect("the prefab must exist");
+            joiner.kind = PrefabKind::Primitive;
+        }
     }
     load_grid_scene_with_join_slots(&mut app, 2);
 
@@ -8001,7 +7997,7 @@ fn test_s1a_a_join_skips_a_free_slot_that_has_no_join_entry() {
     app.update();
     grid_catalogs(&mut app);
     load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
-    // p0 leaves: slot 0 is free, but the scene authored it (`None` in `join_prefab_keys`): the joiner takes the lowest free slot WITH an entry (2).
+    // p0 leaves: slot 0 is free, but the scene authored it (it has no `seats:` entry): the joiner takes the lowest free slot WITH an entry (2).
     app.world_mut().resource_mut::<ActionQueue>().push(Action::Despawn("p0".to_string()));
     app.update();
     app.update();
@@ -8142,13 +8138,8 @@ fn test_s1a_lobby_full_fires_when_no_free_slot_has_an_entry_even_below_the_viewp
     app.update();
     grid_catalogs(&mut app);
     load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
-    // Only slot 2 can be joined: entries for 0, 1 (authored) and 3 are `None`.
-    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
-    {
-        let mut scenes = app.world_mut().resource_mut::<Assets<GameSceneV2>>();
-        let scene = scenes.get_mut(&scene_handle).unwrap();
-        scene.join_prefab_keys = vec![None, None, Some("test_player_3".to_string()), None];
-    }
+    // Only seat p3 can be joined: the open list keeps just p3 (p1 and p2 are placed, p4 is not open).
+    app.world_mut().resource_mut::<ironhold_core::runtime::scene_manager::OpenSeats>().0.retain(|s| s.slot == 2);
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
     let lobby_full = app.world()
@@ -8306,11 +8297,7 @@ fn test_s1a_lobby_full_does_not_fire_while_another_player_can_still_join() {
     app.update();
     grid_catalogs(&mut app);
     load_grid_scene_with_authored_indices(&mut app, &[0, 1]);
-    let scene_handle = app.world().resource::<SceneHandleV2>().0.clone();
-    {
-        let mut scenes = app.world_mut().resource_mut::<Assets<GameSceneV2>>();
-        scenes.get_mut(&scene_handle).unwrap().join_prefab_keys = (1..=4).map(|i| Some(format!("test_player_{i}"))).collect();
-    }
+    // The scene opens p3 and p4: after the p3 join, p4 is still free.
     app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
     app.update();
     assert_eq!(slots_by_id(&mut app).len(), 3, "the join happened");
@@ -8549,7 +8536,7 @@ fn test_s1b1a_a_seat_on_a_scene_prop_is_ignored_and_frees_nothing() {
     assert_eq!(slots_by_id(&mut app), vec![("late".to_string(), 1), ("p0".to_string(), 0)]);
 }
 
-/// An `ActionBar` for seat p3 in a scene whose p3 player only joins later (a `join_prefab_keys` entry): the slot is already scoped to that seat, and the player
+/// An `ActionBar` for seat p3 in a scene whose p3 player only joins later (a `seats:` entry): the slot is already scoped to that seat, and the player
 /// who joins is the one it belongs to.
 #[test]
 fn test_s1b1a_a_bar_for_a_seat_that_fills_later_by_join_belongs_to_the_joiner() {
@@ -8569,7 +8556,7 @@ fn test_s1b1a_a_bar_for_a_seat_that_fills_later_by_join_belongs_to_the_joiner() 
         ],
         ui: [ActionBar((id: "bar_p3", seat: "p3", slots: [(key: "KeyQ", do_actions: [])]))],
         spawn_points: {"player_3_start": (2.0, 0.5, 0.0)},
-        join_prefab_keys: [None, None, "test_player_3"],
+        seats: [(seat: "p3", prefab: "test_player_3")],
     )"#);
     let handle = add_scene(app.world_mut(), scene);
     app.world_mut().insert_resource(SceneHandleV2(handle));
@@ -8766,4 +8753,235 @@ fn test_s1b1b_a_pad_join_binds_the_pad_that_pressed_join() {
     };
     assert_eq!(bound, Some(pad), "the pad that pressed join is the joiner's pad");
     assert_eq!(keys_by_slot(&mut app)[&2].0.as_deref(), Some("KeyI"));
+}
+
+// ── S1b-1c: open seats (`seats:`), `JoinPlayerBySeat`, `coop.player_joined`, viewports in seat order ─────────────────────────────
+
+/// Every `coop.*` trigger raised since the last call, in the order written. A reader system collects them each update (`iter_current_update_messages`
+/// still shows the previous frame's messages, which would hide a refused join behind an earlier real one).
+#[derive(Resource, Default)]
+struct CoopEventLog(Vec<String>);
+
+fn collect_coop_events(mut reader: MessageReader<GameEvent>, mut log: ResMut<CoopEventLog>) {
+    for GameEvent::Trigger(name) in reader.read() {
+        if name.starts_with("coop.") {
+            log.0.push(name.clone());
+        }
+    }
+}
+
+fn take_coop_events(app: &mut App) -> Vec<String> {
+    std::mem::take(&mut app.world_mut().resource_mut::<CoopEventLog>().0)
+}
+
+fn open_seat_slots(app: &App) -> Vec<u32> {
+    app.world().resource::<ironhold_core::runtime::scene_manager::OpenSeats>().0.iter().map(|s| s.slot).collect()
+}
+
+/// A grid scene with players in `p1` and `p2` and the open seats p3 and p4 (the `load_grid_scene_with_join_slots` shape).
+fn open_seat_app() -> App {
+    let mut app = setup_test_app();
+    app.update();
+    app.init_resource::<CoopEventLog>().add_systems(Update, collect_coop_events);
+    grid_catalogs(&mut app);
+    load_grid_scene_with_join_slots(&mut app, 2);
+    take_coop_events(&mut app);
+    app
+}
+
+#[test]
+fn test_s1b1c_the_scene_load_resolves_its_seats_into_the_open_seats_in_seat_order() {
+    let app = open_seat_app();
+    assert_eq!(open_seat_slots(&app), vec![2, 3], "p3 and p4 are open, in seat order");
+    let open = app.world().resource::<ironhold_core::runtime::scene_manager::OpenSeats>();
+    assert_eq!(open.get(2).map(|s| (s.prefab_key.as_str(), s.spawn_point.as_str())), Some(("test_player_3", "player_3_start")));
+}
+
+/// `JoinPlayerBySeat("p4")` fills p4 even though p3 is the lowest free open seat.
+#[test]
+fn test_s1b1c_join_player_by_seat_fills_exactly_that_seat() {
+    let mut app = open_seat_app();
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(3).unwrap()));
+    app.update();
+    app.update();
+    let slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(slots, vec![0, 1, 3], "the joiner sits in p4, p3 stays empty");
+    assert_slots_unique_and_reconciled(&mut app, 0, "join by seat");
+}
+
+/// A seat that is not open in this scene, a seat a placed player holds and a seat already filled by a join are refused: no player, no event.
+#[test]
+fn test_s1b1c_join_player_by_seat_refuses_a_seat_that_is_not_open_or_is_taken() {
+    let mut app = open_seat_app();
+    // p2 is held by a placed player (and is not in `seats:`), then p3 fills, then p3 again.
+    for seat in [1u32, 2, 2] {
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(seat).unwrap()));
+        app.update();
+    }
+    let slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(slots, vec![0, 1, 2], "only the first p3 join happened");
+    assert_eq!(take_coop_events(&mut app), vec!["coop.player_joined".to_string(), "coop.player_joined:p3".to_string()], "one join, one pair of events: the refused ones raise none");
+}
+
+/// The event names the seat (`coop.player_joined:p3`) and the any-seat one comes first; `coop.lobby_full` follows when the last open seat filled.
+#[test]
+fn test_s1b1c_a_join_raises_player_joined_for_any_seat_and_for_that_seat_then_lobby_full() {
+    let mut app = open_seat_app();
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(2).unwrap()));
+    app.update();
+    assert_eq!(take_coop_events(&mut app), vec!["coop.player_joined".to_string(), "coop.player_joined:p3".to_string()], "p4 is still open: no lobby_full");
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    assert_eq!(
+        take_coop_events(&mut app),
+        vec!["coop.player_joined".to_string(), "coop.player_joined:p4".to_string(), "coop.lobby_full".to_string()],
+        "joined, then full"
+    );
+}
+
+/// The event is written when the spawn **drains**, not when the join is queued: with two other spawns ahead in the queue (`SPAWNS_PER_TICK` is 2) the
+/// join is still queued after the first tick, so no event and no player yet; the next tick spawns the player and raises it.
+#[test]
+fn test_s1b1c_player_joined_waits_for_the_spawn_to_drain() {
+    let mut app = open_seat_app();
+    {
+        let mut catalog = app.world_mut().resource_mut::<LoadedPrefabCatalog>();
+        let mut filler = catalog.0.prefabs.get("test_player_1").cloned().expect("prefab");
+        filler.components.tags.clear();
+        catalog.0.prefabs.insert("filler".to_string(), filler);
+    }
+    let filler = |id: &str| Action::Spawn {
+        prefab: "filler".to_string(), id: Some(id.to_string()), position: Some((0.0, 0.5, 0.0)), spawn_point: None, yaw_deg: None, at_entity: None, seat: None,
+    };
+    {
+        let mut queue = app.world_mut().resource_mut::<ActionQueue>();
+        queue.push(filler("f1"));
+        queue.push(filler("f2"));
+        queue.push(Action::JoinPlayerBySeat(SeatRef::from_index(2).unwrap()));
+    }
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 2, "the join is still in the queue behind the two fillers");
+    assert_eq!(take_coop_events(&mut app), Vec::<String>::new(), "no event before the player exists");
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 3, "the joiner spawned");
+    assert_eq!(take_coop_events(&mut app), vec!["coop.player_joined".to_string(), "coop.player_joined:p3".to_string()]);
+}
+
+/// A Replace load is pending: the join is refused quietly (nothing queued, no event), and works again once the load is over.
+#[test]
+fn test_s1b1c_a_join_is_refused_while_a_replace_load_is_pending() {
+    use ironhold_core::runtime::scene_manager::ReplaceLoad;
+    let mut app = open_seat_app();
+    *app.world_mut().resource_mut::<ReplaceLoad>() = ReplaceLoad::Requested;
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 2, "no player while the old world waits for its teardown");
+    assert!(app.world().resource::<PlayerSlots>().get(2).is_none(), "no slot reserved either");
+    *app.world_mut().resource_mut::<ReplaceLoad>() = ReplaceLoad::Idle;
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayer);
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 3);
+}
+
+/// An overlay replaces the scene handle but not the open seats: p3 still joins after one (the backlog overlay hazard).
+#[test]
+fn test_s1b1c_an_overlay_load_does_not_change_the_open_seats() {
+    use ironhold_core::runtime::scene_manager::PendingSceneLoadMode;
+    let mut app = open_seat_app();
+    let before = open_seat_slots(&app);
+    let overlay = add_scene(app.world_mut(), parse_scene("(schema_version: 2, entities: [], ui: [])"));
+    app.world_mut().insert_resource(SceneHandleV2(overlay));
+    *app.world_mut().resource_mut::<PendingSceneLoadMode>() = PendingSceneLoadMode::Overlay;
+    app.update();
+    app.update();
+    assert_eq!(open_seat_slots(&app), before, "the overlay has no seats: and must not empty the list");
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(2).unwrap()));
+    app.update();
+    assert_eq!(slots_by_id(&mut app).len(), 3, "p3 still joins after the overlay");
+}
+
+/// A Replace load rebuilds the list: a second scene without `seats:` leaves nothing joinable.
+#[test]
+fn test_s1b1c_a_replace_load_overwrites_the_open_seats() {
+    let mut app = open_seat_app();
+    assert_eq!(open_seat_slots(&app), vec![2, 3]);
+    let next = add_scene(app.world_mut(), parse_scene("(schema_version: 2, entities: [], ui: [])"));
+    app.world_mut().insert_resource(SceneHandleV2(next));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    for _ in 0..4 { app.update(); }
+    assert!(open_seat_slots(&app).is_empty(), "the new scene opens nothing");
+}
+
+/// A `Spawn(.., seat: "p3")` into an open seat is a placed fill: it works, raises no `coop.player_joined`, and re-evaluates `coop.lobby_full`.
+#[test]
+fn test_s1b1c_a_spawn_into_an_open_seat_fills_it_without_a_join_event_and_re_evaluates_lobby_full() {
+    let mut app = open_seat_app();
+    for (seat, id) in [(2u32, "chosen_a"), (3, "chosen_b")] {
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::Spawn {
+            prefab: format!("test_player_{}", seat + 1), id: Some(id.to_string()), position: Some((0.0, 0.5, 0.0)), spawn_point: None,
+            yaw_deg: None, at_entity: None, seat: Some(SeatRef::from_index(seat).unwrap()),
+        });
+        app.update();
+        app.update();
+        let names = take_coop_events(&mut app);
+        let expected: Vec<String> = if seat == 2 { vec![] } else { vec!["coop.lobby_full".to_string()] };
+        assert_eq!(names, expected, "a Spawn is not a join (no player_joined); lobby_full only once the last open seat is filled");
+    }
+    let mut slots: Vec<u32> = slots_by_id(&mut app).into_iter().map(|(_, s)| s).collect();
+    slots.sort();
+    assert_eq!(slots, vec![0, 1, 2, 3]);
+    assert!(app.world().resource::<ironhold_core::runtime::scene_manager::OpenSeats>().get(3).is_some(), "the list itself is config and stays");
+}
+
+/// p4 joins first, then p3: the quadrants follow the seats (p1, p2, p3, p4), not the join order.
+#[test]
+fn test_s1b1c_viewports_follow_seat_order_after_two_joins_in_reverse_seat_order() {
+    let mut app = open_seat_app();
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(3).unwrap()));
+    app.update();
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (3, 2)]);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::JoinPlayerBySeat(SeatRef::from_index(2).unwrap()));
+    app.update();
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (2, 2), (3, 3)], "p3 took the quadrant before p4's");
+    assert_viewport_order_matches_seats(&mut app);
+}
+
+/// Both joins in ONE update, p4 queued before p3: the second joiner's camera is not queryable yet when the drain runs, which is why the order is
+/// assigned by a system after the drain.
+#[test]
+fn test_s1b1c_viewports_follow_seat_order_when_both_joins_drain_in_one_update() {
+    let mut app = open_seat_app();
+    {
+        let mut queue = app.world_mut().resource_mut::<ActionQueue>();
+        queue.push(Action::JoinPlayerBySeat(SeatRef::from_index(3).unwrap()));
+        queue.push(Action::JoinPlayerBySeat(SeatRef::from_index(2).unwrap()));
+    }
+    app.update();
+    app.update();
+    assert_eq!(player_indices_and_camera_slots(&mut app), vec![(0, 0), (1, 1), (2, 2), (3, 3)]);
+    assert_viewport_order_matches_seats(&mut app);
+}
+
+/// Every split camera's slot, `Camera.order` and its owner's `LocalSeat.viewport` agree, and the owners' seats ascend with the slot.
+fn assert_viewport_order_matches_seats(app: &mut App) {
+    let mut rows: Vec<(u32, isize, u32, Option<u32>)> = Vec::new();
+    let cameras: Vec<(u32, isize, Entity)> = {
+        let mut q = app.world_mut().query::<(&SplitViewportSlot, &Camera, &CameraTargets)>();
+        q.iter(app.world()).filter_map(|(s, c, t)| t.0.first().map(|p| (s.0, c.order, *p))).collect()
+    };
+    for (slot, order, owner) in cameras {
+        let seat = app.world().get::<PlayerSlot>(owner).unwrap().0;
+        let viewport = app.world().get::<LocalSeat>(owner).and_then(|l| l.viewport);
+        rows.push((slot, order, seat, viewport));
+    }
+    rows.sort();
+    for (i, (slot, order, _, viewport)) in rows.iter().enumerate() {
+        assert_eq!((*slot, *order), (i as u32, i as isize), "slot and Camera.order are the rank: {rows:?}");
+        assert_eq!(*viewport, Some(i as u32), "LocalSeat.viewport follows: {rows:?}");
+    }
+    let seats: Vec<u32> = rows.iter().map(|r| r.2).collect();
+    let mut sorted = seats.clone();
+    sorted.sort();
+    assert_eq!(seats, sorted, "the quadrants read in seat order: {rows:?}");
 }

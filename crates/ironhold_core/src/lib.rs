@@ -214,6 +214,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::LoadedKeyBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::SeatInputs>()
+            .init_resource::<crate::runtime::scene_manager::OpenSeats>()
             .init_resource::<crate::runtime::scene_manager::LoadedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::PendingJoinGamepad>()
@@ -400,6 +401,9 @@ impl Plugin for GamePlugin {
                 drain_spawn_queue_system,
                 // After the drain: a player that just spawned turns its reserved slot live, a despawned one frees its slot (`PlayerSlots`).
                 crate::capabilities::player::reconcile_player_slots_system,
+                // After the drain (and its commands sync point): the split cameras take the rank of their owner's seat, so the viewport order follows
+                // seat order after a per-seat hot join (S1b-1c).
+                crate::capabilities::camera::split_viewport_seat_order_system,
                 crate::runtime::sim_tick::clear_tick_payloads_system,
             ).chain().in_set(crate::runtime::schedule::GameplaySet::Execute))
             // The render-rate tail (`Update`): drains the persistent queues the executor and the spawn drain filled (dynamic stat widgets, particle

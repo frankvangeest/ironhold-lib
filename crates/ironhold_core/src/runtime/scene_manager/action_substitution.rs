@@ -153,6 +153,7 @@ pub(crate) fn rewrite_self(action: Action, spawn_id: &str) -> Action {
             | Action::CloseContainer
             | Action::TakeAllFromContainer
             | Action::JoinPlayer
+            | Action::JoinPlayerBySeat(_)
             | Action::SignIn
             | Action::SignOut
             | Action::ListLobbies
@@ -295,6 +296,7 @@ pub(crate) fn rewrite_target(action: Action, target_id: &str) -> Action {
             | Action::CloseContainer
             | Action::TakeAllFromContainer
             | Action::JoinPlayer
+            | Action::JoinPlayerBySeat(_)
             | Action::SignIn
             | Action::SignOut
             | Action::ListLobbies
@@ -436,6 +438,9 @@ mod tests {
         assert_eq!(rewrite_target(Action::StopMusic, "x"), Action::StopMusic);
         assert_eq!(rewrite_target(Action::CloseContainer, "x"), Action::CloseContainer);
         assert_eq!(rewrite_self(Action::JoinPlayer, "x"), Action::JoinPlayer);
+        let by_seat = Action::JoinPlayerBySeat(crate::schema::seat::SeatRef::from_index(2).unwrap());
+        assert_eq!(rewrite_self(by_seat.clone(), "x"), by_seat);
+        assert_eq!(rewrite_target(by_seat.clone(), "x"), by_seat);
     }
 
     /// A rewrite rebuilds the `Spawn`, `CameraShake` and `SetCameraMode` variants field by field: a field left out of the rebuild would silently drop the

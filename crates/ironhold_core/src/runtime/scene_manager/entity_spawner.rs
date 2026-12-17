@@ -366,7 +366,13 @@ pub fn drain_spawn_queue_system(
     mut active_split_slot_count: ResMut<super::ActiveSplitSlotCount>,
     ring_visibility: Res<super::TargetRingVisibilityMode>,
     loaded_item_catalog: Res<crate::capabilities::inventory::LoadedItemCatalog>,
+    // S1b-1c: `coop.player_joined` and `coop.lobby_full` are written here, once the player exists.
+    mut game_events: MessageWriter<crate::runtime::messages::GameEvent>,
+    open_seats: Res<super::OpenSeats>,
+    player_slots: Res<crate::capabilities::player::PlayerSlots>,
 ) {
+    // A player filled an open seat this tick (a hot join or a `Spawn` into it): `coop.lobby_full` is re-evaluated once, after the loop.
+    let mut filled_open_seat = false;
     for _ in 0..SPAWNS_PER_TICK {
         let Some(queued) = pending.0.pop_front() else { break };
         info!(
@@ -382,6 +388,9 @@ pub fn drain_spawn_queue_system(
         // layout live; every other player-tagged spawn keeps its own dedicated Orbit-mode camera
         // via `spawn_player_entity`, unchanged.
         if let Some(player_config) = queued.player_config {
+            if open_seats.contains(player_config.slot) {
+                filled_open_seat = true;
+            }
             if queued.is_hot_join {
                 let player_entity = spawn_player_entity_core(
                     &mut commands,
@@ -407,6 +416,11 @@ pub fn drain_spawn_queue_system(
                     "Action::JoinPlayer: spawned {} at camera slot {} (live split slots now {})",
                     crate::capabilities::player::PlayerSlot(player_config.slot).label(), slot, active_split_slot_count.0.unwrap()
                 );
+                // The player exists now (its entity is spawned; the commands flush before the next system): a rule that reacts to the join can address
+                // it. Only a hot join raises this (a `Spawn` into an open seat is a placed fill: the rule that ran it already knows). The seat spelling is
+                // the RON one (`p3`), same as everywhere else.
+                game_events.write(crate::runtime::messages::GameEvent::Trigger("coop.player_joined".to_string()));
+                game_events.write(crate::runtime::messages::GameEvent::Trigger(format!("coop.player_joined:{}", crate::schema::seat::seat_name(player_config.slot))));
                 continue;
             }
             // This path spawns its own dedicated full-window Orbit-mode camera (see
@@ -482,6 +496,15 @@ pub fn drain_spawn_queue_system(
                 display_name,
                 prefab_override: queued.prefab_def.nameplate,
             });
+        }
+    }
+    // `coop.lobby_full`, re-evaluated after any fill of an open seat (a hot join or a `Spawn` into it), once per tick and after the
+    // `coop.player_joined` events above, so a rule sees "joined", then "full". The slots are already reserved at queue time, so the queued joins that
+    // have not drained yet count as taken. Emitted only when the join guard (`can_join`) says no further join is possible.
+    if filled_open_seat {
+        let queued_hot_joins = pending.0.iter().filter(|q| q.is_hot_join).count() as u32;
+        if !super::action_executor::can_join(active_split_slot_count.0, queued_hot_joins, &player_slots, &|slot| open_seats.contains(slot)) {
+            game_events.write(crate::runtime::messages::GameEvent::Trigger("coop.lobby_full".to_string()));
         }
     }
 }

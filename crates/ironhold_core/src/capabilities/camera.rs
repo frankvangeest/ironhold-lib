@@ -765,6 +765,43 @@ pub fn camera_priority_key(entity: Entity, slot: Option<&SplitViewportSlot>) -> 
     (slot.map_or(u32::MAX, |s| s.0), entity)
 }
 
+/// The viewport order of a split-screen scene follows **seat order** (S1b-1c): every split camera's slot is the rank of its owner's seat among the
+/// seats that have a split camera, and `Camera.order` is the same number. Initial cameras are already spawned in seat order, so this changes nothing
+/// at scene load; a hot join that fills a lower seat than an existing player (p4 joined first, then p3) moves the later seats along, so the quadrants read
+/// p1, p2, p3, p4. It is a **system after the spawn drain** (behind the commands sync point) and not a shift inside the drain, because two joins can
+/// drain in one tick and the second one's camera, spawned through `Commands`, is not yet queryable inside the drain. `ActiveSplitSlotCount` stays an
+/// explicit count and is not touched. Cheap: at most `MAX_SPLIT_PLAYERS` cameras, writes only when a value differs.
+pub fn split_viewport_seat_order_system(
+    mut cameras: Query<(Entity, &mut SplitViewportSlot, &mut Camera, &CameraTargets)>,
+    mut players: Query<(&crate::capabilities::player::PlayerSlot, Option<&mut crate::capabilities::player::LocalSeat>)>,
+) {
+    let mut owners: Vec<(u32, Entity)> = Vec::new();
+    for (camera, _, _, targets) in &cameras {
+        // A camera whose owner has no seat yet (not flushed): leave the whole order alone this tick, the next tick sees it.
+        let Some(owner) = targets.0.first().copied() else { return };
+        let Ok((slot, _)) = players.get(owner) else { return };
+        owners.push((slot.0, camera));
+    }
+    owners.sort();
+    for (rank, (_, camera)) in owners.iter().enumerate() {
+        let rank = rank as u32;
+        let Ok((_, mut viewport, mut cam, targets)) = cameras.get_mut(*camera) else { continue };
+        if viewport.0 != rank {
+            viewport.0 = rank;
+        }
+        if cam.order != rank as isize {
+            cam.order = rank as isize;
+        }
+        if let Some(owner) = targets.0.first() {
+            if let Ok((_, Some(mut seat))) = players.get_mut(*owner) {
+                if seat.viewport != Some(rank) {
+                    seat.viewport = Some(rank);
+                }
+            }
+        }
+    }
+}
+
 /// Fixed engine-side palette for the per-player split-screen HUD corner label, indexed by
 /// `PlayerSlot`. Chosen to visually match `local_coop_demo`'s room6 `tint_blue`/`tint_pink`/
 /// `tint_dark_green`/`tint_red` material RGB values, but this is its own independent constant —

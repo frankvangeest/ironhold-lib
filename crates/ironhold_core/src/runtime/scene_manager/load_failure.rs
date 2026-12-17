@@ -122,6 +122,8 @@ pub enum HintCase {
     SeatGamepadIndexRenamed,
     /// `target_range:` inside a `seat_inputs:` entry (moved to the prefab).
     SeatTargetRangeMovedToPrefab,
+    /// `join_prefab_keys:` on a scene (moved to `seats:`, one entry per open seat).
+    JoinPrefabKeysMovedToSeats,
 }
 
 pub struct Hint {
@@ -195,6 +197,11 @@ pub const HINTS: &[Hint] = &[
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {
+        case: HintCase::JoinPrefabKeysMovedToSeats,
+        text: "join_prefab_keys moved to seats:. The list position counts from 0 and the seat from 1 (position 2 is seat p3): write one entry per Some slot, e.g. seats: [(seat: \"p3\", prefab: \"player_p3_grid\")], and drop the None entries",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
         case: HintCase::SplitPartyOnScene,
         text: "split / party are not scene fields: write screen_layout: Split(...) or Shared(...) at the top level of the scene instead",
         docs: "docs/20_data_formats.md, Camera layout (screen_layout)",
@@ -245,6 +252,7 @@ pub const SEAT_HINTS: &[(&str, &str, HintCase)] = &[
     ("controls", "SeatInputsDef", HintCase::SeatControlsBelongsToPrefab),
     ("gamepad_index", "SeatInputsDef", HintCase::SeatGamepadIndexRenamed),
     ("target_range", "SeatInputsDef", HintCase::SeatTargetRangeMovedToPrefab),
+    ("join_prefab_keys", "GameSceneV2", HintCase::JoinPrefabKeysMovedToSeats),
 ];
 
 pub fn hint_for(case: HintCase, field: &str, ctx: &ProjectContext) -> String {
@@ -752,6 +760,7 @@ mod tests {
             HintCase::SeatControlsBelongsToPrefab,
             HintCase::SeatGamepadIndexRenamed,
             HintCase::SeatTargetRangeMovedToPrefab,
+            HintCase::JoinPrefabKeysMovedToSeats,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -850,11 +859,13 @@ mod tests {
             let (f2, o2) = p("controls: FirstPerson");
             let (f3, o3) = p("gamepad_index: 0");
             let (f4, o4) = p("target_range: 20.0");
+            let (f5, o5) = no_such_field::<crate::schema::GameSceneV2>("(schema_version: 2, join_prefab_keys: [None, \"hero\"])");
             vec![
                 (f1, o1, "keys and controller now live in the project's seat_inputs"),
                 (f2, o2, "write components.controls on the prefab"),
                 (f3, o3, "renamed gamepad:, counted from 1"),
                 (f4, o4, "components.target_range"),
+                (f5, o5, "join_prefab_keys moved to seats:"),
             ]
         };
         for (found, outer, text) in cases {
