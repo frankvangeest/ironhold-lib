@@ -11,7 +11,7 @@ Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay
 |---|---|---|---|
 | S1b-1a | Seat identity: `SeatRef`, `seat:` on entities, `Spawn`, `ActionBar`, `CameraShake`, `SetCameraMode` | Done | `41e2d8d` (2026-12-13) |
 | S1b-1b | Seat input config: project `seat_inputs:`, `components.controls`, `gamepad:` default, `JoinPlayer` keys from `seat_inputs:` | Done | `3ab9991` (2026-12-16) |
-| S1b-1c | Open seats: scene `seats:` (`starts_empty`), `coop.player_joined`, `join_prefab_keys` removed (detailed plan: `player_seat_s1b1c.md`, Draft 2026-12-17) | Queued | — |
+| S1b-1c | Open seats: scene `seats:`, `JoinPlayerBySeat`, `coop.player_joined`, `join_prefab_keys` removed (detailed plan: `player_seat_s1b1c.md`, Ready 2026-12-17) | Queued | — |
 
 All three ship to `integration` before anything goes to `main` (Frank: nothing on `main` until the fixed-tick batch is done). Each phase keeps every project under `assets/projects/` valid and migrated; no compat shim between phases.
 
