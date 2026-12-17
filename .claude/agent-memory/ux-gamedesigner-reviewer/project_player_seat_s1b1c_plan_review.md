@@ -13,4 +13,6 @@ Verified facts worth keeping:
 - Joiner viewport = contiguous count, not seat: a named join of p4 before p3 puts P4 in quadrant 3 (breaks "viewports follow seat order").
 - `coop.player_joined:{n}` uses a number while every RON surface names seats "p3".
 
+Rev 2 (ac4ec0b) Ready: unit `JoinPlayer` kept + new `JoinPlayerBySeat("p3")` (tuple, Frank's name); no `starts_empty` field (S2 adds optional `fill:`); event `coop.player_joined:p3`; viewport re-rank by seat at drain; demo keys Digit3/Digit4 (verified free); `open_seat_*` codes. Carry to impl review: message texts for the other open_seat_* / join_seat_not_open(_here) / open_seat_no_join_action codes; flycam variant of open_seat_unjoinable text; docs sentence that a Spawn into an open seat seeds the seat's own `gamepad:` (placed fill) unlike a join.
+
 **How to apply:** at the S1b-1c impl review, check the join key choice, the bare-`JoinPlayer` parse message/hint, `starts_empty: false` handling, the event suffix form, and the per-check message texts. Related: [[player-seat-redesign-s1-plan-review]], [[hot-join-input-prefab-coupling]].
