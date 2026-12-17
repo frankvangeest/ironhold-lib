@@ -1,6 +1,7 @@
 # Memory Index — system-architect
 
 - [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; S1 rounds; S1a review; S1b-1 plan; S1b-1a code review (validate Spawn has no scene attribution)
+- [Open seats S1b-1c facts](open_seats_s1b1c_facts.md) — drain has no GameEvent writer; deferred insert stale in spawn_scene_v2; viewport order vs per-seat join
 - [Seat inputs S1b-1b facts](seat_inputs_s1b1b_facts.md) — scheme keys absolute not role-relative; gamepad 0 underflow; 3 slot writes; runtime gamepad warns
 - [Scene-load window leak](scene_load_window_leak.md) — LoadScene clears at the action, teardown is frames later; old world ticks in between; clear at teardown too
 
