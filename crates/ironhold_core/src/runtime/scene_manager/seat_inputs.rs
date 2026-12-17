@@ -18,13 +18,31 @@ impl SeatInputs {
 }
 
 /// How a player comes to its seat. A join binds a controller only when the pad that pressed the join button is captured, never the seat's configured one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// This is also the fill kind a queued spawn carries (`QueuedSpawn.fill`): the one concept for "how this player got its seat".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SeatFill {
-    /// Placed by the scene (`entities:`) or created by `Action::Spawn`: the seat's configured controller is the seed.
+    /// Placed by the scene (`entities:`) or created by `Action::Spawn` (any queued spawn that is not a seat fill, an NPC included): the seat's configured
+    /// controller is the seed.
+    #[default]
     Placed,
+    /// Created by an `Action::Spawn` into an **open seat** of a `Grid`-split scene: keys and controller as `Placed`, but the player gets a split camera
+    /// (one more viewport, `ActiveSplitSlotCount` grows) like a joiner, and raises no `coop.player_joined`.
+    PlacedIntoSplit,
     /// `Action::JoinPlayer` (and 1c's `starts_empty` seats): the configured controller is dropped (a keyboard-triggered join binds no pad; a pad-triggered
     /// join sets `bound_gamepad` afterwards).
     Join,
+}
+
+impl SeatFill {
+    /// The player gets one more split-screen viewport (a camera-less body plus a split camera) instead of its own full-window camera.
+    pub fn takes_split_viewport(self) -> bool {
+        matches!(self, SeatFill::PlacedIntoSplit | SeatFill::Join)
+    }
+
+    /// A hot join: the pad that pressed the join button is the player's, and `coop.player_joined` is raised once it exists.
+    pub fn is_join(self) -> bool {
+        self == SeatFill::Join
+    }
 }
 
 /// Writes the slot and the inputs of a player in one place, so a fourth spawn site cannot decide a slot and forget the keys. Keys the **resolved slot**

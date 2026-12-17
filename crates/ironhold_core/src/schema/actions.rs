@@ -654,7 +654,7 @@ mod tests {
             .expect("bar");
         assert_eq!(bar.slots[0].do_actions, vec![by_seat(2)]);
         let err = ron::Options::default().from_str::<Action>("JoinPlayerBySeat(\"p5\")").unwrap_err().to_string();
-        assert!(err.contains("p5") || err.contains("seat"), "a seat beyond p4 is a parse error naming it: {err}");
+        assert!(err.contains("unknown seat \"p5\"; write \"p1\" to \"p4\""), "a seat beyond p4 is a parse error naming it and the fix: {err}");
     }
 
     #[test]

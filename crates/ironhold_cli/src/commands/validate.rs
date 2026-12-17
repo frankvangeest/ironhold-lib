@@ -21,6 +21,7 @@ use ironhold_core::schema::material::MaterialKind;
 use ironhold_core::schema::{Action, ModelFixesAsset, ProjectConfig, StateMachineAsset};
 use ironhold_core::runtime::scene_manager::entity_spawner::default_camera_config;
 use ironhold_core::runtime::scene_manager::load_failure::removed_field_hint;
+use ironhold_core::runtime::scene_manager::open_seats::{check_open_seats, OpenSeatProblem};
 
 use super::utils::{find_project_ron, glob_dir, rel, ron_from_str};
 use crate::output::OutputMode;
@@ -1576,7 +1577,7 @@ pub(crate) fn player_spawns<'a>(actions: &'a [(String, Action)], catalog: &'a Pr
 
 /// Seat checks that are hard errors (S1b-1a identity): `duplicate_seat`, `missing_seat`, `seat_on_non_player`, `unknown_seat_ref`.
 fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
-    let LoadedProject { prefab_catalog, scenes, actions, .. } = project;
+    let LoadedProject { prefab_catalog, asset_catalog, scenes, actions, .. } = project;
     let Some(catalog) = prefab_catalog else { return };
     let spawns = player_spawns(actions, catalog);
 
@@ -1673,7 +1674,13 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
 
     // join_seat_not_open: `JoinPlayerBySeat(s)` names a seat that no scene of the project opens in `seats:`, so every such join is refused at run time.
     // Project-wide (the rule is not tied to one scene); the strict `join_seat_not_open_here` covers the scene-scoped case.
-    let declared: std::collections::BTreeSet<u32> = scenes.iter().flat_map(|(_, s)| s.open_seats().iter().map(|o| o.seat.index())).collect();
+    let declared: std::collections::BTreeSet<u32> = scenes
+        .iter()
+        .flat_map(|(_, scene)| {
+            let placed: Vec<u32> = scene_players(scene, catalog).iter().map(|p| p.slot).collect();
+            check_open_seats(scene, &placed, catalog, asset_catalog).0 .0.into_iter().map(|o| o.slot)
+        })
+        .collect();
     let mut reported_not_open: Vec<(String, u32)> = Vec::new();
     for (src, action) in actions {
         let Action::JoinPlayerBySeat(seat) = action else { continue };
@@ -1684,7 +1691,7 @@ fn seat_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
         errors.push(CrossFileError {
             source_file: src.clone(),
             message: format!(
-                "JoinPlayerBySeat(\"{seat}\") names seat {seat}, but no scene in this project opens it (no seats: entry for {seat}), so the join is always refused. Add a seats: entry for {seat} to the scene that should open it, or fix the seat"
+                "JoinPlayerBySeat(\"{seat}\") names seat {seat}, but no scene in this project opens it (no usable seats: entry for {seat}: a seat a placed player holds is not open), so the join is always refused. Add a seats: entry for {seat} to the scene that should open it, or fix the seat"
             ),
             error_type: "join_seat_not_open",
         });
@@ -1736,7 +1743,7 @@ fn filled_seats(scenes: &[(String, GameSceneV2)], catalog: &PrefabCatalog, spawn
 
 /// `--strict` seat checks: `seat_gap` and `action_bar_without_seat`.
 fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
-    let LoadedProject { prefab_catalog, scenes, actions, state_machine, .. } = project;
+    let LoadedProject { prefab_catalog, asset_catalog, scenes, actions, state_machine, behaviors, .. } = project;
     let mut out = Vec::new();
     let Some(catalog) = prefab_catalog else { return out };
     let spawns = player_spawns(actions, catalog);
@@ -1745,8 +1752,9 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
     for (scene_path, scene) in scenes {
         let label = scene_label(scene, scene_path);
         let players = scene_players(scene, catalog);
-        // open_seat_no_join_action: nothing in the project runs a join for this open seat. Scans the actions of all five file kinds (state machine,
-        // behaviors, dialogues, items, action bar slots), not just the rules `join_triggers` understands; an `EmitEvent` chain is not followed.
+        // open_seat_no_join_action: no join action for this open seat exists anywhere in the project's actions: the state machine, the behaviors, the dialogues,
+        // the items and the scenes' action bar slots (`project.actions`). The trigger that runs the action is not checked (so it is "no join action found", never
+        // "unreachable"), and an `EmitEvent` chain is not followed.
         let unreachable: Vec<String> = scene
             .open_seats()
             .iter()
@@ -1758,7 +1766,7 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
             out.push(StrictWarning {
                 source_file: scene_path.clone(),
                 message: format!(
-                    "scene {label:?}: {noun} {} {verb} no join action: no JoinPlayer and no JoinPlayerBySeat for {} was found in the project's rules, action bars, dialogues or items, so nobody can fill {} (an EmitEvent chain is not followed). Add a rule that runs JoinPlayer, or JoinPlayerBySeat(\"{}\")",
+                    "scene {label:?}: {noun} {} {verb} no join action: no JoinPlayer and no JoinPlayerBySeat for {} was found anywhere in the project's actions (state machine, behaviors, dialogues, items and action bar slots; the trigger is not checked and an EmitEvent chain is not followed), so nobody can fill {}. Add a rule that runs JoinPlayer, or JoinPlayerBySeat(\"{}\")",
                     unreachable.join(" and "),
                     if unreachable.len() == 1 { "it" } else { "them" },
                     if unreachable.len() == 1 { "it" } else { "them" },
@@ -1767,6 +1775,7 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                 kind: "open_seat_no_join_action",
             });
         }
+        // (the coop.player_joined:<seat> bindings are checked once per project, after the scene loop)
         // join_seat_not_open_here: a join by seat that this scene itself triggers (an action bar slot of the scene, or one of its own key or unclaimed
         // pad bindings whose rule runs it) for a seat this scene does not open. A rule in the state machine can run in any scene, so only the scene's
         // own triggers are judged.
@@ -1834,7 +1843,7 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
                         message: format!(
-                            "scene {label:?} fills seat {} but leaves {} empty; the viewports stay next to each other, the viewport of the seat {} player is labelled {}, and a player who joins {} later lands in a later quadrant. Fill the gap or move the player down",
+                            "scene {label:?} fills seat {} but leaves {} empty; the viewports stay next to each other, so the viewport of the seat {} player is labelled {}; seat {} has no seats: entry, so nobody can join it later either. Fill the gap, open it in seats:, or move the player down",
                             seat_text(max), gaps.join(", "), seat_text(max), PlayerSlot(max).label(), gaps.join(", ")
                         ),
                         kind: "seat_gap",
@@ -1859,6 +1868,46 @@ fn seat_warnings(project: LoadedProject) -> Vec<StrictWarning> {
             }
         }
     }
+    // coop_player_joined_unknown_seat: a `coop.player_joined:<seat>` event binding (a state machine or behavior rule, or a transition) whose suffix is not
+    // a seat (`p1` to `p4`, spelled exactly like everywhere else in RON), or names a seat no scene opens in `seats:` (so the event can never fire).
+    let opened: std::collections::BTreeSet<u32> = scenes
+        .iter()
+        .flat_map(|(_, scene)| {
+            let placed: Vec<u32> = scene_players(scene, catalog).iter().map(|p| p.slot).collect();
+            check_open_seats(scene, &placed, catalog, asset_catalog).0 .0.into_iter().map(|o| o.slot)
+        })
+        .collect();
+    let mut logic: Vec<(&str, &StateMachineAsset)> = Vec::new();
+    if let Some((src, fsm)) = state_machine {
+        logic.push((src, fsm));
+    }
+    logic.extend(behaviors.iter().map(|(path, fsm)| (path.as_str(), fsm)));
+    for (src, fsm) in logic {
+        for event in fsm_bound_events(fsm) {
+            let Some(suffix) = event.strip_prefix("coop.player_joined:") else { continue };
+            let message = match SeatRef::parse(suffix) {
+                Err(_) => format!(
+                    "binding {event:?}: {suffix:?} is not a seat, so the event never fires. Name a seat exactly as in seats: (\"p1\" to \"p{MAX_SPLIT_PLAYERS}\"), e.g. \"coop.player_joined:p3\""
+                ),
+                Ok(seat) if !opened.contains(&seat.index()) => format!(
+                    "binding {event:?}: no scene in this project opens seat {seat} in seats:, so nobody ever joins it and the event never fires. Add a seats: entry for {seat}, or bind the seat a scene opens"
+                ),
+                Ok(_) => continue,
+            };
+            out.push(StrictWarning { source_file: src.to_string(), message, kind: "coop_player_joined_unknown_seat" });
+        }
+    }
+    out
+}
+
+/// Every event name an FSM file binds: in-state bindings, global bindings and transitions.
+fn fsm_bound_events(fsm: &StateMachineAsset) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for state in &fsm.states {
+        out.extend(state.on.iter().map(|b| b.event.clone()));
+    }
+    out.extend(fsm.global_on.iter().map(|b| b.event.clone()));
+    out.extend(fsm.transitions.iter().map(|t| t.on.clone()));
     out
 }
 
@@ -2666,52 +2715,54 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         }
     }
 
-    // The open seats of a scene (`seats:`, `planning/features/player_seat_s1b1c.md`) are resolved once at scene load, and a broken entry is dropped with a
-    // runtime warning; a typo'd or missing entry would otherwise only surface as a silent no-op when a player presses the join key. Catch it here, and mirror
-    // the runtime guards (player-tagged, GLB-only, a spawn point). The spawn point check is gated behind the other three: demanding one for an entry that can
-    // never be joined would be a false positive. (`SeatRef` cannot name a seat beyond p4, so there is no "beyond the cap" case any more.)
+    // The open seats of a scene (`seats:`, `planning/features/player_seat_s1b1c.md`) are resolved once at scene load by core's pure `check_open_seats`;
+    // a broken entry is dropped with a runtime warning, and a typo'd or missing entry would otherwise only surface as a silent no-op when a player presses
+    // the join key. `validate` asks the SAME function (the runtime and the CLI cannot drift) and words each problem as an error. The spawn point check is
+    // reported only for entries that are otherwise fine: demanding one for an entry that can never be joined would be a false positive. A seat listed twice
+    // or held by a placed player is `duplicate_seat` (in `seat_errors`). `SeatRef` cannot name a seat beyond p4, so there is no "beyond the cap" case.
     if let Some(catalog) = prefab_catalog {
         for (scene_path, scene) in scenes {
             let label = scene_label(scene, scene_path);
-            for open in scene.open_seats() {
+            let placed: Vec<u32> = scene_players(scene, catalog).iter().map(|p| p.slot).collect();
+            let (_, problems) = check_open_seats(scene, &placed, catalog, asset_catalog);
+            for (index, problem) in problems {
+                let open = &scene.open_seats()[index];
                 let seat = seat_text(open.seat.index());
                 let prefab_key = &open.prefab;
-                let Some(prefab) = catalog.prefabs.get(prefab_key) else {
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which is not in the prefab catalog, so nobody can join there. Fix the prefab name in seats:"),
-                        error_type: "missing_reference",
-                    });
-                    continue;
+                let (error_type, message) = match problem {
+                    OpenSeatProblem::DuplicateEntry | OpenSeatProblem::HeldByPlacedPlayer => continue,
+                    OpenSeatProblem::PrefabMissing => (
+                        "missing_reference",
+                        format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which is not in the prefab catalog, so nobody can join there. Fix the prefab name in seats:"),
+                    ),
+                    OpenSeatProblem::NotPlayer => (
+                        "open_seat_prefab_not_player",
+                        format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which has no `tags: [\"player\"]`, so a hot join there is refused. Point seats: at a player prefab"),
+                    ),
+                    OpenSeatProblem::Flycam => (
+                        "open_seat_prefab_not_player",
+                        format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which is tagged both player and flycam (it spawns as a flycam, not a player), so a hot join there is refused. Use a plain player prefab for seat {seat}"),
+                    ),
+                    OpenSeatProblem::Primitive => (
+                        "open_seat_prefab_not_player",
+                        format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which is primitive-shaped (kind: Primitive); a hot join supports GLB (Actor-kind) players only. Use a GLB player prefab for seat {seat}"),
+                    ),
+                    OpenSeatProblem::ModelMissing => {
+                        let model = catalog.prefabs.get(prefab_key).map(|p| p.model.as_str()).unwrap_or("");
+                        (
+                            "missing_reference",
+                            format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?} whose model {model:?} is not in the asset catalog, so nobody can join there. Fix the model key of the prefab"),
+                        )
+                    }
+                    OpenSeatProblem::SpawnPointMissing => {
+                        let spawn_point = open.spawn_point_name();
+                        (
+                            "open_seat_spawn_point_missing",
+                            format!("scene {label:?}: open seat {seat} appears at spawn point {spawn_point:?}, which this scene's spawn_points does not define, so the joiner would appear next to player 1. Add the spawn point, or name another one with spawn_point:"),
+                        )
+                    }
                 };
-                if !prefab.is_player() {
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which has no `tags: [\"player\"]`, so a hot join there is refused. Point seats: at a player prefab"),
-                        error_type: "open_seat_prefab_not_player",
-                    });
-                    continue;
-                }
-                if prefab.kind == PrefabKind::Primitive {
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!("scene {label:?}: open seat {seat} names prefab {prefab_key:?}, which is primitive-shaped (kind: Primitive); a hot join supports GLB (Actor-kind) players only. Use a GLB player prefab for seat {seat}"),
-                        error_type: "open_seat_prefab_not_player",
-                    });
-                    continue;
-                }
-                // The joiner appears at the named spawn point, else `player_{n}_start` (1-based), in the SAME scene's `spawn_points`; the runtime only
-                // falls back (next to the primary player) with a load warning. Scene-scoped, unlike `Action::Spawn`'s `spawn_point` check further below.
-                let spawn_point = open.spawn_point_name();
-                if !scene.spawn_points.contains_key(spawn_point.as_str()) {
-                    errors.push(CrossFileError {
-                        source_file: scene_path.clone(),
-                        message: format!(
-                            "scene {label:?}: open seat {seat} appears at spawn point {spawn_point:?}, which this scene's spawn_points does not define, so the joiner would appear next to player 1. Add the spawn point, or name another one with spawn_point:"
-                        ),
-                        error_type: "open_seat_spawn_point_missing",
-                    });
-                }
+                errors.push(CrossFileError { source_file: scene_path.clone(), message, error_type });
             }
         }
     }

@@ -401,9 +401,6 @@ impl Plugin for GamePlugin {
                 drain_spawn_queue_system,
                 // After the drain: a player that just spawned turns its reserved slot live, a despawned one frees its slot (`PlayerSlots`).
                 crate::capabilities::player::reconcile_player_slots_system,
-                // After the drain (and its commands sync point): the split cameras take the rank of their owner's seat, so the viewport order follows
-                // seat order after a per-seat hot join (S1b-1c).
-                crate::capabilities::camera::split_viewport_seat_order_system,
                 crate::runtime::sim_tick::clear_tick_payloads_system,
             ).chain().in_set(crate::runtime::schedule::GameplaySet::Execute))
             // The render-rate tail (`Update`): drains the persistent queues the executor and the spawn drain filled (dynamic stat widgets, particle
@@ -524,6 +521,8 @@ impl Plugin for GamePlugin {
             // animation_playback_system last; dynamic_split_screen_system after party_camera_follow_system and before
             // split_screen_viewport_system; split_viewport_player_label_update_system and target_hud_update_system after it;
             // fly_camera_system after camera_shake_system; camera_blend_system LAST of the camera systems.
+            // The split cameras take the rank of their owner's seat (S1b-1c), right before the viewport rectangles are computed from the slots.
+            .add_systems(Update, crate::capabilities::camera::split_viewport_seat_order_system.before(split_screen_viewport_system))
             .add_systems(Update, (
                 animation_resolver_system,
                 camera_orbit_system,

@@ -2115,7 +2115,7 @@ fn valid_open_seat_spawn_points_exit_0() {
 fn an_open_seat_beyond_p4_is_a_parse_error() {
     let (code, stdout) = validate("bad_open_seat_beyond_p4");
     assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
-    assert!(stdout.contains("p5"), "the parse error names the seat:\n{stdout}");
+    assert!(stdout.contains("line 19, col 21: unknown seat \"p5\"; write \"p1\" to \"p4\""), "the parse error names the seat and the fix:\n{stdout}");
     assert!(!stdout.contains("player_5_start"), "no spawn point is demanded for a seat that cannot exist:\n{stdout}");
 }
 
@@ -2170,7 +2170,7 @@ fn a_join_by_seat_for_a_seat_no_scene_opens_is_an_error() {
     let (code, stdout) = validate("bad_join_seat_not_open");
     assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("JoinPlayerBySeat(\"p4\") names seat p4, but no scene in this project opens it (no seats: entry for p4), so the join is always refused. Add a seats: entry for p4 to the scene that should open it, or fix the seat"),
+        stdout.contains("JoinPlayerBySeat(\"p4\") names seat p4, but no scene in this project opens it (no usable seats: entry for p4: a seat a placed player holds is not open), so the join is always refused. Add a seats: entry for p4 to the scene that should open it, or fix the seat"),
         "{stdout}"
     );
     let (code, stdout) = validate_strict("join_by_seat_valid");
@@ -2201,7 +2201,7 @@ fn an_open_seat_nothing_can_join_is_a_strict_warning() {
     let (code, stdout) = validate_strict("open_seat_no_join_action");
     assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("scene \"main\": open seat p3 has no join action: no JoinPlayer and no JoinPlayerBySeat for it was found in the project's rules, action bars, dialogues or items, so nobody can fill it (an EmitEvent chain is not followed). Add a rule that runs JoinPlayer, or JoinPlayerBySeat(\"p3\")"),
+        stdout.contains("scene \"main\": open seat p3 has no join action: no JoinPlayer and no JoinPlayerBySeat for it was found anywhere in the project's actions (state machine, behaviors, dialogues, items and action bar slots; the trigger is not checked and an EmitEvent chain is not followed), so nobody can fill it. Add a rule that runs JoinPlayer, or JoinPlayerBySeat(\"p3\")"),
         "{stdout}"
     );
     assert!(!stdout.contains("unreachable"), "never claims the seat is unreachable:\n{stdout}");
@@ -2807,10 +2807,13 @@ fn query_bindings_shows_the_seats_the_project_uses_and_marks_a_seat_without_an_e
 fn an_open_seat_after_a_gap_is_a_seat_gap_warning() {
     let (code, stdout) = validate_strict("seat_gap_open_seat");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("scene \"main\" fills seat p4 but leaves p3 empty"), "{stdout}");
-    let (code, stdout) = validate_strict("valid_join_player_spawn_point");
-    assert!(!stdout.contains("leaves p3 empty") && !stdout.contains("seat_gap"), "an open p3 right after p2 is no gap:\n{stdout}");
-    let _ = code;
+    assert!(
+        stdout.contains("scene \"main\" fills seat p4 but leaves p3 empty; the viewports stay next to each other, so the viewport of the seat p4 player is labelled P4; seat p3 has no seats: entry, so nobody can join it later either. Fill the gap, open it in seats:, or move the player down"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("later quadrant"), "the gap cannot be joined later: no such claim:\n{stdout}");
+    let (code, stdout) = validate_strict("join_only_seat_valid");
+    assert_eq!(code, 0, "an open p3 right after p2 is no gap and the fixture is otherwise clean:\n{stdout}");
 }
 
 /// `ironhold query actions` lists `JoinPlayerBySeat` next to `JoinPlayer`.
@@ -2820,6 +2823,56 @@ fn query_actions_lists_join_player_by_seat() {
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("JoinPlayerBySeat"), "{stdout}");
+}
+
+/// The open-seat problems come from core's `check_open_seats`, the function the scene load warns from: a prefab whose model is not in the asset catalog,
+/// and a prefab tagged both player and flycam, are dropped at runtime and reported here.
+#[test]
+fn an_open_seat_prefab_with_a_missing_model_or_a_flycam_tag_exits_1() {
+    let (code, stdout) = validate("bad_open_seat_model_missing");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 names prefab \"coop_player_c\" whose model \"gone_model\" is not in the asset catalog, so nobody can join there. Fix the model key of the prefab"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate("bad_open_seat_flycam_prefab");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 names prefab \"coop_player_c\", which is tagged both player and flycam (it spawns as a flycam, not a player), so a hot join there is refused. Use a plain player prefab for seat p3"),
+        "{stdout}"
+    );
+}
+
+/// A seat that is both placed and listed is not open: `JoinPlayerBySeat` for it is `join_seat_not_open` (next to the `duplicate_seat` of the entry).
+#[test]
+fn a_join_by_seat_for_a_seat_a_placed_player_holds_is_join_seat_not_open() {
+    let (code, stdout) = validate("bad_join_seat_held_and_listed");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("JoinPlayerBySeat(\"p2\") names seat p2, but no scene in this project opens it (no usable seats: entry for p2: a seat a placed player holds is not open), so the join is always refused."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("seat p2 is filled twice in scene \"main\" (entity player_02 and an open seat entry in seats:)"), "{stdout}");
+}
+
+/// `coop_player_joined_unknown_seat` (strict): a `coop.player_joined:<suffix>` binding must name a seat (`p1` to `p4`) that some scene opens in `seats:`;
+/// the bare `coop.player_joined` is always fine.
+#[test]
+fn a_player_joined_binding_for_an_unknown_or_unopened_seat_is_a_strict_warning() {
+    let (code, stdout) = validate("coop_player_joined_bad_suffix");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("coop_player_joined_bad_suffix");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("binding \"coop.player_joined:3\": \"3\" is not a seat, so the event never fires. Name a seat exactly as in seats: (\"p1\" to \"p4\"), e.g. \"coop.player_joined:p3\""),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("binding \"coop.player_joined:p4\": no scene in this project opens seat p4 in seats:, so nobody ever joins it and the event never fires. Add a seats: entry for p4, or bind the seat a scene opens"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("coop_player_joined_valid");
+    assert_eq!(code, 0, "p3 is opened by the scene and the bare event is always fine:\n{stdout}");
 }
 
 // ── input_strafe_bindings.md: `InputMap` key diagnostics ─────────────────────────────────────

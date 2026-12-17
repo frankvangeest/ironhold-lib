@@ -308,6 +308,19 @@ pub struct DelayedEventQueue(pub Vec<(f32, String)>);
 #[derive(Resource, Default)]
 pub struct PendingEntitySpawns(pub std::collections::VecDeque<QueuedSpawn>);
 
+impl PendingEntitySpawns {
+    /// Queued spawns that will take a split viewport (hot joins and `Spawn`s into an open seat of a Grid scene): they count against the viewport cap
+    /// before their camera exists.
+    pub fn split_fills(&self) -> u32 {
+        self.0.iter().filter(|q| q.fill.takes_split_viewport()).count() as u32
+    }
+
+    /// A hot join is still waiting in the queue.
+    pub fn has_join(&self) -> bool {
+        self.0.iter().any(|q| q.fill.is_join())
+    }
+}
+
 /// All data `drain_spawn_queue_system` needs to call `spawn_prefab_instance` or, when
 /// `player_config` is `Some`, `spawn_player_entity`. Resolved upfront by the action executor
 /// so the drain system needs no catalog access.
@@ -322,11 +335,11 @@ pub struct QueuedSpawn {
     /// When the prefab has `tags: ["player"]`, the executor assembles a `PlayerConfig` here.
     /// `drain_spawn_queue_system` calls `spawn_player_entity` instead of `spawn_prefab_instance`.
     pub player_config: Option<crate::schema::player::PlayerConfig>,
-    /// Set by `Action::JoinPlayer`'s executor arm. When `true`, `drain_spawn_queue_system` calls
-    /// `spawn_player_entity_core` (camera-less) + `spawn_split_camera_for_player` instead of
-    /// `spawn_player_entity` (which spawns its own dedicated full-window camera — wrong for a
-    /// hot-joined split-screen player). See `planning/features/local_coop_hot_join_leave.md`.
-    pub is_hot_join: bool,
+    /// How the player gets its seat (`SeatFill`): `Join` is set by the hot-join arms and `PlacedIntoSplit` by an `Action::Spawn` into an open seat of a
+    /// Grid scene; both make `drain_spawn_queue_system` call `spawn_player_entity_core` (camera-less) + `spawn_split_camera_for_player` instead of
+    /// `spawn_player_entity` (which spawns its own dedicated full-window camera — wrong for a split-screen player). Only `Join` raises the join events and
+    /// claims a pad. Everything else (an NPC, a placed `Spawn`) is `Placed`. See `planning/features/local_coop_hot_join_leave.md`.
+    pub fill: SeatFill,
 }
 
 /// Stores the tonemapping setting from the most recently loaded scene.
@@ -978,5 +991,38 @@ mod scene_camera_layout_tests {
         assert!(shared.is_explicit() && shared.split().is_none());
         let p = shared.party().expect("Shared fills `party`");
         assert_eq!((p.zoom_margin, p.allow_manual_zoom), (6.0, true));
+    }
+}
+
+#[cfg(test)]
+mod queued_fill_tests {
+    use super::*;
+
+    fn queued(fill: SeatFill) -> QueuedSpawn {
+        QueuedSpawn {
+            prefab_def: Default::default(),
+            model_path: String::new(),
+            transform: Transform::default(),
+            spawn_id: String::new(),
+            prefab_key: String::new(),
+            project_root: String::new(),
+            player_config: None,
+            fill,
+        }
+    }
+
+    /// The viewport cap counts every queued fill that will take a split viewport (a hot join and a `Spawn` into an open seat), never a plain spawn; only a
+    /// join counts as a pending join (the `coop.lobby_full` and claimed-pad rules).
+    #[test]
+    fn queued_split_fills_count_joins_and_placed_into_split_but_not_placed() {
+        let mut q = PendingEntitySpawns::default();
+        assert_eq!((q.split_fills(), q.has_join()), (0, false));
+        q.0.push_back(queued(SeatFill::Placed));
+        q.0.push_back(queued(SeatFill::PlacedIntoSplit));
+        assert_eq!((q.split_fills(), q.has_join()), (1, false), "a placed fill into the split takes a viewport but is no join");
+        q.0.push_back(queued(SeatFill::Join));
+        assert_eq!((q.split_fills(), q.has_join()), (2, true));
+        assert!(SeatFill::PlacedIntoSplit.takes_split_viewport() && !SeatFill::PlacedIntoSplit.is_join());
+        assert!(!SeatFill::Placed.takes_split_viewport() && SeatFill::Join.is_join());
     }
 }

@@ -346,6 +346,18 @@ pub fn action_executor_system(
                         warn!("{}", super::seat_inputs::unconfigured_seat_message(&format!("Action::Spawn '{}'", spawn_id), wanted));
                     }
                 }
+                // A `Spawn` into an OPEN seat of a Grid scene is a seat fill like a join: the player takes a split viewport (the grid grows) instead of
+                // a full-window camera on top of the split layout. Not when the viewport cap is already reached (queued fills count), and never for a
+                // primitive-shaped prefab (the split path is GLB-only). It raises no `coop.player_joined`: the rule that ran the `Spawn` knows.
+                let mut fill = super::SeatFill::Placed;
+                if let (Some(pc), Some(live)) = (player_config.as_ref(), spawn_params.active_split_slot_count.0) {
+                    if spawn_params.open_seats.contains(pc.slot)
+                        && prefab_def.kind != crate::schema::catalog::PrefabKind::Primitive
+                        && live + spawn_params.pending_spawns.split_fills() < MAX_SPLIT_PLAYERS
+                    {
+                        fill = super::SeatFill::PlacedIntoSplit;
+                    }
+                }
                 spawn_params.pending_spawns.0.push_back(super::QueuedSpawn {
                     prefab_def,
                     model_path,
@@ -354,7 +366,7 @@ pub fn action_executor_system(
                     prefab_key: prefab.clone(),
                     project_root: project_root.0.clone(),
                     player_config,
-                    is_hot_join: false,
+                    fill,
                 });
             }
             Action::Despawn(target_id) => {
@@ -1612,28 +1624,26 @@ pub fn action_executor_system(
                 // so `active_split_slot_count` reflects only *already-drained* joins, never one
                 // still sitting in `pending_spawns`; (2) `pending_spawns` is cleared synchronously
                 // on `Action::LoadScene` above and again at the Replace teardown (`reset_scene_bound_queues`:
-                // a spawn queued after the `LoadScene` arm is cleared there), so a stale `is_hot_join` count
-                // can't survive a scene transition; (3) `queued_hot_joins` below counts *only*
-                // `is_hot_join` entries, so a concurrently-queued `Action::Spawn` (NPC, etc.)
-                // never perturbs the next-slot computation.
+                // a spawn queued after the `LoadScene` arm is cleared there), so a stale queued-fill count
+                // can't survive a scene transition; (3) `queued_split_fills` below counts *only*
+                // the entries that take a split viewport (`SeatFill::takes_split_viewport`), so a concurrently-queued
+                // `Action::Spawn` (NPC, etc.) never perturbs the next-slot computation.
                 //
                 // `ActiveSplitSlotCount` is `Some` only while the scene is currently
                 // `Grid`-split (see its own doc comment) — every other split mode
                 // (party/dynamic/Vertical/Horizontal) and single-camera scenes read `None` here
                 // and are correctly rejected without needing their own separate checks.
                 // Same-frame double-join safety: count already-queued-but-not-yet-drained
-                // is_hot_join entries too, not just the live (already-flushed) slot count —
+                // split-viewport fills too, not just the live (already-flushed) slot count —
                 // two JoinPlayer actions processed in this same executor pass must not both
                 // compute the same next slot.
-                let queued_hot_joins = spawn_params.pending_spawns.0.iter()
-                    .filter(|q| q.is_hot_join)
-                    .count() as u32;
+                let queued_split_fills = spawn_params.pending_spawns.split_fills();
                 // The open seats of the current scene, resolved once at its Replace load (`OpenSeats`): never read from the scene asset at press time
                 // (an overlay replaces the scene handle but not this list).
                 let has_join_entry = |slot: u32| spawn_params.open_seats.contains(slot);
                 if let Some(seat) = requested_seat {
                     if !has_join_entry(seat.index()) {
-                        warn!("{what}: seat {seat} is not open in this scene (its seats: list does not name it) — ignoring join.");
+                        warn!("{what}: seat {seat} is not open (not in the scene's seats:, or a placed player holds it; see the load warnings) — ignoring join.");
                         continue;
                     }
                     if spawn_params.player_slots.is_taken(seat.index()) {
@@ -1644,13 +1654,23 @@ pub fn action_executor_system(
                 // The one guard (`join_check`, which `can_join` wraps): Grid split (`ActiveSplitSlotCount` is `Some` only then, so party, dynamic,
                 // Vertical/Horizontal and single-camera scenes are refused here and nowhere else), viewport cap not reached, and a free open seat.
                 // It says WHY it refused.
-                if let Err(reason) = join_check(spawn_params.active_split_slot_count.0, queued_hot_joins, &spawn_params.player_slots, &has_join_entry) {
-                    warn!("{what}: {} — ignoring join.", reason.text());
+                if let Err(reason) = join_check(spawn_params.active_split_slot_count.0, queued_split_fills, &spawn_params.player_slots, &has_join_entry) {
+                    // More split cameras than players that could own one: a split player was despawned and its camera stays until the scene reloads
+                    // (no hot-leave yet), so it still counts against the viewport cap.
+                    let orphan = reason == JoinRefusal::ViewportCap
+                        && spawn_params.active_split_slot_count.0.is_some_and(|live| live + queued_split_fills > spawn_params.player_slots.len() as u32);
+                    let orphan_note = if orphan {
+                        " (a despawned split player's camera is not removed until a scene reload; rejoining can be refused with ViewportCap)"
+                    } else {
+                        ""
+                    };
+                    warn!("{what}: {} — ignoring join{orphan_note}.", reason.text());
                     continue;
                 }
                 let slot_count = spawn_params.active_split_slot_count.0.unwrap_or(0);
-                // The camera slot (viewport position and `Camera.order`) is the contiguous count of split cameras; it is NOT the joiner's `PlayerSlot`.
-                let viewport_slot = slot_count + queued_hot_joins;
+                // The camera slot is provisional here: the join takes the next free viewport now, and `split_viewport_seat_order_system` re-ranks every split
+                // camera by its owner's seat after the drain, so the final slot can differ. It is never the joiner's `PlayerSlot`.
+                let viewport_slot = slot_count + queued_split_fills;
                 // The joiner's slot is the seat asked for, else the LOWEST FREE open seat, over live players and every reserved slot (queued hot joins,
                 // `Action::Spawn` players and terrain-deferred players alike); it is reserved right here, so a second join in this pass cannot take it.
                 let next_index = match requested_seat {
@@ -1660,23 +1680,21 @@ pub fn action_executor_system(
                         .expect("join_check() said a free open seat exists"),
                 };
                 // The entry was resolved at scene load (prefab exists, is a GLB player, model known); a broken one is not in the list.
-                let open_seat = spawn_params.open_seats.get(next_index).cloned().expect("the seat is open: checked above");
+                let open_seat = spawn_params.open_seats.get(next_index).expect("the seat is open: checked above");
                 let prefab_key = open_seat.prefab_key.clone();
+                let model_path = open_seat.model_path.clone();
+                let spawn_point_name = open_seat.spawn_point.clone();
                 let Some(prefab_def) = spawn_params.prefab_catalog.0.prefabs.get(&prefab_key) else {
                     warn!("{what}: join prefab '{}' not found in catalog", prefab_key);
                     continue;
                 };
-                let model_path = open_seat.model_path.clone();
                 let prefab_def = prefab_def.clone();
 
                 spawn_params.registry.counter += 1;
                 let spawn_id = format!("{}_{}", prefab_key, spawn_params.registry.counter);
 
-                // `player_N_start` is 1-based everywhere else in the project (room6/room7/room8
-                // and every doc example) — `next_index` is the 0-based slot of the seat (p1 is `0`), so
-                // it must be offset by 1 here or a joiner silently lands on an existing player's
-                // spawn point instead of their own (alignment-reviewer finding).
-                let (sx, sy, sz) = match spawn_params.spawn_points.0.get(open_seat.spawn_point.as_str()) {
+                // The spawn point name was decided at scene load (`resolve_open_seats`: the entry's `spawn_point:`, else `player_{n}_start`, 1-based).
+                let (sx, sy, sz) = match spawn_params.spawn_points.0.get(spawn_point_name.as_str()) {
                     Some(&pt) => pt,
                     None => {
                         let primary_pos = primary_player_entity(&scene_state.player_targets, &scene_state.primary_players)
@@ -1728,7 +1746,7 @@ pub fn action_executor_system(
                     prefab_key: prefab_key.clone(),
                     project_root: project_root.0.clone(),
                     player_config: Some(player_config),
-                    is_hot_join: true,
+                    fill: super::SeatFill::Join,
                 });
                 // `coop.player_joined` and `coop.lobby_full` are written by `drain_spawn_queue_system`, when the player exists.
             }

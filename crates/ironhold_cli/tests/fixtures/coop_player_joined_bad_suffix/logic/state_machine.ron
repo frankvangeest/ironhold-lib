@@ -1,0 +1,11 @@
+(
+    schema_version: 1,
+    global_on: [
+        (event: "coop.player_joined:3", do_actions: [SetVariable("join_msg", "P3 joined")]),
+        (event: "coop.player_joined:p4", do_actions: [SetVariable("join_msg", "P4 joined")]),
+        (
+            event: "ui.button_pressed:join",
+            do_actions: [JoinPlayer],
+        ),
+    ],
+)

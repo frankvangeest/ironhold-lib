@@ -178,7 +178,7 @@ File extension must be `.scene.ron`.
 | `show_nameplates` | `bool` | Enable the nameplate system for NPCs/props in this scene. Default: `false`. When `true`, entities tagged at spawn time display a floating name + pixel stat-bar widget above them. Individual prefabs can override this per-entity via `PrefabDef.nameplate`. Does **not** govern the player's own nameplate — see `show_player_nameplate` below. |
 | `nameplate_options` | `Option<NameplateOptionsDef>` | Scene-wide nameplate display configuration. Cosmetic fields (offset, font, colors, bars) apply regardless of `show_nameplates`/`show_player_nameplate`; `faction_filter` only matters when `show_nameplates: true`. Omit to use all defaults. See [Nameplate system](#nameplate-system-nameplateoptionsdef-) below. |
 | `max_view_box` | `Option<(f32,f32,f32,f32)>` | Hard XZ movement boundary `(min_x, min_z, max_x, max_z)` in world units. Every player's position is clamped inside this box each physics tick (vertical movement/jumping is unaffected); velocity on the clamped axis is zeroed so the player doesn't jitter against the edge. Intended for local co-op scenes with a shared camera, so players can't wander out of frame — but works for any scene. Omit to disable (most scenes have no boundary). |
-| `seats` | `Vec<SceneSeatDef>` | The **open seats** of the scene: seats that start empty and fill by hot join. One entry per seat, `(seat: "p3", prefab: "player_p3_grid")`, with an optional `spawn_point: "bonus_start"` (default `player_{n}_start`, `n` = seat number from 1). `seat` and `prefab` are required; the prefab must be a GLB (`kind: Actor`) player. `Action::JoinPlayer` fills the lowest free open seat, `Action::JoinPlayerBySeat("p3")` that seat. **A seat is joinable when:** (1) the scene has `screen_layout: Split(orientation: Grid)`; (2) at least 2 players are placed in `entities:` (a single player cannot grow into a split today); (3) a key or unclaimed-pad binding and a rule run `JoinPlayer` or `JoinPlayerBySeat`; (4) the project's `seat_inputs:` has an entry for the seat; (5) the scene has the spawn point (`player_N_start`, or the name written in `spawn_point:`). `ironhold validate` checks them. It replaces the old positional prefab list (see "Removed" below). See [Local co-op hot join](#local-co-op-hot-join) below. |
+| `seats` | `Vec<SceneSeatDef>` | The **open seats** of the scene: seats that start empty and fill by hot join. One entry per seat, `(seat: "p3", prefab: "player_p3_grid")`, with an optional `spawn_point: "bonus_start"` (default `player_{n}_start`, `n` = seat number from 1). `seat` and `prefab` are required; the prefab must be a GLB (`kind: Actor`) player. `Action::JoinPlayer` fills the lowest free open seat, `Action::JoinPlayerBySeat("p3")` that seat. **A seat is joinable when:** (1) the scene has `screen_layout: Split(orientation: Grid)`; (2) at least 2 players are placed in `entities:` (a single player cannot grow into a split today); (3) a key or unclaimed-pad binding and a rule run `JoinPlayer` or `JoinPlayerBySeat`; (4) the project's `seat_inputs:` has an entry for the seat; (5) the scene has the spawn point (`player_N_start`, or the name written in `spawn_point:`); (6) a seat that plays on the keyboard in such a scene writes `gamepad: None` (below), or a newcomer's controller binds to it. `ironhold validate` checks the structure (1 to 5) and warns about (6). It replaces the old positional prefab list (see "Removed" below). See [Local co-op hot join](#local-co-op-hot-join) below. |
 
 **Example:**
 ```ron
@@ -3327,9 +3327,10 @@ scene_key_bindings: { "KeyG": "join", "Digit3": "join_p3", "Digit4": "join_p4" }
 ( event: "ui.button_pressed:join_p4", do_actions: [ JoinPlayerBySeat("p4") ] ),
 ```
 
-**Events.** A hot join raises two events **once the player exists** (not when the join is queued, so a rule that reacts to
-it can address the new player): `coop.player_joined` (any seat) and `coop.player_joined:p3` (that seat; the seat is spelled as everywhere else in
-RON). Bind one rule per seat, for example a label that says who joined (ASCII text only):
+**Events.** A hot join raises two events **once the player exists** (not when the join is queued): `coop.player_joined` (any seat) and
+`coop.player_joined:p3` (that seat; the seat is spelled as everywhere else in RON). A rule that reacts can reach the joiner through **seat-keyed**
+actions only (`CameraShake` and `SetCameraMode` with `seat: "p3"`); the joiner's spawn id (`{prefab}_{counter}`), entity-targeted actions and per-player
+stat keys cannot address it yet. Bind one rule per seat, for example a label that says who joined (ASCII text only):
 
 ```ron
 ( event: "coop.player_joined:p3", do_actions: [ SetVariable("join_msg", "P3 joined") ] ),
@@ -3338,25 +3339,29 @@ RON). Bind one rule per seat, for example a label that says who joined (ASCII te
 Label((id: "join_msg", bind: "join_msg", text: "", position: (20.0, 136.0), size: (600.0, 32.0))),
 ```
 
-`coop.lobby_full` follows when the join leaves nobody able to join (the cap is reached or no open seat is free): a rule sees "joined", then "full".
-A character-select `Spawn(.., seat: "p3")` into an open seat is also allowed: it fills the seat like a join, after which the seat is no
-longer open, but it raises **no** `coop.player_joined` (the rule that ran the `Spawn` already knows) — only `coop.lobby_full` is re-evaluated. A `Spawn` is a placed fill, so
+`coop.lobby_full` follows **once per burst**, after the last `coop.player_joined`, when nobody can join any more (the viewport cap is reached or no open seat is free; a scene that is not
+`Grid`-split was never joinable, so it is not "full"): a rule sees "joined", then "full".
+A character-select `Spawn(.., seat: "p3")` into an open seat is also allowed: it fills the seat like a join (in a `Grid` scene the new player takes a split
+viewport, not a full-window camera), after which the seat is no longer open, but it raises **no** `coop.player_joined` (the rule that ran the `Spawn` already knows) — only `coop.lobby_full` is re-evaluated. A `Spawn` is a placed fill, so
 the player reads the seat's own `gamepad:` (by default its seat number), unlike a hot join, which binds only the pad that pressed join.
 
 **Viewport order follows the seats.** The quadrants read in seat order, not in join order: if p4 joins first and p3 second, the grid still reads p1, p2, p3, p4
 (the p3 camera takes the quadrant before p4's, the corner labels and rings follow the seat).
 
+**Leaving is not supported yet.** A player removed with `Despawn` leaves its split camera behind until the scene reloads (there is no hot-leave): the empty
+viewport stays, and the camera still counts against the cap of 4, so a rejoin can be refused with `ViewportCap` (the warning says so). Hot-leave is future work.
+
 **Pad recipe.** A controller belongs to a player only if a seat claims it, and a seat reads the controller with its own number unless its `seat_inputs:` entry says
 otherwise. In a scene with open seats, a keyboard-playing seat must write `gamepad: None`, or a newcomer's controller binds to that seat instead of joining
-(`ironhold validate --strict` warns: `join_scene_seat_seeds_pad`). `local_coop_demo` writes `gamepad: 1` / `gamepad: 2` for p1 and p2 so that a free
-controller joins p3 or p4.
+(`ironhold validate --strict` warns: `join_scene_seat_seeds_pad`). `local_coop_demo` writes `gamepad: 1` / `gamepad: 2` for p1 and p2: that states on purpose that these seats play with a controller. It matches the default
+(a seat reads the controller with its own number) and only silences the strict `join_scene_seat_seeds_pad` warning; a free controller joins p3 or p4 either way.
 
 Typically bound via a scene-scoped key and a binding:
 
 ```ron
 // scenes/my_scene.scene.ron
 scene_key_bindings: {
-  "KeyG": "join",   // avoid "KeyJ" if any join-target prefab's own inputs use it (see below)
+  "KeyG": "join",   // avoid any key a joining seat's seat_inputs: entry binds, e.g. "KeyJ" if p3's left is KeyJ (see below)
 },
 ```
 ```ron
