@@ -68,8 +68,14 @@
         // Grid-split scene or once MAX_SPLIT_PLAYERS is reached, so this rule is safe to leave
         // active in every scene rather than needing a per-scene `when` guard.
         ( event: "ui.button_pressed:join", do_actions: [ JoinPlayer ] ),
-        // room8: the join that leaves nobody able to join (4 players, or no free join entry) hides the "press to join" prompt. No match in other
-        // scenes is fine (SetUiVisible does nothing for an id that is not loaded).
+        // One join key per seat (room8: the digit row): JoinPlayerBySeat fills exactly that open seat, refused with a warning if the scene does not
+        // open it or it is taken. `coop.player_joined:p3` fires when the player exists, after any join into p3 (a `Spawn` into the seat does not raise it).
+        ( event: "ui.button_pressed:join_p3", do_actions: [ JoinPlayerBySeat("p3") ] ),
+        ( event: "ui.button_pressed:join_p4", do_actions: [ JoinPlayerBySeat("p4") ] ),
+        ( event: "coop.player_joined:p3", do_actions: [ SetVariable("join_msg", "P3 joined") ] ),
+        ( event: "coop.player_joined:p4", do_actions: [ SetVariable("join_msg", "P4 joined") ] ),
+        // room8: the join that leaves nobody able to join (4 players, or no free open seat) hides the "press to join" prompt (raised right after
+        // `coop.player_joined`). No match in other scenes is fine (SetUiVisible does nothing for an id that is not loaded).
         ( event: "coop.lobby_full", do_actions: [ SetUiVisible(id: "join_prompt", visible: false) ] ),
         // Portal navigation — either player entering fires the LoadScene reload, which
         // respawns both players from the destination scene's entities: list. If both players

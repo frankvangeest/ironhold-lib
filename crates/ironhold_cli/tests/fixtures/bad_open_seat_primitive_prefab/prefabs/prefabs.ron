@@ -1,0 +1,23 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "coop_player_b": (
+            kind: Primitive,
+            shape: Cuboid,
+            primitive: (
+                radius: 0.4,
+                height: 1.8,
+            ),
+            components: (
+                tags: ["player"],
+            ),
+        ),
+        "coop_player_a": (
+            kind: Actor,
+            model: "dummy.glb",
+            components: (
+                tags: ["player"],
+            ),
+        ),
+    },
+)

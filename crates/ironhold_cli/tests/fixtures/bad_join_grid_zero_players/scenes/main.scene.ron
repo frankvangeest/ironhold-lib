@@ -2,7 +2,7 @@
     schema_version: 2,
     name: "main",
     screen_layout: Split(orientation: Grid),
-    join_prefab_keys: [None, None, "coop_player_c"],
+    seats: [(seat: "p3", prefab: "coop_player_c")],
     spawn_points: {
         "player_3_start": (0.0, 0.0, 0.0),
     },
