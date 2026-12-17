@@ -71,4 +71,5 @@
 - [Load-failure screen (S1b-0)](load_failure_screen_pattern.md) — LoadFailed + hardcoded panel accepted; HINTS table; footer-dir-from-first-entry + any-file rules hint traps; new catalog = new `files` row
 - [Scene screen_layout (S1b-2)](screen_layout_scene_field_pattern.md) — co-op layout is a scene enum; shared removed_field_hint; "validate lists every prefab" is false (parse stops at 1st error)
 - [Seat identity (S1b-1a)](seat_identity_s1b1a_pattern.md) — seat: wiring map, outer-keyed hints, project-wide Spawn pooling traps in missing_seat/seat_gap
+- [Open seats (S1b-1c)](open_seats_s1b1c_pattern.md) — seats:/OpenSeats/JoinPlayerBySeat; Spawn-into-open-seat gets full-window camera; joiner id unaddressable
 - [Seat inputs (S1b-1b)](seat_inputs_s1b1b_pattern.md) — seat_inputs/resolve/seat_player wiring; FP remap OK; lost-`\` message, 30.0 triplicated, Spawn pooling into hard errors

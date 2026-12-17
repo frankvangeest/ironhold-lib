@@ -64,3 +64,4 @@
 - [Sim digest (Beta 0.5 P2)](project_sim_digest.md) — FixedLast exclusive opt-in; disabled = 1 Res read on WASM (no barrier); enabled ~2-4ms/tick @500 ents; stat-name format! per stat
 - [Player slots (seat S1a)](project_player_slots_s1a.md) — reconcile_player_slots_system per tick: <=4 lookups, empty-Vec no alloc, no Commands/sync point; label() alloc spawn/warn only
 - [Load-failure screen (S1b-0)](project_load_failure_screen.md) — InGame-free; loader still-loading Strings/frame load-window only; json_escape("") +1 tiny alloc/frame; Local never reset
+- [Open seats (S1b-1c)](project_open_seats_s1b1c.md) — seat-order system per tick: empty-query free, 1 tiny Vec/tick when split (Local viable); lobby_full fill-gated; OpenSeats per-load
