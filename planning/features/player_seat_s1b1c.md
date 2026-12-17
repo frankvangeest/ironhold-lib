@@ -93,6 +93,16 @@ Scoped out and logged (design priorities: ship the smaller step, log the redesig
 
 None. Decisions 1-6 answered by Frank on 2026-12-17. Not verified by the explorer: the event list in `query.rs` and scene hot-reload (no join-specific code found); `JoinPlayerBySeat("p3")` round-tripping in all 5 file kinds (the implementer's first test).
 
+### Step-4 review outcome (2026-12-17)
+
+Frank answered the three decisions of the step-4 review:
+
+1. **D1 A (a fill-kind enum).** `QueuedSpawn.is_hot_join: bool` is replaced by `QueuedSpawn.fill: SeatFill` (`Placed | PlacedIntoSplit | Join`, helpers `takes_split_viewport()` and `is_join()`, in `seat_inputs.rs` next to `SeatFill`). A `Spawn` into an open seat of a Grid scene takes a split viewport (`PlacedIntoSplit`: keys and controller as `Placed`, no join event, `ActiveSplitSlotCount` grows); the viewport cap counts queued `PlacedIntoSplit` fills too.
+2. **D2 B (documentation fix now).** The docs say a `coop.player_joined` rule can reach the joiner only through seat-keyed actions (`CameraShake` / `SetCameraMode` with `seat:`); the joiner's spawn id and per-player stat keys cannot be addressed yet. Backlog (preferred over an `id:` template): seat-addressed targeting of actions and stat keys.
+3. **D3 A (skip the fix, warn, document).** After a `Despawn` of a split player the camera stays until a scene reload; a rejoin refused with `ViewportCap` now warns with that cause, and `docs/20` says so. Hot-leave is not implemented; it goes to the S2 backlog.
+
+Decisions made while applying the fix pass, for the record: a flycam-tagged player prefab in `seats:` is dropped like a non-player (the runtime and `validate` share `check_open_seats`; `validate` already treated it that way for `JoinOnly`); `coop.lobby_full` is raised once per drain, after the last join, only for `ViewportCap` / `NoFreeEntry`; the reorder system runs in `Update` before `split_screen_viewport_system`.
+
 ## Acceptance criteria
 
 - No `join_prefab_keys` remains in code, assets, fixtures or docs (except the removed-field row and hint); `grep -rn join_prefab_keys crates assets docs/*.md` shows only those.

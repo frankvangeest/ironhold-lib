@@ -70,7 +70,7 @@ remains is:
    (one arm, `JoinPlayerBySeat` carries the seat) assembles a `PlayerConfig` via the same `assemble_player_config()` helper as site 2, then
    picks the **lowest free open seat** of the `OpenSeats` resource (`PlayerSlots::lowest_free_where`, behind the one guard `can_join()`), or the named
    seat (refused with a warning when it is not open or taken); both are refused quietly while a Replace load is pending. The viewport slot is NOT
-   decided here: `split_viewport_seat_order_system` (after the drain) ranks every split camera by its owner's seat, so the order follows the seats however the
+   decided here: `split_viewport_seat_order_system` (`Update`, before the viewport rectangles are computed) ranks every split camera by its owner's seat, so the order follows the seats however the
    joins arrive. The arm reserves the slot right there, sets `PlayerConfig.bound_gamepad` directly from any
    captured `PendingJoinGamepad` (see `docs/dev/gamepad-routing.md`, "Gamepad-triggered hot join"), and pushes a
    `QueuedSpawn` with `is_hot_join: true`.

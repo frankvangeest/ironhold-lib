@@ -241,8 +241,12 @@ branch as a **local value** that is passed to the readers that run there (`actio
 only then inserted (`commands.insert_resource` is deferred, so reading the resource in that system would give the previous scene's list); an overlay
 never touches it, and the join arms (`Action::JoinPlayer`, `Action::JoinPlayerBySeat`) read the resource, refusing quietly while a Replace load is pending.
 `drain_spawn_queue_system` writes `coop.player_joined` / `coop.player_joined:pN` for a hot join once the player exists, then `coop.lobby_full` once per tick
-after any fill of an open seat; the split cameras' slots are assigned by `split_viewport_seat_order_system` (a system after the drain, behind its commands
-sync point: two joins can drain in one tick and the second joiner's camera is not yet queryable inside the drain), never shifted inside the drain. `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
+after any fill of an open seat; the split cameras' slots are assigned by `split_viewport_seat_order_system` (an `Update` system, before `split_screen_viewport_system`, its only reader: two joins
+can drain in one tick and the second joiner's camera is not yet queryable inside the drain), never shifted inside the drain. The slot, `Camera.order` and
+`LocalSeat.viewport` are projection state: a fixed-tick system must not read them. **Fill kind (`SeatFill`):** a queued spawn carries `fill` (`Placed`,
+`PlacedIntoSplit`, `Join`) instead of a bool: `takes_split_viewport()` (a join, or a `Spawn` into an open seat of a Grid scene) picks the split camera path and
+counts against the viewport cap, `is_join()` alone raises the join events and claims a pad. `coop.lobby_full` is raised once per drain, only when no join is
+still queued and `join_check` refuses with `ViewportCap` or `NoFreeEntry` (not `NotGrid`). `dynamic_split_screen_system` only toggles `Camera.is_active` and never spawns or despawns cameras.
 
 <!-- b:383 -->
 `ring_layer_for_player(local_index)` and `all_ring_layers()` (`capabilities/camera.rs`) are the sole owners of the `RenderLayers`

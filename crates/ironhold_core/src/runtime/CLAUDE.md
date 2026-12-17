@@ -18,7 +18,7 @@ gamepad entity for the player's lifetime. Gamepad and keyboard are read additive
 
 - **`gamepad_bind_system` (`FixedUpdate`, `.before(input_translator_system)`) must never bind a player to an `Entity`
   another player already holds, even across frames.** It keeps a `claimed: HashSet<Entity>` seeded from every
-  already-bound player **and from every undrained `is_hot_join` spawn's captured `bound_gamepad`** (a hot-joined
+  already-bound player **and from every undrained hot-join (`SeatFill::Join`) spawn's captured `bound_gamepad`** (a hot-joined
   player can wait in `PendingEntitySpawns` for a frame or more), grown as the pass binds new ones. Without the
   `claimed` check a pad that connects later with a lower `Entity::index()` shifts the sorted list and a pending
   player's seed resolves to a pad another player already owns.
@@ -37,7 +37,7 @@ not just gamepad logic), and look the pad up with `bound.and_then(|b| b.0).and_t
 ## Gamepad-triggered hot join (`input.rs`)
 
 `unclaimed_gamepad_trigger_system` (`CaptureSet::Ui`, in `RunFixedMainLoop` after `sim_input_capture_system`, so before the interpreters) checks the global unclaimed-gamepad bindings
-only against pads **not** claimed by a live player's `BoundGamepad`, by an undrained `is_hot_join` entry's captured
+only against pads **not** claimed by a live player's `BoundGamepad`, by an undrained hot-join (`SeatFill::Join`) entry's captured
 `bound_gamepad`, or by a pending player's seed resolving this frame. On a `just_pressed` match it emits the usual
 `UiEvent::ButtonPressed` and writes the pad's `Entity` into `PendingJoinGamepad(Option<Entity>)`.
 
