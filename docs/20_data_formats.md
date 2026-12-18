@@ -178,7 +178,7 @@ File extension must be `.scene.ron`.
 | `show_nameplates` | `bool` | Enable the nameplate system for NPCs/props in this scene. Default: `false`. When `true`, entities tagged at spawn time display a floating name + pixel stat-bar widget above them. Individual prefabs can override this per-entity via `PrefabDef.nameplate`. Does **not** govern the player's own nameplate — see `show_player_nameplate` below. |
 | `nameplate_options` | `Option<NameplateOptionsDef>` | Scene-wide nameplate display configuration. Cosmetic fields (offset, font, colors, bars) apply regardless of `show_nameplates`/`show_player_nameplate`; `faction_filter` only matters when `show_nameplates: true`. Omit to use all defaults. See [Nameplate system](#nameplate-system-nameplateoptionsdef-) below. |
 | `max_view_box` | `Option<(f32,f32,f32,f32)>` | Hard XZ movement boundary `(min_x, min_z, max_x, max_z)` in world units. Every player's position is clamped inside this box each physics tick (vertical movement/jumping is unaffected); velocity on the clamped axis is zeroed so the player doesn't jitter against the edge. Intended for local co-op scenes with a shared camera, so players can't wander out of frame — but works for any scene. Omit to disable (most scenes have no boundary). |
-| `seats` | `Vec<SceneSeatDef>` | The **open seats** of the scene: seats that start empty and fill by hot join. One entry per seat, `(seat: "p3", prefab: "player_p3_grid")`, with an optional `spawn_point: "bonus_start"` (default `player_{n}_start`, `n` = seat number from 1). `seat` and `prefab` are required; the prefab must be a GLB (`kind: Actor`) player. `Action::JoinPlayer` fills the lowest free open seat, `Action::JoinPlayerBySeat("p3")` that seat. **A seat is joinable when:** (1) the scene has `screen_layout: Split(orientation: Grid)`; (2) at least 2 players are placed in `entities:` (a single player cannot grow into a split today); (3) a key or unclaimed-pad binding and a rule run `JoinPlayer` or `JoinPlayerBySeat`; (4) the project's `seat_inputs:` has an entry for the seat; (5) the scene has the spawn point (`player_N_start`, or the name written in `spawn_point:`); (6) a seat that plays on the keyboard in such a scene writes `gamepad: None` (below), or a newcomer's controller binds to it. `ironhold validate` checks the structure (1 to 5) and warns about (6). It replaces the old positional prefab list (see "Removed" below). See [Local co-op hot join](#local-co-op-hot-join) below. |
+| `seats` | `Vec<SceneSeatDef>` | The **open seats** of the scene: seats that start empty and fill by hot join. One entry per seat, `(seat: "p3", prefab: "player_male_green")`, with an optional `spawn_point: "bonus_start"` (default `player_{n}_start`, `n` = seat number from 1). `seat` and `prefab` are required; the prefab must be a GLB (`kind: Actor`) player. `Action::JoinPlayer` fills the lowest free open seat, `Action::JoinPlayerBySeat("p3")` that seat. **A seat is joinable when:** (1) the scene has `screen_layout: Split(orientation: Grid)`; (2) at least 2 players are placed in `entities:` (a single player cannot grow into a split today); (3) a key or unclaimed-pad binding and a rule run `JoinPlayer` or `JoinPlayerBySeat`; (4) the project's `seat_inputs:` has an entry for the seat; (5) the scene has the spawn point (`player_N_start`, or the name written in `spawn_point:`); (6) a seat that plays on the keyboard in such a scene writes `gamepad: None` (below), or a newcomer's controller binds to it. `ironhold validate` checks the structure (1 to 5) and warns about (6). It replaces the old positional prefab list (see "Removed" below). See [Local co-op hot join](#local-co-op-hot-join) below. |
 
 **Example:**
 ```ron
@@ -1166,8 +1166,8 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > `stat_templates` entry for this stat. **Give the player prefab its own pool by adding
 > `stat_templates` to it** (same field, same syntax as any NPC prefab):
 > ```ron
-> // prefabs.ron
-> "player_p1": (
+> // prefabs.ron (from local_coop_demo; prefab keys are project-local names)
+> "player_male_mana": (
 >   kind: Actor,
 >   model: "character_male",
 >   stat_templates: [
@@ -1178,7 +1178,7 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > ```
 > ```ron
 > // scene.ron — this bar's cost now resolves against the "mana" pool of whoever sits in seat p1
-> // (the player_p1 prefab above, placed with seat: "p1")
+> // (the player_male_mana prefab above, placed with seat: "p1")
 > ActionBar((
 >   id: "action_bar_p1",
 >   seat: "p1",
@@ -1201,8 +1201,8 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > player's own** controller (`seat` → that seat's own controller), never any other
 > connected pad. Bind both on the same slot to let a mixed keyboard+gamepad local-coop pairing use
 > either device. `local_coop_demo`'s `scenes/room3.scene.ron` has both halves live and working —
-> copy the pairing from `action_bar_p1`/`action_bar_p2` there and `player_p1_split`/
-> `player_p2_split` in `prefabs/prefabs.ron`, with the seat entries in `local_coop_demo.project.ron`:
+> copy the pairing from `action_bar_p1`/`action_bar_p2` there and `player_male_mana`/
+> `player_female_mana` in `prefabs/prefabs.ron`, with the seat entries in `local_coop_demo.project.ron`:
 > ```ron
 > // my_game.project.ron — the player in seat p2 reads controller 2 (the default for p2; with a single
 > // controller attached, give seat p1 `gamepad: None` and p2 `gamepad: 1` instead)
@@ -2372,7 +2372,7 @@ A prefab with `components.tags: ["player"]` spawns a third-person character cont
 
 Both player model sources now get the same collider `Friction` (`combine_rule: Min` to still avoid catching hard on cube/step edges) — previously primitive-only, a GLB player's capsule sat at Rapier's default 0.5/`Average` friction. The coefficient is `0.15`, not `0.0` — a real hillside playtest (`quick_scene`) with `0.0` showed a visible, permanent downhill creep for an idle player on sloped terrain; `0.15` holds a slope while still avoiding noticeable edge-catching. **This coefficient is only ever live while grounded and idle — `0.0` the instant the player *commands* movement (holds a movement input — not necessarily actual velocity; a rooted/snared player with a zeroed `player_speed` stat but movement input still held counts as "moving" here) or leaves the ground**, so a wall contact can never crush jump/fall velocity (Coulomb friction at a wall resists motion across its full contact-tangent plane, which in 3D includes vertical). No separate friction field exists on `MovementConfig` — this is a fixed engine value, not per-prefab-authorable (see the backlog for a possible future physics-material field).
 
-See `local_coop_demo`'s `player_p1_primitive`/`player_p2_primitive` prefabs (`prefabs/prefabs.ron`) and `scenes/room7.scene.ron` for a minimal working example — two bare-capsule primitive-shaped players in one split-screen scene, each with its own tint, mana pool, and overhead bar (mana there is decorative; nothing spends it, so both bars stay full). For a **mixed** pairing — one GLB player and one composed-multi-part-body primitive player side by side, sharing per-player targeting, a live spendable action-bar mana pool, and own-viewport-only target rings — see `scenes/room10.scene.ron` and its `player_p2_primitive_split_ring` prefab.
+See `local_coop_demo`'s `player_capsule_blue`/`player_capsule_red` prefabs (`prefabs/prefabs.ron`) and `scenes/room7.scene.ron` for a minimal working example — two bare-capsule primitive-shaped players in one split-screen scene, each with its own tint, mana pool, and overhead bar (mana there is decorative; nothing spends it, so both bars stay full). For a **mixed** pairing — one GLB player and one composed-multi-part-body primitive player side by side, sharing per-player targeting, a live spendable action-bar mana pool, and own-viewport-only target rings — see `scenes/room10.scene.ron` and its `player_composed_steel` prefab.
 
 **`seat_inputs:` entry fields** (one entry per seat in the project file: `seat: "p2"` plus any of these; everything is optional, a field you leave out is the engine default, and **the same default for every seat**, so an extra seat writes its own `jump`, `run` and `target_next`):
 
@@ -2737,7 +2737,7 @@ property of the screen, not of one player. A prefab's `camera_mode:` / `camera:`
 
 ```ron
 // Local-coop split-screen player: only the tuning is on the prefab (see
-// local_coop_demo/prefabs/prefabs.ron's player_p1_split_h for the live shipped example);
+// local_coop_demo/prefabs/prefabs.ron's player_male for the live shipped example);
 // the layout is the scene's `screen_layout: Split(orientation: Horizontal, own_viewport_only: true)`.
 components: (
   tags: ["player"],
@@ -2750,7 +2750,7 @@ components: (
 ```
 
 Applies identically to `kind: "primitive"` players (`local_coop_demo/room10`'s
-`player_p2_primitive_split_ring` already authors a full camera block this way) — the
+`player_composed_steel` already authors a full camera block this way) — the
 `camera:` -> `camera_mode:` change is not limited to `kind: "actor"` players.
 
 **`Party` is not normally authored directly.** In practice, a designer switches on the shared
@@ -2766,7 +2766,7 @@ tuning blocks that were *already* fully defaulted when omitted, before this feat
 `tags: ["player"]` synthesizes `Orbit` from `camera:` (or engine defaults if omitted); `tags:
 ["flycam"]` synthesizes `Flycam` from `flycam:` (or engine defaults if omitted). An explicit
 `camera_mode:` always overrides both. `3rd_person_game_demo` (all three player prefabs) and
-`local_coop_demo`'s room4 pair (`player_p1_split_h`/`player_p2_split_h`) are migrated to the new
+`local_coop_demo`'s `player_male`/`player_female` (rooms 4 and 11) are migrated to the new
 syntax as living proof; every other project and room deliberately keeps the legacy form as the
 compat path's own regression test.
 
@@ -2821,8 +2821,8 @@ or the legacy `camera:`/`flycam:` tag-driven fallback — resolved to when that 
 
 **`seat`** (`SetCameraMode`, and `CameraShake` — see the actions table below) targets one
 local-coop player's camera instead of every active camera. It names the seat the player takes
-(`"p1"` to `"p4"`, see [Players and seats](#players-and-seats)) — `local_coop_demo` room11's
-`player_p1_camera_switch` acts on the player in seat p1, which is exactly what
+(`"p1"` to `"p4"`, see [Players and seats](#players-and-seats)) — `local_coop_demo` room11
+puts its `player_male` prefab in seat p1, so that player is exactly what
 `SetCameraMode(mode: "cinematic_fixed", seat: "p1")` targets:
 
 | `seat` | Behavior |
@@ -2882,8 +2882,10 @@ A scene says how its screen is shared between its players with **one top-level s
 screen_layout: Split(orientation: Vertical),     // one viewport per player
 // screen_layout: Shared(zoom_margin: 6.0),      // one camera follows everyone
 // screen_layout: Single,                        // one camera on the p1 player, on purpose
-entities: [ (id: "player_01", prefab: "player_p1", seat: "p1", ..), (id: "player_02", prefab: "player_p2", seat: "p2", ..) ],
+entities: [ (id: "player_01", prefab: "player_male", seat: "p1", ..), (id: "player_02", prefab: "player_female", seat: "p2", ..) ],
 ```
+
+(The prefab keys in these examples come from `local_coop_demo`. A prefab key is a project-local name: `3rd_person_game_demo` has its own, unrelated `player_male` and `player_female`.)
 
 | Variant | Fields | What it does |
 |---------|--------|--------------|
@@ -2935,20 +2937,20 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 
 > **Dynamic split-screen (`Split(.., dynamic: ..)`) reuses these same two fields** under the names `merged_zoom_margin`/`merged_allow_manual_zoom` — dynamic split spawns its own internal shared camera for its merged state, tuned identically to `zoom_margin`/`allow_manual_zoom` above. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below.
 
-> **The shared camera's tuning comes from the p1 player's prefab.** The player in the lowest seat (p1 in any normal scene) supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Give the player whose prefab you tuned `seat: "p1"`; the order of `entities:` does not matter.
+> **The shared camera's tuning comes from the p1 player's prefab.** The player in the lowest seat (p1 in any normal scene) supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Give the player whose prefab you tuned `seat: "p1"`; the order of `entities:` does not matter. Only seat p1's `camera:` is read; other players' camera blocks are ignored in a `Shared` layout.
 
 **Example** — two-player scene with one shared camera:
 
 ```ron
-// scenes/main.scene.ron
+// local_coop_demo, scenes/main.scene.ron
 screen_layout: Shared(zoom_margin: 6.0),
 // allow_manual_zoom: true  // add inside Shared(..) to let the scroll wheel nudge the auto-zoom
-entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab: "player_p2", ..) ],
+entities: [ (id: "player_01", prefab: "player_male_shared_camera", seat: "p1", ..), (id: "player_02", prefab: "player_female", seat: "p2", ..) ],
 ```
 
 ```ron
-// prefabs/prefabs.ron
-"player_p1": (
+// local_coop_demo, prefabs/prefabs.ron
+"player_male_shared_camera": (
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
@@ -2966,14 +2968,16 @@ entities: [ (id: "player_01", prefab: "player_p1", ..), (id: "player_02", prefab
   ),
 ),
 
-// player_p2 — no `camera` block at all; with a shared camera only player_p1's camera
-// (the player in seat p1) is read.
-"player_p2": (
+// player_female — in a Shared layout only seat p1's `camera:` is read; the other players' camera
+// blocks are ignored. The demo's player_female carries a fixed split camera (used by its split rooms) and
+// that block does nothing here, so one prefab serves both layouts.
+"player_female": (
   kind: Actor,
   model: "character_female",
   display_name: "Player 2",
   components: (
     tags: ["player"],
+    camera_mode: Orbit(( /* the fixed split camera: ignored in a Shared layout */ )),
   ),
 ),
 ```
@@ -3009,14 +3013,14 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 **Example** — two-player scene with a vertical split, both cameras fixed (no manual mouse control):
 
 ```ron
-// scenes/room3.scene.ron
+// local_coop_demo, scenes/room3.scene.ron
 screen_layout: Split(orientation: Vertical),
-entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", prefab: "player_p2_split", ..) ],
+entities: [ (id: "player_01", prefab: "player_male_mana", seat: "p1", ..), (id: "player_02", prefab: "player_female_mana", seat: "p2", ..) ],
 ```
 
 ```ron
-// prefabs/prefabs.ron
-"player_p1_split": (
+// local_coop_demo, prefabs/prefabs.ron
+"player_male_mana": (
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
@@ -3035,9 +3039,9 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
   ),
 ),
 
-// player_p2_split — its OWN camera block fully matters: split-screen spawns one real camera
+// player_female_mana — its OWN camera block fully matters: split-screen spawns one real camera
 // per player from their own config, unlike `Shared`'s single camera.
-"player_p2_split": (
+"player_female_mana": (
   kind: Actor,
   model: "character_female",
   display_name: "Player 2",
@@ -3057,7 +3061,7 @@ entities: [ (id: "player_01", prefab: "player_p1_split", ..), (id: "player_02", 
 ),
 ```
 
-A full working example lives in `assets/projects/local_coop_demo/` — see `prefabs/prefabs.ron` (`player_p1_split`/`player_p2_split`) and `scenes/room3.scene.ron`.
+A full working example lives in `assets/projects/local_coop_demo/` — see `prefabs/prefabs.ron` (`player_male_mana`/`player_female_mana`) and `scenes/room3.scene.ron`.
 
 #### Per-viewport target ring visibility (`own_viewport_only`)
 
@@ -3101,21 +3105,21 @@ read, no warning is logged at runtime, and this is a documented no-op, not a bug
 > seats: a `seats:` entry for a seat a placed player holds, and two `seats:` entries for one seat, are errors
 > (the prefab of an open seat is free to repeat across seats: the check is on the seat, never the prefab).
 
-**Example** — same two-player vertical split as above, with rings restricted to each player's own viewport. Only the scene changes; the prefabs are the same `player_p1_split`/`player_p2_split` as above:
+**Example** — same two-player vertical split as above, with rings restricted to each player's own viewport. Only the scene changes; the prefabs are the same `player_male_mana`/`player_female_mana` as above (`local_coop_demo`):
 
 ```ron
-// scenes/room9.scene.ron
+// local_coop_demo, scenes/room9.scene.ron
 screen_layout: Split(
   orientation: Vertical,
   own_viewport_only: true,  // P1 no longer sees P2's ring, and vice versa
 ),
-entities: [ (id: "player_01", prefab: "player_p1_split", seat: "p1", ..), (id: "player_02", prefab: "player_p2_split", seat: "p2", ..) ],
+entities: [ (id: "player_01", prefab: "player_male_mana", seat: "p1", ..), (id: "player_02", prefab: "player_female_mana", seat: "p2", ..) ],
 ```
 
 A full working example lives in `assets/projects/local_coop_demo/` — see `scenes/room9.scene.ron`
 (it is room3 plus the `own_viewport_only` line). For the same
 `own_viewport_only` setup with a primitive-bodied P2 instead, see `scenes/room10.scene.ron` and
-its `player_p2_primitive_split_ring` prefab.
+its `player_composed_steel` prefab.
 
 ### Dynamic split-screen (`DynamicSplitDef`) ✅
 
@@ -3153,12 +3157,12 @@ screen_layout: Split(
     merged_allow_manual_zoom: false,
   ),
 ),
-entities: [ (id: "player_01", prefab: "player_p1_dynamic", seat: "p1", ..), (id: "player_02", prefab: "player_p2_dynamic", seat: "p2", ..) ],
+entities: [ (id: "player_01", prefab: "player_male_wide_zoom", seat: "p1", ..), (id: "player_02", prefab: "player_female_wide_zoom", seat: "p2", ..) ],
 ```
 
 ```ron
-// prefabs/prefabs.ron  (player_p2_dynamic is the same shape with the arrow-key inputs)
-"player_p1_dynamic": (
+// local_coop_demo, prefabs/prefabs.ron  (player_female_wide_zoom is the same shape with the female model)
+"player_male_wide_zoom": (
   kind: Actor,
   model: "character_male",
   display_name: "Player 1",
@@ -3170,7 +3174,7 @@ entities: [ (id: "player_01", prefab: "player_p1_dynamic", seat: "p1", ..), (id:
       zoom_speed:     0.0,
       orbit_speed:    0.4,
       min_radius:     4.5,
-      max_radius:     18.0,   // the merged camera zooms within min_radius..max_radius
+      max_radius:     15.0,   // the merged camera zooms within min_radius..max_radius (the other demo prefabs use 9)
       orbit_button:   "None",
       character_rotate_button: None,
     ),
@@ -3195,14 +3199,14 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 **Example** — 4-player scene with a grid split, all 4 cameras fixed (no manual mouse control):
 
 ```ron
-// scenes/room6.scene.ron
+// local_coop_demo, scenes/room6.scene.ron
 screen_layout: Split(orientation: Grid),   // the player count is read from the entities, not authored here
-entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... player_02 .. player_04 with seat: "p2" .. "p4" */ ],
+entities: [ (id: "player_01", prefab: "player_male_blue", seat: "p1", ..), /* ... player_02 .. player_04 with seat: "p2" .. "p4" */ ],
 ```
 
 ```ron
-// prefabs/prefabs.ron
-"player_p1_grid": (
+// local_coop_demo, prefabs/prefabs.ron
+"player_male_blue": (
   kind: Actor,
   model: "character_male",
   material: "tint_blue",   // solid-color tint — see `PrefabDef.material` / `AssetCatalog.materials` above
@@ -3221,10 +3225,10 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
   ),
 ),
 
-// player_p3_grid — a THIRD keyboard scheme (IJKL) sharing the same physical keyboard as
-// player_p1_grid's WASD and player_p2_grid's arrow keys. This player's own `camera` block
-// still matters: split-screen spawns one real camera per player from their own config.
-"player_p3_grid": (
+// player_male_green — the prefab of seat p3, whose keys (IJKL, a THIRD keyboard scheme) are in the project's
+// `seat_inputs:`, sharing the same physical keyboard as seat p1's WASD and seat p2's arrow keys. This player's own
+// `camera` block still matters: split-screen spawns one real camera per player from their own config.
+"player_male_green": (
   kind: Actor,
   model: "character_male",
   material: "tint_dark_green",
@@ -3243,10 +3247,10 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
   ),
 ),
 
-// player_p4_grid — a FOURTH scheme using the numeric keypad (`Numpad0`-`Numpad9` — see the
+// player_female_red — the prefab of seat p4, whose keys use a FOURTH scheme on the numeric keypad (`Numpad0`-`Numpad9` — see the
 // "Valid key name strings" table above). Deliberately the lower half of the numpad (5/2/1/3 + 0 + 4), not
 // the more common 8/4/6/2 cluster — 8-and-2-with-5-in-the-middle is uncomfortable to play.
-"player_p4_grid": (
+"player_female_red": (
   kind: Actor,
   model: "character_female",
   material: "tint_red",
@@ -3266,7 +3270,7 @@ entities: [ (id: "player_01", prefab: "player_p1_grid", seat: "p1", ..), /* ... 
 ),
 ```
 
-A full working example (all 4 players, including `player_p2_grid`) lives in `assets/projects/local_coop_demo/` — see `prefabs/prefabs.ron` and `scenes/room6.scene.ron`.
+A full working example (all 4 players, including `player_female_pink`) lives in `assets/projects/local_coop_demo/` — see `prefabs/prefabs.ron` and `scenes/room6.scene.ron`.
 
 ### Local co-op hot join ✅
 
@@ -3288,8 +3292,8 @@ already hold their own seats, so a 2-player scene that wants a 3rd/4th hot-join 
 ```ron
 // scenes/my_scene.scene.ron
 seats: [
-    (seat: "p3", prefab: "player_p3_grid"),
-    (seat: "p4", prefab: "player_p4_grid", spawn_point: "bonus_start"),   // spawn_point: optional, default player_4_start
+    (seat: "p3", prefab: "player_male_green"),
+    (seat: "p4", prefab: "player_female_red", spawn_point: "bonus_start"),   // spawn_point: optional, default player_4_start
 ],
 ```
 
@@ -3305,7 +3309,7 @@ second entry for the same seat) is ignored with a warning. A join into a seat th
 1. Takes the **lowest free open seat**: the lowest seat of `seats:` that no live player and no already-queued player spawn holds. A gap that has an entry is filled before the count grows (scene players in p1 and p3, entries for p2 and p4: a join gives p2). A join never duplicates a seat, and two joins processed in one step never collide.
 2. No-ops with a `warn!` if the scene is not `Grid`-split, if the split cameras are already at `MAX_SPLIT_PLAYERS` (4), or if no open seat is free (the warning says which). A join that arrives while a scene load is pending is dropped quietly (the old scene is on its way out). Emits `coop.player_joined`, `coop.player_joined:p3` and, when nobody can join any more, `coop.lobby_full` (see below).
 3. Resolves the joiner's prefab from the `seats:` entry of that seat. The joiner's spawn id is `{prefab_key}_{counter}` (for example
-   `player_p3_grid_7`) and is only an address: ties between players go by seat first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
+   `player_male_green_7`: the id follows the joiner's prefab key, seat-addressed targeting is the stable address) and is only an address: ties between players go by seat first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
 4. Resolves the joiner's spawn position from the entry's `spawn_point:`, else `spawn_points["player_{N}_start"]`, where `N` is the seat
    number (p1 is `1`, p3 is `3`), matching the `player_1_start"`.."player_4_start"` naming `room6.scene.ron` already
    uses. Falls back to the primary player's current position + a small
