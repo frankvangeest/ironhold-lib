@@ -927,46 +927,70 @@ fn test_every_shared_mouse_disabled_split_camera_also_disables_character_rotate(
     // below. A split prefab with no camera block at all fails too: it would get the engine default
     // (mouse orbit on). `Shared` and `Single` scenes are skipped: they have no per-player viewport.
     // Parses the real RON through the same options the engine's AssetLoader uses.
+    let (catalog, scenes) = load_real_local_coop_scenes();
+    let (violations, split_scenes) = split_camera_violations(&catalog, &scenes);
+
+    // The exact set of Split scenes: a scene that drops or gains a Split layout must change this list on purpose.
+    let expected: std::collections::BTreeSet<String> = ["room3", "room4", "room5", "room6", "room7", "room8", "room9", "room10", "room11"]
+        .iter().map(|s| s.to_string()).collect();
+    let missing: Vec<_> = expected.difference(&split_scenes).collect();
+    let unexpected: Vec<_> = split_scenes.difference(&expected).collect();
+    assert!(
+        missing.is_empty() && unexpected.is_empty(),
+        "the Split(..) scenes of local_coop_demo changed: missing {missing:?}, unexpected {unexpected:?}; \
+         update the expected set in this test if that is intended"
+    );
+    assert!(violations.is_empty(), "split-camera invariant broken:\n{}", violations.join("\n"));
+}
+
+/// The real local_coop_demo prefab catalog and every scene, parsed with the engine's RON options.
+fn load_real_local_coop_scenes() -> (PrefabCatalog, Vec<(String, GameSceneV2)>) {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/projects/local_coop_demo");
     let ron_options = || ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
     let prefabs_text = std::fs::read_to_string(format!("{root}/prefabs/prefabs.ron")).expect("read local_coop_demo/prefabs/prefabs.ron");
     let catalog: PrefabCatalog = ron_options().from_str(&prefabs_text).expect("parse local_coop_demo/prefabs/prefabs.ron");
-
     let mut scene_paths: Vec<_> = std::fs::read_dir(format!("{root}/scenes"))
         .expect("read local_coop_demo/scenes")
         .map(|e| e.expect("scene dir entry").path())
         .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".scene.ron")))
         .collect();
     scene_paths.sort();
-
-    let mut split_scenes_checked = 0;
-    let mut prefabs_checked = 0;
-    let mut violations: Vec<String> = Vec::new();
-    for path in &scene_paths {
-        let scene_name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".scene.ron").to_string();
+    let scenes = scene_paths.iter().map(|path| {
+        let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".scene.ron").to_string();
         let text = std::fs::read_to_string(path).expect("read scene");
-        let scene: GameSceneV2 = ron_options().from_str(&text).unwrap_or_else(|e| panic!("parse scene {scene_name}: {e}"));
+        let scene: GameSceneV2 = ron_options().from_str(&text).unwrap_or_else(|e| panic!("parse scene {name}: {e}"));
+        (name, scene)
+    }).collect();
+    (catalog, scenes)
+}
+
+/// Applies the split-camera rule to every `Split(..)` scene. Returns the violations and the names of the Split scenes checked.
+/// Every `entities:` entry must name an existing prefab (a typo is a violation, not a skip); the ones tagged `player` and every `seats:`
+/// prefab must resolve to the three fields.
+fn split_camera_violations(catalog: &PrefabCatalog, scenes: &[(String, GameSceneV2)]) -> (Vec<String>, std::collections::BTreeSet<String>) {
+    let fix = "a split camera needs orbit_button \"None\", zoom_speed 0 and character_rotate_button None, or one mouse moves every view";
+    let mut violations: Vec<String> = Vec::new();
+    let mut split_scenes = std::collections::BTreeSet::new();
+    for (scene_name, scene) in scenes {
         if !matches!(scene.screen_layout, Some(ScreenLayoutDef::Split { .. })) {
             continue;
         }
-        split_scenes_checked += 1;
-
+        split_scenes.insert(scene_name.clone());
         // (seat label, prefab key) for every player the scene places or opens.
         let mut players: Vec<(String, String)> = Vec::new();
         for e in &scene.entities {
-            let is_player = catalog.prefabs.get(&e.prefab).is_some_and(|p| p.components.tags.iter().any(|t| t == "player"));
-            if is_player {
-                let seat = e.seat.map_or_else(|| "(no seat)".to_string(), |s| s.to_string());
-                players.push((seat, e.prefab.clone()));
+            match catalog.prefabs.get(&e.prefab) {
+                None => violations.push(format!("{scene_name} entity {} prefab {}: the prefab does not exist in prefabs.ron", e.id, e.prefab)),
+                Some(p) if p.components.tags.iter().any(|t| t == "player") => {
+                    players.push((e.seat.map_or_else(|| "(no seat)".to_string(), |s| s.to_string()), e.prefab.clone()));
+                }
+                Some(_) => {}
             }
         }
         for s in &scene.seats {
             players.push((s.seat.to_string(), s.prefab.clone()));
         }
-
         for (seat, key) in players {
-            prefabs_checked += 1;
-            let fix = "a split camera needs orbit_button \"None\", zoom_speed 0 and character_rotate_button None, or one mouse moves every view";
             let Some(prefab) = catalog.prefabs.get(&key) else {
                 violations.push(format!("{scene_name} seat {seat} prefab {key}: the prefab does not exist"));
                 continue;
@@ -985,19 +1009,30 @@ fn test_every_shared_mouse_disabled_split_camera_also_disables_character_rotate(
             }
         }
     }
+    (violations, split_scenes)
+}
+
+/// A typo in an `entities:` prefab key must fail the split-camera rule (the in-memory copy of room4 stands in for a broken scene file).
+#[test]
+fn test_split_camera_rule_fails_on_an_entity_with_an_unknown_prefab() {
+    let (catalog, mut scenes) = load_real_local_coop_scenes();
+    let (clean, _) = split_camera_violations(&catalog, &scenes);
+    assert!(clean.is_empty(), "the real scenes must pass first: {clean:?}");
+    let room4 = scenes.iter_mut().find(|(n, _)| n == "room4").expect("room4 exists");
+    let player = room4.1.entities.iter_mut().find(|e| e.prefab == "player_male").expect("room4 places player_male");
+    player.prefab = "player_mael".to_string();
+    let (violations, _) = split_camera_violations(&catalog, &scenes);
     assert!(
-        split_scenes_checked >= 1 && prefabs_checked >= 1,
-        "no Split(..) scene with a player prefab was found in local_coop_demo ({split_scenes_checked} scenes, {prefabs_checked} prefabs): \
-         did the scene layout or the folder structure change?"
+        violations.iter().any(|v| v.contains("room4") && v.contains("player_mael")),
+        "an unknown prefab key in room4 must be reported by scene and key, got {violations:?}"
     );
-    assert!(violations.is_empty(), "split-camera invariant broken:\n{}", violations.join("\n"));
 }
 
 // ── S1b-1d: gates for merging the local_coop_demo player prefabs ────────────────────────────────
 //
 // `player_male` / `player_female` each stand for several former prefabs. These tests run the REAL
-// prefabs.ron through the engine and pin the three things the merge relies on; each fails when the
-// merge is reverted to the unequal values it replaced (see the plan, planning/features/done/player_seat_s1b1d.md).
+// prefabs.ron through the engine and pin the three things the merge relies on (see the plan,
+// planning/features/player_seat_s1b1d.md).
 
 fn real_local_coop_prefabs() -> PrefabCatalog {
     let text = std::fs::read_to_string(
@@ -1129,9 +1164,11 @@ fn test_gate_g2_camera_form_does_not_change_the_spawned_orbit_state() {
     assert_eq!(spawn(2), authored, "a non-Orbit camera_mode must fall back to the `camera:` block");
 }
 
-/// G3: in a `Shared` scene only the lowest seat's camera tuning is read, so `player_female` (which carries a fixed split camera)
-/// merges the old camera-less seat-2 prefab. Seat p2 is listed FIRST here, so the test also fails if the engine took the first
-/// entity instead of seat p1. The real main and room2 files cannot be loaded headless; their seat-p1 prefab is checked from the RON.
+/// G3: pins the engine rule the `player_female` merge relies on: a `Shared` party camera reads only the lowest seat's tuning, so the
+/// camera block on the merged `player_female` is inert there. Proven here by the party camera taking seat p1's tuning in a synthetic
+/// Shared scene (seat p2 is listed FIRST, so it also fails if the engine took the first entity instead of the lowest seat), plus a RON
+/// check that the real main and room2 put `player_male_shared_camera` in seat p1 (those files cannot be loaded headless). The other
+/// readers of p2's camera block (`transition`, `character_rotate_button`, `label_depth_scale`) were checked by inspection, not here.
 #[test]
 fn test_gate_g3_shared_party_camera_reads_only_seat_p1s_tuning() {
     let mut app = setup_test_app();

@@ -295,7 +295,7 @@ ui: [
 ```
 
 ```ron
-// logic/state_machine.ron: a character-select screen puts the chosen hero into seat p1
+// logic/state_machine.ron (3rd_person_game_demo): a character-select screen puts the chosen hero into seat p1
 Spawn(prefab: "player_male", id: "player_01", spawn_point: "start", seat: "p1")
 // camera actions can target one seat
 CameraShake(duration_secs: 0.4, intensity: 0.15, seat: "p2")
@@ -2937,7 +2937,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 
 > **Dynamic split-screen (`Split(.., dynamic: ..)`) reuses these same two fields** under the names `merged_zoom_margin`/`merged_allow_manual_zoom` — dynamic split spawns its own internal shared camera for its merged state, tuned identically to `zoom_margin`/`allow_manual_zoom` above. See [Dynamic split-screen](#dynamic-split-screen-dynamicsplitdef-) below.
 
-> **The shared camera's tuning comes from the p1 player's prefab.** The player in the lowest seat (p1 in any normal scene) supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Give the player whose prefab you tuned `seat: "p1"`; the order of `entities:` does not matter. Only seat p1's `camera:` is read; other players' camera blocks are ignored in a `Shared` layout.
+> **The shared camera's tuning comes from the p1 player's prefab.** The player in the lowest seat (p1 in any normal scene) supplies the offset, radii and speeds of the shared camera (and of a dynamic split's merged camera). Give the player whose prefab you tuned `seat: "p1"`; the order of `entities:` does not matter. Only seat p1's camera tuning (`camera_mode: Orbit(..)`, else `camera:`) is read; other players' blocks are ignored in a `Shared` layout.
 
 **Example** — two-player scene with one shared camera:
 
@@ -2968,8 +2968,8 @@ entities: [ (id: "player_01", prefab: "player_male_shared_camera", seat: "p1", .
   ),
 ),
 
-// player_female — in a Shared layout only seat p1's `camera:` is read; the other players' camera
-// blocks are ignored. The demo's player_female carries a fixed split camera (used by its split rooms) and
+// player_female — in a Shared layout only seat p1's camera tuning (`camera_mode: Orbit(..)`, else `camera:`)
+// is read; the other players' blocks are ignored. The demo's player_female carries a fixed split camera (used by its split rooms) and
 // that block does nothing here, so one prefab serves both layouts.
 "player_female": (
   kind: Actor,
@@ -3309,7 +3309,7 @@ second entry for the same seat) is ignored with a warning. A join into a seat th
 1. Takes the **lowest free open seat**: the lowest seat of `seats:` that no live player and no already-queued player spawn holds. A gap that has an entry is filled before the count grows (scene players in p1 and p3, entries for p2 and p4: a join gives p2). A join never duplicates a seat, and two joins processed in one step never collide.
 2. No-ops with a `warn!` if the scene is not `Grid`-split, if the split cameras are already at `MAX_SPLIT_PLAYERS` (4), or if no open seat is free (the warning says which). A join that arrives while a scene load is pending is dropped quietly (the old scene is on its way out). Emits `coop.player_joined`, `coop.player_joined:p3` and, when nobody can join any more, `coop.lobby_full` (see below).
 3. Resolves the joiner's prefab from the `seats:` entry of that seat. The joiner's spawn id is `{prefab_key}_{counter}` (for example
-   `player_male_green_7`: the id follows the joiner's prefab key, seat-addressed targeting is the stable address) and is only an address: ties between players go by seat first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
+   `player_male_green_7`: the id follows the joiner's prefab key and changes when the prefab is renamed, so do not address a joiner by it in rules; a seat-based address is planned) and is only an address: ties between players go by seat first ([When two things tie](30_runtime_events_and_logic.md#when-two-things-tie)), so a join prefab's name or the spawn counter never beats an earlier player.
 4. Resolves the joiner's spawn position from the entry's `spawn_point:`, else `spawn_points["player_{N}_start"]`, where `N` is the seat
    number (p1 is `1`, p3 is `3`), matching the `player_1_start"`.."player_4_start"` naming `room6.scene.ron` already
    uses. Falls back to the primary player's current position + a small

@@ -334,7 +334,7 @@
     // ── Player prefabs: naming scheme ────────────────────────────────────────────
     // A player prefab is named `player_<body>[_<what differs>]` and describes a CHARACTER, not a seat.
     //   body   : `male`, `female` (GLB models), `capsule` (primitive body) or `composed` (primitive body with child parts).
-    //   suffix : the one thing that differs from the plain prefab of that body:
+    //   suffix : the most visible difference from the plain prefab of that body; the prefab's own comment lists the rest:
     //            `_mana` a mana pool and an overhead bar, `_blue`/`_pink`/`_green`/`_red` a tint `material:`,
     //            `_wide_zoom` a wider camera `max_radius`, `_shared_camera` the camera tuning a Shared layout reads.
     // The seat is NOT in the prefab. It is written on the scene entity (`seat: "p2"`) and, for a seat that
@@ -495,9 +495,10 @@
     // Male character with the plain fixed split camera and no extras (room4, room11, seat p1). The camera form
     // `camera_mode: Orbit(..)` and the legacy `camera:` block give the same result for a split player (the
     // engine reads `camera_mode` first). The co-op layout is the scene's `screen_layout`, not this prefab.
-    // The 0.5 s `transition` below is only read when `Action::SetCameraMode` switches TO this mode (room11's
-    // "default" restore on seat p1, see room11.scene.ron and logic/state_machine.ron's cam_p1_default); in room4
-    // it is inert. Without it the room11 restore would snap instead of blending.
+    // The 0.5 s `transition` below is read only by `Action::SetCameraMode` when it switches TO this mode
+    // (room11's "default" restore on seat p1, see room11.scene.ron and logic/state_machine.ron's cam_p1_default).
+    // Room4 has no `camera_modes:` registry and binds no cam_p1_* key (those are bound only in room11), so the
+    // transition is inert there. Without it the room11 restore would snap instead of blending.
     // `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p1).
     "player_male": (
       kind: Actor,
@@ -570,13 +571,10 @@
     // it except for the mouse wheel, which clamps a split camera's radius to `max_radius`. Kept separate from
     // `player_male` for that reason. `display_name` shows on the nameplate; it names the seat this demo puts
     // the prefab in (p1).
-    // Stage 5, dynamic split. `min_radius`/`max_radius` here serve two different purposes at
-    // once: the split-mode per-player OrbitCamera never re-derives its radius from these (zoom
-    // is fully disabled — `zoom_speed: 0.0` + `orbit_button: "None"` freeze it at `offset`'s
-    // length), but the MERGED-state PartyOrbitCamera spawned alongside it (see
-    // room5's `screen_layout: Split(.., dynamic: ..)`) genuinely zooms within this range as the players separate, up to
-    // `max_radius` — widened to 15.0 (vs the split pair's 9.0) so the merged camera can pull
-    // back smoothly as players approach `split_distance` before the screen actually splits.
+    // The merged-state party camera spawned alongside the split cameras (see room5's
+    // `screen_layout: Split(.., dynamic: ..)`) zooms within this prefab's radius range as the players
+    // separate, up to `max_radius`: widened to 15.0 (vs 9.0) so the merged camera can pull back smoothly
+    // as the players approach `split_distance` before the screen actually splits.
     "player_male_wide_zoom": (
       kind: Actor,
       model: "character_male",
@@ -710,8 +708,6 @@
       ),
     ),
 
-    // Player 3's character. Its keys (IJKL + U to jump + O to run) belong to seat p3, written in the project's `seat_inputs:`;
-    // U/O sit directly above I/L, keeping the whole scheme one contiguous cluster.
     // Male character with a dark green tint (room6, and room8's open seat p3). The tint matches the seat p3
     // corner-label colour; use it in seat p3 or change `material:`. `display_name` shows on the nameplate; it
     // names the seat this demo puts the prefab in (p3). A hot joiner's entity id follows this key
@@ -745,9 +741,6 @@
       ),
     ),
 
-    // Player 4's character. Its keys (the numpad: 5/2/1/3 + 0 + 4) belong to seat p4, written in the project's `seat_inputs:`; the
-    // LOWER half of the numpad on purpose, not the more common 8/4/6/2 cluster (8-and-2-with-5-in-the-middle was found
-    // uncomfortable to play).
     // Female character with a red tint (room6, and room8's open seat p4). The tint matches the seat p4
     // corner-label colour; use it in seat p4 or change `material:`. `display_name` shows on the nameplate; it
     // names the seat this demo puts the prefab in (p4).
@@ -816,7 +809,7 @@
     // ── Primitive players (player_model_source_unification.md v1 playtest aid) ────────────────
     // `kind: Primitive` player prefabs (room7: a primitive body next to the GLB players), mirroring
     // player_male_mana/player_female_mana's split-screen wiring exactly but with a capsule body instead of a GLB model — the v1 unification's whole
-    // point is that everything below the model-source dispatch (PlayerIndex, material override,
+    // point is that everything below the model-source dispatch (seat/slot identity, material override,
     // StatMap, stat widgets, nameplate) now applies identically to both, which was NOT true
     // before this feature (a primitive player previously got none of those). Distinct
     // `material`/`stat_templates` values from the GLB mana prefabs are deliberate — proves
@@ -1077,7 +1070,7 @@
     // No top-level `material:` here (fixed post-review — alignment-reviewer and wasm-perf-reviewer
     // independently caught the same bug): `apply_material_overrides` walks every `Mesh3d`
     // descendant of the player root, so a `material:` override would have flattened the torso
-    // AND all 3 composed children to one uniform tone, silently defeating the "lighter chrome
+    // AND all 4 composed children (head, visor, two shoulders) to one uniform tone, silently defeating the "lighter chrome
     // head, darker steel shoulders" contrast authored below. The torso's own steel tone lives in
     // `primitive.color` instead, alongside the children's own distinct colors.
     "player_composed_steel": (

@@ -52,12 +52,13 @@
          forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
          jump: "Enter", run: "ShiftRight", strafe_mouse_button: None, gamepad: 2,
          target_next: "KeyM", look_left: "Comma", look_right: "Period"),
-        // p3: the IJKL cluster, U jumps, O runs. Used by room6 and by the hot join in room8 (a joiner reads this entry).
+        // p3: the IJKL cluster, U jumps, O runs (U/O sit directly above I/L, one contiguous cluster). Used by room6 and by the hot join in room8 (a joiner reads this entry).
         (seat: "p3",
          forward: "KeyI", backward: "KeyK", left: "KeyJ", right: "KeyL",
          jump: "KeyU", run: "KeyO", strafe_mouse_button: None,
          target_next: "Semicolon", look_left: "KeyH", look_right: "KeyY"),
-        // p4: the numpad cluster, 0 jumps, 4 runs.
+        // p4: the numpad cluster, 0 jumps, 4 runs: the LOWER half of the numpad on purpose, not the more common
+        // 8/4/6/2 cluster (8-and-2-with-5-in-the-middle was found uncomfortable to play).
         (seat: "p4",
          forward: "Numpad5", backward: "Numpad2", left: "Numpad1", right: "Numpad3",
          jump: "Numpad0", run: "Numpad4", strafe_mouse_button: None,
