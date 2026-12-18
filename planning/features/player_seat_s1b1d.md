@@ -102,10 +102,14 @@ Reviewer-agreed points (architect and UX, no divergence; Frank can overrule): `d
 - [x] Frank's answers: Decisions 1-2 (2026-12-18)
 - [x] `/plan-review` round 1 (architect and UX, cross-read done; revision 1 written)
 - [x] Confirmation review of revision 1 (Ready, 2026-12-18)
-- [ ] Backlog: mark S1b-1d Active; branch `feature/player_seat_s1b1d` from `integration`; log the Design 8 items
-- [ ] Renames, the exact merge and the three gates (G1-G3) with tests; record each gate outcome here
-- [ ] Scene-driven camera-invariant test replaces `checked >= 15`
-- [ ] Comments, hint text and code comments, docs/20, docs/30
+- [x] Backlog: mark S1b-1d Active; branch `feature/player_seat_s1b1d` from `integration`; log the Design 8 items
+- [x] Renames, the exact merge and the three gates (G1-G3) with tests; record each gate outcome here
+  - G1 (transition) PASSED, merged: `test_gate_g1_player_male_blends_back_to_the_fixed_camera_over_half_a_second`; mutation-checked (dropping the `transition:` from `player_male` fails it).
+  - G2 (camera form) PASSED (regression check): `test_gate_g2_camera_form_does_not_change_the_spawned_orbit_state`; mutation-checked (a differing `max_radius` in the `camera:` form fails it).
+  - G3 (`player_p2` in a Shared scene) PASSED, merged into `player_female`: `test_gate_g3_shared_party_camera_reads_only_seat_p1s_tuning`; mutation-checked (seats swapped in the test scene, and main's seat-p1 prefab swapped to `player_female`, both fail it).
+  - Result: 14 player prefabs (17 before); `player_male_blending` / `player_female_no_camera` not needed.
+- [x] Scene-driven camera-invariant test replaces `checked >= 15` (mutation-checked: `orbit_button` removed, a prefab with no camera block, a non-zero `zoom_speed` on a `seats:` prefab each fail it)
+- [x] Comments, hint text and code comments, docs/20, docs/30
 - [ ] Core test loop, `cargo check -p ironhold_cli`, CLI tests, validate all projects (strict clean for local_coop_demo), `ron_lint`, `ron_validation`
 - [ ] Step-4 reviews, WASM dev build, playtest, baseline compare, `/ship-feature` step 10 (step 6 not needed: no schema file changes)
 
