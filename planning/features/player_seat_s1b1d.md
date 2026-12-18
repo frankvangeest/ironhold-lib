@@ -110,7 +110,7 @@ Reviewer-agreed points (architect and UX, no divergence; Frank can overrule): `d
   - Result: 14 player prefabs (17 before); `player_male_blending` / `player_female_no_camera` not needed.
 - [x] Scene-driven camera-invariant test replaces `checked >= 15` (mutation-checked: `orbit_button` removed, a prefab with no camera block, a non-zero `zoom_speed` on a `seats:` prefab each fail it)
 - [x] Comments, hint text and code comments, docs/20, docs/30
-- [ ] Core test loop, `cargo check -p ironhold_cli`, CLI tests, validate all projects (strict clean for local_coop_demo), `ron_lint`, `ron_validation`
+- [x] Core test loop, `cargo check -p ironhold_cli`, CLI tests, validate all projects (strict clean for local_coop_demo), `ron_lint`, `ron_validation`
 - [ ] Step-4 reviews, WASM dev build, playtest, baseline compare, `/ship-feature` step 10 (step 6 not needed: no schema file changes)
 
 ## Open questions
