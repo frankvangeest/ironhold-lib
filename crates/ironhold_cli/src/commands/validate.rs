@@ -483,7 +483,7 @@ const LOOK_BUTTON_VALUES: &[&str] = &["Left", "Right", "Either"];
 /// authored: `camera_mode: Orbit(...)`, and the legacy `components.camera` field it superseded
 /// (`entity_spawner.rs`'s `orbit_state_from_config` reads either one identically via the same
 /// `parse_orbit_button`, and the legacy field is still the ONLY place these values appear in
-/// several shipped projects -- `local_coop_demo` alone authors ~14 `camera:` blocks and zero
+/// several shipped projects -- `local_coop_demo` alone authors ~12 `camera:` blocks and zero
 /// `camera_mode: Orbit(...)` ones, so a `CameraModeDef`-only check would miss the majority of
 /// real authored `orbit_button`/`character_rotate_button` values, system-architect finding).
 fn orbit_config_vocab_problems(cfg: &CameraConfig, context: &str) -> Vec<(String, &'static str)> {
@@ -3648,7 +3648,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
             // vocabulary/key fields as their `camera_mode: Orbit(...)`/`Flycam(...)` successors
             // and are resolved through the exact same runtime parsers (`entity_spawner.rs`'s
             // `orbit_state_from_config`/flycam-spawn sites) -- and are, in practice, the DOMINANT
-            // authoring surface: `local_coop_demo` alone authors ~14 `camera:` blocks and zero
+            // authoring surface: `local_coop_demo` alone authors ~12 `camera:` blocks and zero
             // `camera_mode: Orbit(...)` ones; `camera_modes`/`dynamic_animation_control`/
             // `foliage_demo` all still author `flycam: (...)`, never `camera_mode: Flycam(...)`.
             // A `camera_mode`-only check would miss almost every real shipped occurrence of this

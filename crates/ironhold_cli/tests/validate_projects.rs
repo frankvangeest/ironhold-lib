@@ -35,7 +35,7 @@ fn validate(name: &str) {
 #[test] fn validate_effect_mayhem_demo()   { validate("effect_mayhem_demo"); }
 /// `local_coop_demo` configures four seats once in its project file (`seat_inputs:`) and reuses them in every room:
 /// the explicit negative case proving the seat checks (`seats_share_key`, `duplicate_gamepad`, `seat_unconfigured`) are scoped
-/// per scene (each room's own seats), and that a seat that exists only in another room (p3 and p4 in room3) is not compared.
+/// per scene (each room's own seats), and that a seat that exists only in another room (p3 and p4 in room8) is not compared.
 /// Must still validate clean.
 #[test] fn validate_local_coop_demo()      { validate("local_coop_demo"); }
 #[test] fn validate_camera_modes()             { validate("camera_modes"); }

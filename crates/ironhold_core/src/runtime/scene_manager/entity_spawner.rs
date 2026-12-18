@@ -1364,7 +1364,7 @@ fn spawn_orbit_camera_for_player(
 /// reviews): the split/party paths originally read `player_config.camera` directly, silently
 /// ignoring an authored `camera_mode: Orbit(...)` and falling back to `default_camera_config()`
 /// whenever a migrated prefab dropped its legacy `camera:` block — exactly what
-/// `local_coop_demo`'s `player_p1_split_h`/`player_p2_split_h` (room4) did, regressing their
+/// `local_coop_demo`'s `player_male`/`player_female` (room4) did, regressing their
 /// `orbit_button: "None"`/`zoom_speed: 0.0` split-screen mouse-decoupling.
 fn resolve_orbit_config_for_multiplayer(pc: &PlayerConfig) -> CameraConfig {
     match &pc.camera_mode {

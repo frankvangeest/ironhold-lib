@@ -2437,7 +2437,7 @@ fn valid_camera_mode_vocab_exits_0() {
 
 /// System-architect finding: the legacy `components.camera` field (superseded by, but still
 /// live alongside, `camera_mode: Orbit(...)`) carries the identical `orbit_button` vocabulary and
-/// is in practice the DOMINANT authoring surface (`local_coop_demo` alone authors ~14 `camera:`
+/// is in practice the DOMINANT authoring surface (`local_coop_demo` alone authors ~12 `camera:`
 /// blocks, zero `camera_mode: Orbit(...)` ones) -- a `camera_mode`-only check would have missed
 /// almost every real occurrence of this mistake.
 #[test]
