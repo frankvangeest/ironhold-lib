@@ -148,7 +148,8 @@ camera tuning of the shared and merged cameras still comes from the **first** pl
   explicitly-written count doesn't. `drain_spawn_queue_system`'s `Action::JoinPlayer` branch is now
   the second writer of this resource (alongside `spawn_players_and_camera` at scene load) —
   incrementing it by one per successful hot-join rather than recomputing from a live query is what
-  makes that safe. Layout:
+  makes that safe. A joiner's camera is spawned with the next contiguous slot; `split_viewport_seat_order_system` (`Update`, before `split_screen_viewport_system`, S1b-1c)
+  then re-ranks every split camera's slot, `Camera.order` and `LocalSeat.viewport` by its owner's seat, so the grid reads in seat order. Layout:
   `cols = ceil(sqrt(count))`, `rows = ceil(count / cols)`, cell assigned row-major by `slot.0`
   (`row = slot.0 / cols`, `col = slot.0 % cols`); the last row/column absorbs the remainder on an
   odd window dimension, same pattern as `Vertical`/`Horizontal`. `count == 3` leaves one grid cell

@@ -112,8 +112,8 @@ pub fn unclaimed_gamepad_trigger_system(
     sorted_gamepads.sort_by_key(|(e, _)| e.index());
 
     // A pad is "claimed" if it drives a live player (via that player's resolved `BoundGamepad`),
-    // or is already mid-flight through the deferred spawn queue via an undrained `is_hot_join`
-    // entry's own captured `bound_gamepad` (mirrors the `queued_hot_joins` same-frame double-join
+    // or is already mid-flight through the deferred spawn queue via an undrained hot-join (`SeatFill::Join`)
+    // entry's own captured `bound_gamepad` (mirrors the queued-split-fills same-frame double-join
     // guard `Action::JoinPlayer`'s executor already has). `Entity`-based, not the old positional
     // `HashSet<usize>` derived from live `gamepad_index` values — that set went stale the instant
     // any pad connected/disconnected mid-session (e.g. a hot-leave shifting every remaining pad's
@@ -123,7 +123,7 @@ pub fn unclaimed_gamepad_trigger_system(
         .filter_map(|(bound, _)| bound.0)
         .chain(
             pending_spawns.0.iter()
-                .filter(|q| q.is_hot_join)
+                .filter(|q| q.fill.is_join())
                 .filter_map(|q| q.player_config.as_ref().and_then(|pc| pc.bound_gamepad))
         )
         .collect();
@@ -248,7 +248,7 @@ pub fn gamepad_bind_system(
         .filter_map(|(_, idx, _, bound)| bound.0.map(|pad| (pad, crate::capabilities::player::slot_of(idx))))
         .chain(
             pending_spawns.0.iter()
-                .filter(|q| q.is_hot_join)
+                .filter(|q| q.fill.is_join())
                 .filter_map(|q| q.player_config.as_ref().and_then(|pc| pc.bound_gamepad.map(|pad| (pad, pc.slot))))
         )
         .collect();

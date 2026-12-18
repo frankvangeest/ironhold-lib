@@ -100,7 +100,7 @@ pub enum GameplaySet {
     /// `fsm_interpreter_system` -> `entity_fsm_interpreter_system`.
     Interpret,
     /// `FixedUpdate`: `flush_pending_intent_system` -> `default_panel_actions_system` -> `action_executor_system` -> `apply_sim_clock_system` ->
-    /// `stat_effective_value_system` (2nd instance) -> `stat_threshold_system` -> `drain_spawn_queue_system` -> `clear_tick_payloads_system`.
+    /// `stat_effective_value_system` (2nd instance) -> `stat_threshold_system` -> `drain_spawn_queue_system` -> `reconcile_player_slots_system` -> `clear_tick_payloads_system`.
     /// `Update`: the render-rate tail (the dynamic stat widgets, the particle effects, the pool, decals).
     Execute,
     /// `FixedUpdate`: `npc_hit_relay_system`, `apply_bar_assignments_system`. `Update`: the projections of what `Execute` produced

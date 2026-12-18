@@ -214,6 +214,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::runtime::scene_manager::LoadedKeyBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::SeatInputs>()
+            .init_resource::<crate::runtime::scene_manager::OpenSeats>()
             .init_resource::<crate::runtime::scene_manager::LoadedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>()
             .init_resource::<crate::runtime::scene_manager::PendingJoinGamepad>()
@@ -520,6 +521,8 @@ impl Plugin for GamePlugin {
             // animation_playback_system last; dynamic_split_screen_system after party_camera_follow_system and before
             // split_screen_viewport_system; split_viewport_player_label_update_system and target_hud_update_system after it;
             // fly_camera_system after camera_shake_system; camera_blend_system LAST of the camera systems.
+            // The split cameras take the rank of their owner's seat (S1b-1c), right before the viewport rectangles are computed from the slots.
+            .add_systems(Update, crate::capabilities::camera::split_viewport_seat_order_system.before(split_screen_viewport_system))
             .add_systems(Update, (
                 animation_resolver_system,
                 camera_orbit_system,

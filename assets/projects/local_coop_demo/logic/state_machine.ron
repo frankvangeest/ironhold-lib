@@ -48,7 +48,8 @@
         ( event: "scene.ready:room5", do_actions: [ Log("Local co-op demo room5 ready") ] ),
         ( event: "scene.ready:room6", do_actions: [ Log("Local co-op demo room6 ready") ] ),
         ( event: "scene.ready:room7", do_actions: [ Log("Local co-op demo room7 (primitive players) ready") ] ),
-        ( event: "scene.ready:room8", do_actions: [ Log("Local co-op demo room8 (hot join) ready") ] ),
+        // room8: a variable outlives a scene load (only the target variables are cleared), so the "P3 joined" text of an earlier visit is blanked again.
+        ( event: "scene.ready:room8", do_actions: [ Log("Local co-op demo room8 (hot join) ready"), SetVariable("join_msg", "") ] ),
         // These two were missing (room9 predates this fix; room10 is new) — every other room in
         // this project has its own scene.ready Log rule, so both are added together here.
         ( event: "scene.ready:room9", do_actions: [ Log("Local co-op demo room9 (own-viewport rings) ready") ] ),
@@ -68,9 +69,15 @@
         // Grid-split scene or once MAX_SPLIT_PLAYERS is reached, so this rule is safe to leave
         // active in every scene rather than needing a per-scene `when` guard.
         ( event: "ui.button_pressed:join", do_actions: [ JoinPlayer ] ),
-        // room8: the join that leaves nobody able to join (4 players, or no free join entry) hides the "press to join" prompt. No match in other
-        // scenes is fine (SetUiVisible does nothing for an id that is not loaded).
-        ( event: "coop.lobby_full", do_actions: [ SetUiVisible(id: "join_prompt", visible: false) ] ),
+        // One join key per seat (room8: the digit row): JoinPlayerBySeat fills exactly that open seat, refused with a warning if the scene does not
+        // open it or it is taken. `coop.player_joined:p3` fires when the player exists, after any join into p3 (a `Spawn` into the seat does not raise it).
+        ( event: "ui.button_pressed:join_p3", do_actions: [ JoinPlayerBySeat("p3") ] ),
+        ( event: "ui.button_pressed:join_p4", do_actions: [ JoinPlayerBySeat("p4") ] ),
+        ( event: "coop.player_joined:p3", do_actions: [ SetVariable("join_msg", "P3 joined") ] ),
+        ( event: "coop.player_joined:p4", do_actions: [ SetVariable("join_msg", "P4 joined") ] ),
+        // room8: the join that leaves nobody able to join (4 players, or no free open seat) hides the "press to join" prompt (raised right after
+        // `coop.player_joined`). No match in other scenes is fine (SetUiVisible does nothing for an id that is not loaded).
+        ( event: "coop.lobby_full", do_actions: [ SetUiVisible(id: "join_prompt", visible: false), SetUiVisible(id: "join_by_seat_hint", visible: false) ] ),
         // Portal navigation — either player entering fires the LoadScene reload, which
         // respawns both players from the destination scene's entities: list. If both players
         // enter the same tick, this rule fires twice; the second LoadScene is a harmless no-op

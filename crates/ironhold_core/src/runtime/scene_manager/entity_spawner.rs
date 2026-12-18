@@ -366,7 +366,11 @@ pub fn drain_spawn_queue_system(
     mut active_split_slot_count: ResMut<super::ActiveSplitSlotCount>,
     ring_visibility: Res<super::TargetRingVisibilityMode>,
     loaded_item_catalog: Res<crate::capabilities::inventory::LoadedItemCatalog>,
+    // S1b-1c: `coop.player_joined` and `coop.lobby_full` are written here, once the player exists.
+    mut coop: CoopDrainParams,
 ) {
+    // A player filled an open seat this tick (a hot join or a `Spawn` into it): `coop.lobby_full` is re-evaluated once, after the loop.
+    let mut filled_open_seat = false;
     for _ in 0..SPAWNS_PER_TICK {
         let Some(queued) = pending.0.pop_front() else { break };
         info!(
@@ -377,12 +381,14 @@ pub fn drain_spawn_queue_system(
             queued.transform.translation.z,
         );
 
-        // Player-tagged prefabs spawn a full character. Hot-join (`Action::JoinPlayer`) players
-        // get a camera-less body plus one incremental split camera, growing the existing Grid
-        // layout live; every other player-tagged spawn keeps its own dedicated Orbit-mode camera
-        // via `spawn_player_entity`, unchanged.
+        // Player-tagged prefabs spawn a full character. A seat fill that takes a split viewport (a hot join, or a `Spawn` into an open seat of a Grid
+        // scene) gets a camera-less body plus one incremental split camera, growing the existing Grid layout live; every other player-tagged spawn keeps
+        // its own dedicated Orbit-mode camera via `spawn_player_entity`, unchanged.
         if let Some(player_config) = queued.player_config {
-            if queued.is_hot_join {
+            if coop.open_seats.contains(player_config.slot) {
+                filled_open_seat = true;
+            }
+            if queued.fill.takes_split_viewport() {
                 let player_entity = spawn_player_entity_core(
                     &mut commands,
                     &asset_server,
@@ -394,9 +400,8 @@ pub fn drain_spawn_queue_system(
                     &mut stat_ui_queue,
                     None,
                 );
-                // R2: the camera slot (viewport position, `Camera.order`) is the contiguous count of split cameras so far, NOT the joiner's `PlayerSlot`
-                // (its seat, the lowest free one: authored indices 0 and 2 plus a join give index 1, camera slot 2). Joins drain in FIFO order, so slots stay
-                // contiguous exactly as before.
+                // The camera slot (viewport position, `Camera.order`) is provisional: the next free viewport, never the joiner's `PlayerSlot`.
+                // `split_viewport_seat_order_system` re-ranks every split camera by its owner's seat after the drain, so the final slot can differ.
                 let slot = active_split_slot_count.0.unwrap_or(0);
                 spawn_split_camera_for_player(
                     &mut commands, active_tonemapping.0, &player_config, player_entity, slot,
@@ -404,9 +409,17 @@ pub fn drain_spawn_queue_system(
                 );
                 active_split_slot_count.0 = Some(active_split_slot_count.0.unwrap_or(0) + 1);
                 info!(
-                    "Action::JoinPlayer: spawned {} at camera slot {} (live split slots now {})",
-                    crate::capabilities::player::PlayerSlot(player_config.slot).label(), slot, active_split_slot_count.0.unwrap()
+                    "Split seat fill ({:?}): spawned {} with a provisional camera slot {} (live split slots now {})",
+                    queued.fill, crate::capabilities::player::PlayerSlot(player_config.slot).label(), slot, active_split_slot_count.0.unwrap()
                 );
+                // The player exists now (its entity is spawned; the commands flush before the next system), so the rule can run: the join events are
+                // raised once the player exists. Only a hot join raises them (a `Spawn` into an open seat is a placed fill: the rule that ran it already
+                // knows). A rule can address the joiner through seat-keyed actions (`seat:` on `CameraShake`/`SetCameraMode`); its spawn id
+                // (`{prefab}_{counter}`) and per-player stat keys are not addressable yet. The seat spelling is the RON one (`p3`).
+                if queued.fill.is_join() {
+                    coop.events.write(crate::runtime::messages::GameEvent::Trigger("coop.player_joined".to_string()));
+                    coop.events.write(crate::runtime::messages::GameEvent::Trigger(format!("coop.player_joined:{}", crate::schema::seat::seat_name(player_config.slot))));
+                }
                 continue;
             }
             // This path spawns its own dedicated full-window Orbit-mode camera (see
@@ -484,6 +497,30 @@ pub fn drain_spawn_queue_system(
             });
         }
     }
+    // `coop.lobby_full`, re-evaluated after any fill of an open seat (a hot join or a `Spawn` into it), once per tick and after the
+    // `coop.player_joined` events above, so a rule sees "joined", then "full". Only when no hot join is still waiting in the queue (the last join of a burst
+    // says it), and only when the guard refuses for a REASON that means "full" (the viewport cap or no free open seat): a scene that is not Grid-split was
+    // never joinable, so it is not "full". The slots are already reserved at queue time, so queued joins count as taken.
+    if filled_open_seat && !pending.has_join() {
+        let refusal = super::action_executor::join_check(
+            active_split_slot_count.0,
+            pending.split_fills(),
+            &coop.player_slots,
+            &|slot| coop.open_seats.contains(slot),
+        );
+        if matches!(refusal, Err(super::action_executor::JoinRefusal::ViewportCap | super::action_executor::JoinRefusal::NoFreeEntry)) {
+            coop.events.write(crate::runtime::messages::GameEvent::Trigger("coop.lobby_full".to_string()));
+        }
+    }
+}
+
+/// What `drain_spawn_queue_system` needs for the co-op events (a bundle: the system is near Bevy's 16-parameter ceiling).
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct CoopDrainParams<'w> {
+    /// `coop.player_joined` / `coop.lobby_full`.
+    pub events: MessageWriter<'w, crate::runtime::messages::GameEvent>,
+    pub open_seats: Res<'w, super::OpenSeats>,
+    pub player_slots: Res<'w, crate::capabilities::player::PlayerSlots>,
 }
 
 pub fn animation_policy_loader_system(
@@ -1257,7 +1294,7 @@ fn spawn_player_entity_core(
 /// Spawns one Orbit-mode camera for `player_config`/`player_entity` tagged for split-screen grid
 /// slot `slot` (`SplitViewportSlot(slot)` + `Camera { order: slot, .. }`). Shared by the
 /// static-`Grid`-branch loop in `spawn_players_and_camera` (initial scene load) and by
-/// `drain_spawn_queue_system`'s `is_hot_join` branch (`Action::JoinPlayer`) — the only piece of
+/// `drain_spawn_queue_system`'s split-fill branch (`Action::JoinPlayer`, a `Spawn` into an open seat) — the only piece of
 /// the multi-player spawn logic this feature factors out; nothing else about
 /// `spawn_players_and_camera`'s collection/dispatch changes. See
 /// `planning/features/local_coop_hot_join_leave.md`.

@@ -81,9 +81,10 @@ Do not widen them to the whole project. `warn_duplicate_controller` (`scene_load
 `local_coop_demo` configures four seats once and uses different ones in different rooms (room3 has no p3), and a seat-key versus action-bar-slot-key
 comparison is never fully project-wide (rooms 3, 9 and 10 bind slot `L`, which is p3's `right`, and p3 is never there). A join-only seat is left out
 of `duplicate_gamepad`: a joiner ignores its configured controller. The sibling
-`duplicate_seat` (a `validate` error since S1b-1a; it replaced the strict-only `duplicate_player_index`) is also `entities:`-only
-(two explicit equal `seat:` values) and is deliberately not extended to `join_prefab_keys`: `Action::JoinPlayer` gives a hot-joined player the
-join seat itself, so a join prefab has no seat of its own to collide and checking it would false-positive on prefabs reused across seats.
+`duplicate_seat` (a `validate` error since S1b-1a; it replaced the strict-only `duplicate_player_index`) compares **seats**, never prefabs: two
+explicit equal `seat:` values in `entities:`, and since S1b-1c also an `entities:` seat against a scene `seats:` entry and two `seats:` entries for
+one seat (an open seat starts empty, so a placed player cannot hold it). A prefab reused across several open seats is fine: the check is on the seat
+an entry names, so it cannot false-positive on a shared prefab.
 `missing_seat` (2+ players, one without `seat:`) is the separate check for the seatless case and also counts a seatless `Spawn` of a player prefab.
 
 ## Seats are `SeatRef` and the designer text says "seat p2", never "slot" or a number

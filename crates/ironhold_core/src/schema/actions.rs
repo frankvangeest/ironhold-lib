@@ -501,22 +501,18 @@ pub enum Action {
     /// No-op if no container is open. Only what fits is taken: the rest stays in the container and
     /// `inventory.full:player` is emitted. Emits `container.looted:{entity_id}` once the container is empty.
     TakeAllFromContainer,
-    /// Spawn a new player into an already-`Grid`-split local co-op scene at runtime, growing
-    /// the split-screen camera layout live (up to `MAX_SPLIT_PLAYERS`) — no scene reload,
-    /// existing players/cameras are completely untouched. The joiner's prefab is resolved from
-    /// the scene's `join_prefab_keys[next_slot]` (0-based, `next_slot` is the absolute slot
-    /// number — same numbering as `PlayerSlot`); its spawn position from
-    /// `spawn_points["player_{next_slot + 1}_start"]` (1-based, matching every other
-    /// `player_N_start` key in this project — falling back to the primary player's current
-    /// position plus a small offset if that key is absent). No-ops with a `warn!` if the scene
-    /// isn't currently `Grid`-split, is already at `MAX_SPLIT_PLAYERS`, or has no
-    /// `join_prefab_keys` entry for the next slot. Emits `coop.lobby_full` when the join brings
-    /// the count to the cap.
-    /// Typically bound via `scene_key_bindings: {"KeyG": "join"}` (avoid a key any join-target
-    /// prefab's own `inputs:` already binds — see the docs) and a rule
-    /// `ui.button_pressed:join -> Action::JoinPlayer`. See
-    /// `planning/features/local_coop_hot_join_leave.md`.
+    /// Fill the **lowest free open seat** of the current scene (its `seats:` list) with a new player at runtime, growing the
+    /// `Grid` split-screen layout live (up to `MAX_SPLIT_PLAYERS`) -- no scene reload, existing players and cameras untouched. The prefab
+    /// and spawn point come from the seat's `seats:` entry (spawn point default `player_{n}_start`, falling back to the primary player's
+    /// position plus a small offset). Refused with a `warn!` when the scene is not `Grid`-split, is at `MAX_SPLIT_PLAYERS` or has no free
+    /// open seat. The joiner binds only the pad that pressed the join button (a keyboard join binds none). Emits `coop.player_joined` and
+    /// `coop.player_joined:p3` when the player exists, then `coop.lobby_full` when no open seat is left.
+    /// Typically bound via `scene_key_bindings: {"KeyG": "join"}` (avoid a key the joining seat's own `seat_inputs:` entry binds) and a
+    /// rule `ui.button_pressed:join -> Action::JoinPlayer`. See `planning/features/done/player_seat_s1b1c.md`.
     JoinPlayer,
+    /// Like `JoinPlayer`, but fills the named open seat: `JoinPlayerBySeat("p3")`. Refused with a `warn!` (no event) when the seat is not
+    /// open in this scene or is already taken; the other refusals are the same as for `JoinPlayer`.
+    JoinPlayerBySeat(crate::schema::seat::SeatRef),
     /// Hold the simulation (`planning/features/real_pause.md`): freezes `Time<Virtual>` (so physics, NPCs,
     /// the player, motion, particles, timers and animations stop) and gates edge-triggered input
     /// (interact, loot, targeting, action bar, first-person/flycam look). The UI, the interpreters and
@@ -600,7 +596,7 @@ impl Action {
             | Action::SellItem { .. } | Action::DestroyItem { .. }
             | Action::AssignBarSlot { .. } | Action::ClearBarSlot { .. }
             | Action::OpenContainer(_) | Action::CloseContainer | Action::TakeAllFromContainer
-            | Action::ToggleOwnNameplate | Action::JoinPlayer
+            | Action::ToggleOwnNameplate | Action::JoinPlayer | Action::JoinPlayerBySeat(_)
             | Action::SignIn | Action::SignOut | Action::SubmitScore { .. } | Action::FetchLeaderboard { .. }
             | Action::ListLobbies | Action::CreateLobby { .. } | Action::JoinLobby { .. } | Action::LeaveLobby
             | Action::StartLobby => false,
@@ -616,6 +612,50 @@ fn default_leaderboard_count() -> u32 { crate::schema::backend::MAX_LEADERBOARD_
 #[cfg(test)]
 mod tests {
     use super::Action;
+    use crate::schema::seat::SeatRef;
+
+    fn parse<T: serde::de::DeserializeOwned>(text: &str) -> T {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(text)
+            .unwrap_or_else(|e| panic!("parse: {e}"))
+    }
+
+    fn by_seat(n: u32) -> Action {
+        Action::JoinPlayerBySeat(SeatRef::from_index(n).unwrap())
+    }
+
+    /// `JoinPlayerBySeat("p3")` is a plain tuple variant: it parses on its own and inside every file kind that embeds `Action` (S1b-1c). `JoinPlayer`
+    /// stays a unit action.
+    #[test]
+    fn join_player_by_seat_round_trips_in_all_five_file_kinds() {
+        use crate::schema::{dialogue::DialogueDef, items::ItemCatalog, project::StateMachineAsset, GameSceneV2};
+        assert_eq!(parse::<Action>("JoinPlayerBySeat(\"p3\")"), by_seat(2));
+        assert_eq!(parse::<Action>("JoinPlayer"), Action::JoinPlayer);
+        let fsm: StateMachineAsset = parse(
+            "(schema_version: 3, initial_state: \"a\", states: [(name: \"a\", entry_actions: [JoinPlayerBySeat(\"p3\")], on: [(event: \"x\", do_actions: [JoinPlayerBySeat(\"p4\")])])], global_on: [(event: \"y\", do_actions: [JoinPlayerBySeat(\"p2\")])])",
+        );
+        assert_eq!(fsm.states[0].entry_actions, vec![by_seat(2)]);
+        assert_eq!(fsm.states[0].on[0].do_actions, vec![by_seat(3)]);
+        assert_eq!(fsm.global_on[0].do_actions, vec![by_seat(1)], "a behavior file is the same StateMachineAsset type");
+        let dialogue: DialogueDef = parse(
+            "(schema_version: 1, nodes: [(id: \"n\", speaker: \"s\", body: \"t\", choices: [(label: \"l\", do_actions: [JoinPlayerBySeat(\"p3\")])])])",
+        );
+        assert_eq!(dialogue.nodes[0].choices[0].do_actions, vec![by_seat(2)]);
+        let items: ItemCatalog = parse(
+            "(schema_version: 1, items: {\"i\": (display_name: \"I\", use: (do_actions: [JoinPlayerBySeat(\"p3\")]))})",
+        );
+        assert_eq!(items.items["i"].use_def.as_ref().unwrap().do_actions, vec![by_seat(2)]);
+        let scene: GameSceneV2 = parse(
+            "(schema_version: 2, ui: [ActionBar((id: \"b\", slots: [(key: \"1\", do_actions: [JoinPlayerBySeat(\"p3\")])]))])",
+        );
+        let bar = crate::schema::scene_v2::walk_ui_nodes(&scene.ui)
+            .find_map(|n| match n { crate::schema::scene_v2::UiNodeDef::ActionBar(b) => Some(b), _ => None })
+            .expect("bar");
+        assert_eq!(bar.slots[0].do_actions, vec![by_seat(2)]);
+        let err = ron::Options::default().from_str::<Action>("JoinPlayerBySeat(\"p5\")").unwrap_err().to_string();
+        assert!(err.contains("unknown seat \"p5\"; write \"p1\" to \"p4\""), "a seat beyond p4 is a parse error naming it and the fix: {err}");
+    }
 
     #[test]
     fn is_presentation_only_pins_the_current_classification() {

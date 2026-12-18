@@ -733,7 +733,7 @@ fn a_gamepad_on_a_join_only_seat_is_a_strict_warning_not_a_duplicate() {
 {stdout}");
     let (code, stdout) = validate_strict("gamepad_on_join_only_seat");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("gamepad_on_join_only_seat") && stdout.contains("seat p2 only fills by joining") && stdout.contains("gamepad: 1"), "{stdout}");
+    assert!(stdout.contains("seat p2 only fills by joining") && stdout.contains("gamepad: 1"), "{stdout}");
 }
 
 /// S1b-1a seat identity checks. Each check has one failing fixture and one passing fixture. `duplicate_seat` and `missing_seat` are hard errors (exit 1
@@ -1391,12 +1391,12 @@ fn label_depth_scale_flycam_with_player_no_warn_exits_0() {
     assert_eq!(code, 0, "expected exit 0 (flycam suppresses player camera), got {code}:\n{stdout}");
 }
 
-/// `join_prefab_keys` (local-coop character-select variants) are player-tagged prefabs reachable
+/// The prefabs of a scene's open seats (`seats:`, the hot-join characters) are player-tagged prefabs reachable
 /// independently of `scene.entities` — omitting them from the union would narrow the band and
 /// risk a false positive.
 #[test]
-fn label_depth_scale_join_prefab_keys_union_strict_exits_1() {
-    let (code, stdout) = validate_strict("label_depth_scale_join_prefab_keys_union");
+fn label_depth_scale_open_seats_union_strict_exits_1() {
+    let (code, stdout) = validate_strict("label_depth_scale_open_seats_union");
     assert_eq!(code, 1, "expected exit 1, got {code}");
     assert!(
         stdout.contains("reference_distance") && stdout.contains("500"),
@@ -2085,62 +2085,129 @@ fn dialogue_stat_at_least_unresolved_stat_key_exits_1() {
     );
 }
 
-/// `Action::JoinPlayer` derives `player_{slot + 1}_start` from the scene's own `join_prefab_keys`
-/// slot index and looks it up in the SAME scene's `spawn_points`, with no runtime `warn!` at all
-/// on a miss -- it silently falls back to spawning next to the primary player instead.
+/// An open seat appears at its `spawn_point:` (default `player_{n}_start`) of the SAME scene's `spawn_points`; a join into a scene without it silently
+/// spawns next to the primary player, so `open_seat_spawn_point_missing` is an error.
 #[test]
-fn join_player_missing_spawn_point_exits_1() {
+fn an_open_seat_without_its_spawn_point_exits_1() {
     let (code, stdout) = validate("bad_join_player_spawn_point");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
     assert!(
-        stdout.contains("player_2_start") && stdout.contains("join_prefab_keys[1]"),
-        "expected the missing player_2_start spawn point in output:\n{stdout}"
+        stdout.contains("scene \"main\": open seat p3 appears at spawn point \"player_3_start\", which this scene's spawn_points does not define, so the joiner would appear next to player 1. Add the spawn point, or name another one with spawn_point:"),
+        "{stdout}"
     );
 }
 
-/// Positive control for the check above -- a `join_prefab_keys` slot with a matching
-/// `player_{N}_start` spawn point must not false-positive.
+/// Positive control for the check above -- an open seat with a matching `player_{N}_start` spawn point, and one that names its spawn point.
 #[test]
-fn valid_join_player_spawn_point_exits_0() {
+fn valid_open_seat_spawn_points_exit_0() {
     let (code, stdout) = validate("valid_join_player_spawn_point");
     assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
+    let (code, stdout) = validate("open_seat_named_spawn_point");
+    assert_eq!(code, 0, "a spawn_point: that exists is fine:\n{stdout}");
+    let (code, stdout) = validate("bad_open_seat_named_spawn_point");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("open seat p3 appears at spawn point \"bonus_start\""), "the written name is the one checked, not the default:\n{stdout}");
 }
 
-/// Debug-detective finding: a `join_prefab_keys` slot at or beyond `MAX_SPLIT_PLAYERS` can never
-/// actually be hot-joined into (the executor bails on `next_slot >= MAX_SPLIT_PLAYERS` before
-/// ever reading the slot), so it must be reported as its own `unreachable_join_slot` mistake --
-/// NOT as a missing `player_5_start` spawn point, which would be a false positive telling a
-/// designer to add a spawn point that would still do nothing.
+/// `SeatRef` cannot name a seat beyond p4, so an entry for p5 is a scene parse error naming the seat (it replaced the old "slot beyond
+/// MAX_SPLIT_PLAYERS" check).
 #[test]
-fn join_prefab_keys_slot_beyond_max_split_players_exits_1() {
-    let (code, stdout) = validate("bad_join_prefab_keys_beyond_max_split_players");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+fn an_open_seat_beyond_p4_is_a_parse_error() {
+    let (code, stdout) = validate("bad_open_seat_beyond_p4");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("line 19, col 21: unknown seat \"p5\"; write \"p1\" to \"p4\""), "the parse error names the seat and the fix:\n{stdout}");
+    assert!(!stdout.contains("player_5_start"), "no spawn point is demanded for a seat that cannot exist:\n{stdout}");
+}
+
+/// An open seat whose prefab doesn't exist can never be joined, so the missing-prefab error must be the ONLY error -- not paired with a second, false
+/// spawn point complaint about a seat nobody could reach anyway.
+#[test]
+fn an_open_seat_with_a_missing_prefab_does_not_also_demand_a_spawn_point_exits_1() {
+    let (code, stdout) = validate("bad_open_seat_missing_prefab");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
     assert!(
-        stdout.contains("join_prefab_keys[4]") && stdout.contains("beyond MAX_SPLIT_PLAYERS"),
-        "expected the unreachable-slot message in output:\n{stdout}"
+        stdout.contains("scene \"main\": open seat p3 names prefab \"typo_prefab\", which is not in the prefab catalog, so nobody can join there. Fix the prefab name in seats:"),
+        "{stdout}"
     );
+    assert!(!stdout.contains("spawn_points does not define"), "{stdout}");
+}
+
+/// `open_seat_prefab_not_player`: an open seat names a prefab without `tags: ["player"]`, or a primitive-shaped one (a hot join is GLB-only).
+#[test]
+fn an_open_seat_prefab_that_is_not_a_joinable_player_exits_1() {
+    let (code, stdout) = validate("bad_open_seat_prefab_not_player");
+    assert_eq!(code, 1, "{stdout}");
     assert!(
-        !stdout.contains("player_5_start"),
-        "must not also demand a spawn point for a slot that can never be reached:\n{stdout}"
+        stdout.contains("scene \"main\": open seat p3 names prefab \"coop_prop\", which has no `tags: [\"player\"]`, so a hot join there is refused. Point seats: at a player prefab"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("spawn_points does not define"), "the spawn point check is gated behind the prefab checks:\n{stdout}");
+    let (code, stdout) = validate("bad_open_seat_primitive_prefab");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("open seat p3 names prefab \"coop_player_b\", which is primitive-shaped (kind: Primitive); a hot join supports GLB (Actor-kind) players only. Use a GLB player prefab for seat p3"), "{stdout}");
+}
+
+/// `duplicate_seat`, open-seat half: a `seats:` entry for a seat a placed player holds, and two `seats:` entries for one seat.
+#[test]
+fn a_seats_entry_for_a_held_or_repeated_seat_is_a_duplicate_seat_error() {
+    let (code, stdout) = validate("bad_open_seat_held_by_entity");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("seat p2 is filled twice in scene \"main\" (entity player_02 and an open seat entry in seats:); an open seat starts empty, so a placed player cannot sit in it. Remove the seats: entry, or give entity player_02 another seat:"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate("bad_open_seat_twice");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("seat p3 is filled twice in scene \"main\" (two open seat entries in seats:); the second one can never be used. Remove one of them, or give it another seat:"),
+        "{stdout}"
     );
 }
 
-/// Debug-detective finding: a `join_prefab_keys` entry whose prefab key doesn't exist at all
-/// can never be hot-joined into either (the executor `continue`s before ever deriving a spawn
-/// point), so the pre-existing `missing_reference` error must be the ONLY error -- not paired
-/// with a second, false `no spawn_points entry` complaint about a slot nobody could reach anyway.
+/// `join_seat_not_open`: `JoinPlayerBySeat("p4")` where no scene opens p4 is always refused: an error that names the seat and the fix.
 #[test]
-fn join_prefab_keys_missing_prefab_does_not_also_demand_spawn_point_exits_1() {
-    let (code, stdout) = validate("bad_join_prefab_keys_missing_prefab");
-    assert_eq!(code, 1, "expected exit 1, got {code}");
+fn a_join_by_seat_for_a_seat_no_scene_opens_is_an_error() {
+    let (code, stdout) = validate("bad_join_seat_not_open");
+    assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("typo_prefab") && stdout.contains("not found in prefabs.ron"),
-        "expected the missing-prefab error in output:\n{stdout}"
+        stdout.contains("JoinPlayerBySeat(\"p4\") names seat p4, but no scene in this project opens it (no usable seats: entry for p4: a seat a placed player holds is not open), so the join is always refused. Add a seats: entry for p4 to the scene that should open it, or fix the seat"),
+        "{stdout}"
     );
+    let (code, stdout) = validate_strict("join_by_seat_valid");
+    assert_eq!(code, 0, "the passing twin opens p3 and joins p3:\n{stdout}");
+}
+
+/// `join_seat_not_open_here` (strict): the scene's own key binding triggers `JoinPlayerBySeat("p4")`, but this scene opens only p3 (another scene opens
+/// p4, so it is not the project-wide error).
+#[test]
+fn a_scene_triggering_a_join_for_a_seat_it_does_not_open_is_a_strict_warning() {
+    let (code, stdout) = validate("join_seat_not_open_here");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("join_seat_not_open_here");
+    assert_eq!(code, 1, "{stdout}");
     assert!(
-        !stdout.contains("spawn_points entry"),
-        "must not also demand a spawn point for a slot whose prefab doesn't even exist:\n{stdout}"
+        stdout.contains("scene \"main\" triggers JoinPlayerBySeat(\"p4\"), but this scene does not open seat p4 (no seats: entry for p4), so the join is refused here. Add a seats: entry for p4 to this scene, or trigger the join from a scene that opens it"),
+        "{stdout}"
     );
+    assert!(!stdout.contains("scene \"other\" triggers"), "{stdout}");
+}
+
+/// `open_seat_no_join_action` (strict): nothing in the project runs a join for the open seat. The message says "no join action found", with the note
+/// that an `EmitEvent` chain is not followed.
+#[test]
+fn an_open_seat_nothing_can_join_is_a_strict_warning() {
+    let (code, stdout) = validate("open_seat_no_join_action");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("open_seat_no_join_action");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 has no join action: no JoinPlayer and no JoinPlayerBySeat for it was found anywhere in the project's actions (state machine, behaviors, dialogues, items and action bar slots; the trigger is not checked and an EmitEvent chain is not followed), so nobody can fill it. Add a rule that runs JoinPlayer, or JoinPlayerBySeat(\"p3\")"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("unreachable"), "never claims the seat is unreachable:\n{stdout}");
+    // The action may sit in any of the five file kinds; here an action bar slot of the scene runs it.
+    let (code, stdout) = validate_strict("open_seat_join_in_action_bar");
+    assert_eq!(code, 0, "a JoinPlayerBySeat in an action bar slot counts:\n{stdout}");
 }
 
 /// `ItemDef.icon_sheet` is an `AssetCatalog.textures` key sitting in the same loop the
@@ -2621,14 +2688,14 @@ fn a_gamepad_number_above_the_seat_count_is_a_strict_warning() {
     assert!(stdout.contains("gamepad_number_above_seats") && stdout.contains("gamepad: 5 is above the number of seats (4)"), "{stdout}");
 }
 
-/// `join_key_collides_with_seat` (strict): the key whose trigger runs JoinPlayer is also a key of a joining seat. The passing twin moves the seat's key.
+/// `join_key_collides_with_seat` (strict): the key whose trigger runs JoinPlayer (any open seat) or JoinPlayerBySeat (exactly that seat) is also a key of a
+/// joining seat. The passing twin moves the seat's key.
 #[test]
 fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
     let (code, stdout) = validate_strict("join_key_collides_with_seat");
     assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("join_key_collides_with_seat")
-            && stdout.contains("key KeyJ runs JoinPlayer in scene \"main\" and is also a key of seat p3 (left)")
+        stdout.contains("key KeyJ runs JoinPlayer in scene \"main\" and is also a key of seat p3 (left)")
             && stdout.contains("pressing it moves p3's player and joins again"),
         "{stdout}"
     );
@@ -2637,6 +2704,14 @@ fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
         let (code, stdout) = validate_strict(clean);
         assert_eq!(code, 0, "{clean}:\n{stdout}");
     }
+    // A per-seat join is exact: JoinPlayerBySeat("p3") on the key seat p3 uses collides; the same rule on a key only seat p4 uses does not name a join.
+    let (code, stdout) = validate_strict("join_key_by_seat_collides");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("key KeyJ runs JoinPlayerBySeat(\"p3\") in scene \"main\" and is also a key of seat p3 (left)"), "{stdout}");
+    let (code, stdout) = validate_strict("join_key_by_seat_other_seat");
+    assert_eq!(code, 1, "the key still moves seat p4: a plain key collision:\n{stdout}");
+    assert!(!stdout.contains("runs JoinPlayerBySeat"), "the join key is p3's, seat p4's key is not a join collision:\n{stdout}");
+    assert!(stdout.contains("seat p4") && stdout.contains("press does both"), "{stdout}");
 }
 
 /// `components.controls` / `target_range` on a prefab that is not a player (strict); on a player they are fine.
@@ -2724,6 +2799,80 @@ fn query_bindings_shows_the_seats_the_project_uses_and_marks_a_seat_without_an_e
     assert_eq!(arr.len(), 2);
     assert_eq!((arr[0]["seat"].as_str(), arr[0]["has_entry"].as_bool()), (Some("p1"), Some(true)));
     assert_eq!((arr[1]["seat"].as_str(), arr[1]["has_entry"].as_bool()), (Some("p2"), Some(false)));
+}
+
+/// `seat_gap` counts a scene's open seats as filled: players in p1 and p2 plus an open p4 leave p3 empty (the joiner would land in a later quadrant),
+/// while an open p3 right after p2 is no gap.
+#[test]
+fn an_open_seat_after_a_gap_is_a_seat_gap_warning() {
+    let (code, stdout) = validate_strict("seat_gap_open_seat");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\" fills seat p4 but leaves p3 empty; the viewports stay next to each other, so the viewport of the seat p4 player is labelled P4; seat p3 has no seats: entry, so nobody can join it later either. Fill the gap, open it in seats:, or move the player down"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("later quadrant"), "the gap cannot be joined later: no such claim:\n{stdout}");
+    let (code, stdout) = validate_strict("join_only_seat_valid");
+    assert_eq!(code, 0, "an open p3 right after p2 is no gap and the fixture is otherwise clean:\n{stdout}");
+}
+
+/// `ironhold query actions` lists `JoinPlayerBySeat` next to `JoinPlayer`.
+#[test]
+fn query_actions_lists_join_player_by_seat() {
+    let out = ironhold().args(["query", "actions"]).arg(fixture("join_by_seat_valid")).output().expect("run ironhold");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("JoinPlayerBySeat"), "{stdout}");
+}
+
+/// The open-seat problems come from core's `check_open_seats`, the function the scene load warns from: a prefab whose model is not in the asset catalog,
+/// and a prefab tagged both player and flycam, are dropped at runtime and reported here.
+#[test]
+fn an_open_seat_prefab_with_a_missing_model_or_a_flycam_tag_exits_1() {
+    let (code, stdout) = validate("bad_open_seat_model_missing");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 names prefab \"coop_player_c\" whose model \"gone_model\" is not in the asset catalog, so nobody can join there. Fix the model key of the prefab"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate("bad_open_seat_flycam_prefab");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 names prefab \"coop_player_c\", which is tagged both player and flycam (it spawns as a flycam, not a player), so a hot join there is refused. Use a plain player prefab for seat p3"),
+        "{stdout}"
+    );
+}
+
+/// A seat that is both placed and listed is not open: `JoinPlayerBySeat` for it is `join_seat_not_open` (next to the `duplicate_seat` of the entry).
+#[test]
+fn a_join_by_seat_for_a_seat_a_placed_player_holds_is_join_seat_not_open() {
+    let (code, stdout) = validate("bad_join_seat_held_and_listed");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("JoinPlayerBySeat(\"p2\") names seat p2, but no scene in this project opens it (no usable seats: entry for p2: a seat a placed player holds is not open), so the join is always refused."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("seat p2 is filled twice in scene \"main\" (entity player_02 and an open seat entry in seats:)"), "{stdout}");
+}
+
+/// `coop_player_joined_unknown_seat` (strict): a `coop.player_joined:<suffix>` binding must name a seat (`p1` to `p4`) that some scene opens in `seats:`;
+/// the bare `coop.player_joined` is always fine.
+#[test]
+fn a_player_joined_binding_for_an_unknown_or_unopened_seat_is_a_strict_warning() {
+    let (code, stdout) = validate("coop_player_joined_bad_suffix");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("coop_player_joined_bad_suffix");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("binding \"coop.player_joined:3\": \"3\" is not a seat, so the event never fires. Name a seat exactly as in seats: (\"p1\" to \"p4\"), e.g. \"coop.player_joined:p3\""),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("binding \"coop.player_joined:p4\": no scene in this project opens seat p4 in seats:, so nobody ever joins it and the event never fires. Add a seats: entry for p4, or bind the seat a scene opens"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("coop_player_joined_valid");
+    assert_eq!(code, 0, "p3 is opened by the scene and the bare event is always fine:\n{stdout}");
 }
 
 // ── input_strafe_bindings.md: `InputMap` key diagnostics ─────────────────────────────────────
@@ -3261,10 +3410,13 @@ fn valid_screen_layouts_exit_0_even_strict() {
 }
 
 #[test]
-fn join_prefab_keys_without_grid_layout_exits_1() {
-    let (code, stdout) = validate("bad_join_prefab_keys_without_grid");
+fn open_seats_without_a_grid_layout_exit_1() {
+    let (code, stdout) = validate("bad_open_seat_needs_grid");
     assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
-    assert!(stdout.contains("no `screen_layout: Split(orientation: Grid, ..)`"), "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 can never be joined: a hot join needs screen_layout: Split(orientation: Grid) and this scene has none. Add the Grid layout, or remove the seats: entries"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -3302,29 +3454,35 @@ fn screen_layout_typos_are_scene_parse_errors() {
 }
 
 #[test]
-fn join_prefab_keys_need_two_placed_players_in_a_grid_layout() {
+fn open_seats_need_two_placed_players_in_a_grid_layout() {
     // Grid layout, but the scene places 0 or 1 players: the runtime resets the split resources below 2 placed players, so no
     // join can ever happen.
     for fixture in ["bad_join_grid_zero_players", "bad_join_grid_one_player"] {
         let (code, stdout) = validate(fixture);
         assert_eq!(code, 1, "{fixture}: expected exit 1, got {code}:\n{stdout}");
-        assert!(stdout.contains("the scene places fewer than 2 players"), "{fixture}:\n{stdout}");
-        assert!(stdout.contains("start with 2 or more placed players"), "{fixture}: says what a hot join needs:\n{stdout}");
+        assert!(
+            stdout.contains("scene \"main\": open seat p3 can never be joined: a hot join needs screen_layout: Split(orientation: Grid) and at least 2 players placed in entities: (this scene places")
+                && stdout.contains("Place a second player, or remove the seats: entries"),
+            "{fixture}: says what a hot join needs and the fix:\n{stdout}"
+        );
     }
     // A flycam entity suppresses every player camera, so a join cannot happen there either.
     let (code, stdout) = validate("bad_join_grid_with_flycam");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("a flycam entity suppresses every player camera"), "{stdout}");
+    assert!(
+        stdout.contains("scene \"main\": open seat p3 can never be joined: this scene has a flycam entity, and a hot join needs player cameras. Remove the flycam, or remove the seats: entries"),
+        "{stdout}"
+    );
 }
 
 #[test]
-fn join_prefab_keys_with_two_placed_players_in_a_grid_layout_is_joinable() {
+fn open_seats_with_two_placed_players_in_a_grid_layout_are_joinable() {
     // Positive control: 2 placed players, Grid, a valid join prefab and its spawn point.
     let (code, stdout) = validate("valid_join_player_spawn_point");
     assert_eq!(code, 0, "{stdout}");
-    // A join list with only `None` entries is no join list at all (`any(is_some)`, not `!is_empty()`).
-    let (code, stdout) = validate("join_prefab_keys_all_none");
-    assert_eq!(code, 0, "a [None, None] list on a Vertical split is fine:\n{stdout}");
+    // No open seats at all: a Vertical split is fine.
+    let (code, stdout) = validate("open_seats_empty");
+    assert_eq!(code, 0, "an empty seats: list on a Vertical split is fine:\n{stdout}");
 }
 
 #[test]
@@ -3349,7 +3507,7 @@ fn a_single_layout_on_one_player_gives_no_strict_warning_but_split_does() {
     assert!(!stdout.contains("fewer than 2 players"), "Single is fine on any scene:\n{stdout}");
     // The same advice differs when join keys are present.
     let (_, stdout) = validate_strict("bad_join_grid_one_player");
-    assert!(stdout.contains("join_prefab_keys need 2 placed players"), "no `use Single` advice next to join keys:\n{stdout}");
+    assert!(stdout.contains("open seats (seats:) need 2 placed players"), "no `use Single` advice next to open seats:\n{stdout}");
     assert!(!stdout.contains("use `Single` or remove the field"), "{stdout}");
 }
 

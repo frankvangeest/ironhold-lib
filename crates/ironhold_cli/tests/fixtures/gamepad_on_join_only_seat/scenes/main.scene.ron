@@ -17,6 +17,6 @@
         ),
     ],
     spawn_points: {"player_2_start": (4.0, 0.0, 0.0)},
-    join_prefab_keys: [None, "test_player_join"],
+    seats: [(seat: "p2", prefab: "test_player_join")],
     ui: [],
 )

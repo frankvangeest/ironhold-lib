@@ -16,10 +16,10 @@
             transform: (translation: (2.0, 0.0, 0.0)),
         ),
     ],
-    join_prefab_keys: [None, "coop_player_b"],
+    seats: [(seat: "p3", prefab: "coop_player_b")],
     spawn_points: {
         "player_1_start": (0.0, 0.0, 0.0),
-        "player_2_start": (2.0, 0.0, 0.0),
+        "player_3_start": (6.0, 0.0, 0.0),
     },
     ui: [],
 )

@@ -1,0 +1,6 @@
+(
+    schema_version: 1,
+    models: {
+        "hero_model": (path: "shared/models/characters/character-male-01.glb#Scene0"),
+    },
+)

@@ -65,7 +65,7 @@ fn test_camera_config() -> CameraConfig {
 }
 
 /// Builds a minimal but fully-valid `PlayerConfig` for hand-constructing a `QueuedSpawn` — only
-/// used to simulate an in-flight `is_hot_join` entry sitting in `PendingEntitySpawns` (production
+/// used to simulate an in-flight hot-join entry sitting in `PendingEntitySpawns` (production
 /// code always builds these via the private `assemble_player_config`). Mirrors
 /// `local_coop_tests.rs`'s identically-named helper (each integration test file is its own
 /// compilation unit, so it can't be shared directly).
@@ -695,7 +695,7 @@ fn test_the_lower_player_index_takes_the_pad_before_the_lower_spawn_id() {
 /// system-architect / debug-detective finding (post-implementation review):
 /// `gamepad_bind_system`'s `claimed` set originally only looked at live players' `BoundGamepad`,
 /// unlike `unclaimed_gamepad_trigger_system`'s equivalent set, which also chains in undrained
-/// `is_hot_join` `PendingEntitySpawns` entries. A hot-joined player can sit in that queue for one
+/// hot-join `PendingEntitySpawns` entries. A hot-joined player can sit in that queue for one
 /// or more frames (`drain_spawn_queue_system` is rate-limited), so without this, a live pending
 /// player whose seed resolves to the same pad the in-flight joiner already captured could bind to
 /// it in that window — producing two live players on one controller once the joiner actually
@@ -716,7 +716,7 @@ fn test_gamepad_bind_system_never_steals_a_pad_claimed_by_an_in_flight_hot_join(
         BoundGamepad::default(),
     )).id();
 
-    // An undrained is_hot_join spawn already captured this exact pad directly via
+    // An undrained hot-join (`SeatFill::Join`) spawn already captured this exact pad directly via
     // PlayerConfig.bound_gamepad — no positional round-trip, mirroring the real
     // Action::JoinPlayer hand-off.
     app.world_mut().resource_mut::<PendingEntitySpawns>().0.push_back(QueuedSpawn {
@@ -727,13 +727,13 @@ fn test_gamepad_bind_system_never_steals_a_pad_claimed_by_an_in_flight_hot_join(
         prefab_key: "test_player_3".to_string(),
         project_root: String::new(),
         player_config: Some(minimal_player_config(None, 2, Some(gamepad))),
-        is_hot_join: true,
+        fill: ironhold_core::runtime::scene_manager::SeatFill::Join,
     });
 
     app.world_mut().run_system_once(gamepad_bind_system).unwrap();
     assert_eq!(
         app.world().get::<BoundGamepad>(player).unwrap().0, None,
-        "a pad already captured by an undrained is_hot_join PendingEntitySpawns entry must never \
+        "a pad already captured by an undrained hot-join (`SeatFill::Join`) PendingEntitySpawns entry must never \
          be bound to a different, still-pending live player — that would leave two live players \
          bound to the same controller once the in-flight join actually spawns"
     );
