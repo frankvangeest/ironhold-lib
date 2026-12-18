@@ -14,4 +14,6 @@ Findings worth keeping for the impl review:
 - Acceptance grep `'"player_p[0-9]'` needs the leading quote removed, or comments like `player_p1_split's` survive.
 - `3rd_person_game_demo` already has its own `player_male`/`player_female` keys (different project): docs examples should name the project.
 
+Impl review (worktree player_seat_s1b1d): 14 prefabs, G1+G3 merged (no _blending/_no_camera), no player_p* left, hint uses "hero_green". Open: wide_zoom comment contradicts itself (old "never re-derives radius" vs wheel clamp); "Player 3's character. Its keys..." comments still on grid prefabs; docs/20 ~3312 presents seat-addressed targeting as existing; docs/20 ~299 Spawn("player_male") names no project.
+
 **How to apply:** at the S1b-1d impl review, check display_name handling, the tint/seat comment, the gated-merge outcomes recorded in Tasks, and grep for unquoted old names. Related: [[player-seat-redesign-s1-plan-review]], [[split-switch-prefab-duplication]].
