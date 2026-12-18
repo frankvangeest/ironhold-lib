@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1c (open seats: scene `seats:`, `JoinPlayerBySeat`, `coop.player_joined`)
 
-_Status: Ready (revision 2; confirmation review 2026-12-17, architect and UX reviewer: Ready, small items applied; Frank answered Decisions 1-6)_
+_Status: Done (2026-12-18; Frank's playtest passed)_
 _Planned at: `f564d7c` (2026-12-17)_
 
 Parent: `planning/features/player_seat_s1b1.md` (Decisions 1-9, the 1c outline). Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 10, 12, 14, 21, 22 apply; Decision 10's `starts_empty: true` is dropped by Decision 6 below, Frank's OK on 2026-12-17). S1b-1a (seat identity) and S1b-1b (input config, `seat_player`, `SeatFill::Join`) are shipped. Fact sheet: explorer at `f564d7c` (every claim read from the code; unverified items at the end).

@@ -140,7 +140,7 @@ pub struct GameSceneV2 {
     /// `Action::JoinPlayerBySeat("p3")` that seat). Each entry names the seat, the player prefab the joiner plays and, optionally, the
     /// `spawn_points` entry it appears at (default `player_{n}_start`, 1-based). Only joinable when the scene is `Grid`-split with at least
     /// 2 players placed in `entities:` (`ironhold validate` errors otherwise). Replaces the old positional prefab list (a removed field with its own load hint).
-    /// See `planning/features/player_seat_s1b1c.md`.
+    /// See `planning/features/done/player_seat_s1b1c.md`.
     #[serde(default)]
     pub seats: Vec<SceneSeatDef>,
     /// How the screen is shared between the scene's local co-op players (needs 2 or more

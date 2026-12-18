@@ -508,7 +508,7 @@ pub enum Action {
     /// open seat. The joiner binds only the pad that pressed the join button (a keyboard join binds none). Emits `coop.player_joined` and
     /// `coop.player_joined:p3` when the player exists, then `coop.lobby_full` when no open seat is left.
     /// Typically bound via `scene_key_bindings: {"KeyG": "join"}` (avoid a key the joining seat's own `seat_inputs:` entry binds) and a
-    /// rule `ui.button_pressed:join -> Action::JoinPlayer`. See `planning/features/player_seat_s1b1c.md`.
+    /// rule `ui.button_pressed:join -> Action::JoinPlayer`. See `planning/features/done/player_seat_s1b1c.md`.
     JoinPlayer,
     /// Like `JoinPlayer`, but fills the named open seat: `JoinPlayerBySeat("p3")`. Refused with a `warn!` (no event) when the seat is not
     /// open in this scene or is already taken; the other refusals are the same as for `JoinPlayer`.

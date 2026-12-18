@@ -2715,7 +2715,7 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         }
     }
 
-    // The open seats of a scene (`seats:`, `planning/features/player_seat_s1b1c.md`) are resolved once at scene load by core's pure `check_open_seats`;
+    // The open seats of a scene (`seats:`, `planning/features/done/player_seat_s1b1c.md`) are resolved once at scene load by core's pure `check_open_seats`;
     // a broken entry is dropped with a runtime warning, and a typo'd or missing entry would otherwise only surface as a silent no-op when a player presses
     // the join key. `validate` asks the SAME function (the runtime and the CLI cannot drift) and words each problem as an error. The spawn point check is
     // reported only for entries that are otherwise fine: demanding one for an entry that can never be joined would be a false positive. A seat listed twice

@@ -1,6 +1,6 @@
 # Feature: Player seat redesign, S1b-1 (seats and input config), three phases
 
-_Status: In Progress (S1b-1a and S1b-1b Done, S1b-1c Queued); Ready (revision 2; confirmation review 2026-12-12, architect and UX reviewer: small wording fixes applied; Frank accepted Decisions 1-9)_
+_Status: In Progress (S1b-1a, S1b-1b and S1b-1c Done); Ready (revision 2; confirmation review 2026-12-12, architect and UX reviewer: small wording fixes applied; Frank accepted Decisions 1-9)_
 _Planned at: `d3d8696` (2026-12-12)_
 
 Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay in force; this file refines its S1b-1 task and answers its S1b-1 text items). S1a, S1b-0 and S1b-2 are shipped.
@@ -11,7 +11,7 @@ Master plan: `planning/features/player_seat_redesign_s1.md` (Decisions 1-22 stay
 |---|---|---|---|
 | S1b-1a | Seat identity: `SeatRef`, `seat:` on entities, `Spawn`, `ActionBar`, `CameraShake`, `SetCameraMode` | Done | `41e2d8d` (2026-12-13) |
 | S1b-1b | Seat input config: project `seat_inputs:`, `components.controls`, `gamepad:` default, `JoinPlayer` keys from `seat_inputs:` | Done | `3ab9991` (2026-12-16) |
-| S1b-1c | Open seats: scene `seats:`, `JoinPlayerBySeat`, `coop.player_joined`, `join_prefab_keys` removed (detailed plan: `player_seat_s1b1c.md`, Ready 2026-12-17) | Queued | — |
+| S1b-1c | Open seats: scene `seats:`, `JoinPlayerBySeat`, `coop.player_joined`, `join_prefab_keys` removed (detailed plan: `player_seat_s1b1c.md`, Ready 2026-12-17) | Done 2026-12-18 | — |
 
 All three ship to `integration` before anything goes to `main` (Frank: nothing on `main` until the fixed-tick batch is done). Each phase keeps every project under `assets/projects/` valid and migrated; no compat shim between phases.
 
@@ -120,7 +120,7 @@ Logic/behavior/dialogue parse errors on the failure screen; `seat: All` for came
 - [ ] S1b-1a: `/ship-feature` (own run)
 - [x] S1b-1b: detailed plan written (`done/player_seat_s1b1b.md`, Draft 2026-12-13)
 - [x] S1b-1b: plan-review (Ready 2026-12-13), `/ship-feature` (Done 2026-12-16)
-- [ ] S1b-1c: detailed plan + plan-review, then `/ship-feature`
+- [x] S1b-1c: detailed plan written (`done/player_seat_s1b1c.md`), plan-review (Ready 2026-12-17), `/ship-feature` (Done 2026-12-18)
 - [ ] Log the backlog candidates above
 
 ## Open questions
