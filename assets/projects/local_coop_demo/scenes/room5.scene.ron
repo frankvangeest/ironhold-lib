@@ -53,14 +53,14 @@
       ),
     ),
 
-    // Dynamic split-screen is the `screen_layout` field above, not this prefab (the `_dynamic`
-    // suffix is a leftover name, prefab names are not changed yet; the merged camera's tuning
-    // comes from the p1 player, player_p1_dynamic).
+    // Dynamic split-screen is the `screen_layout` field above, not this prefab. The merged
+    // camera's tuning comes from the p1 player (player_male_wide_zoom, whose `max_radius: 15` is
+    // why this room has its own wide-zoom prefabs).
     // Players spawn close together (distance 3.0, comfortably below merge_distance 5.0) so the
     // scene unambiguously starts merged — walk apart past split_distance (12.0) to see it split.
     (
       id: "player_01",
-      prefab: "player_p1_dynamic",
+      prefab: "player_male_wide_zoom",
       seat: "p1",
       transform: (
         translation: (-1.5, 0.5, 0.0),
@@ -71,7 +71,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_dynamic",
+      prefab: "player_female_wide_zoom",
       seat: "p2",
       transform: (
         translation: (1.5, 0.5, 0.0),

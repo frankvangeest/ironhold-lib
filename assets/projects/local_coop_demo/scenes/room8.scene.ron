@@ -36,8 +36,8 @@
   // at the seat's spawn point (player_3_start / player_4_start above, or a `spawn_point:` written on the entry) and takes its
   // keys from the entry of its seat in the project's seat_inputs (p3: IJKL, p4: numpad), not from the prefab.
   seats: [
-    (seat: "p3", prefab: "player_p3_grid"),
-    (seat: "p4", prefab: "player_p4_grid"),
+    (seat: "p3", prefab: "player_male_green"),
+    (seat: "p4", prefab: "player_female_red"),
   ],
 
   // "G" (not "J" — KeyJ is already P3's own left key once they've joined; binding
@@ -90,7 +90,7 @@
     // scene-authored; seats p3/p4 are filled live by Action::JoinPlayer.
     (
       id: "player_01",
-      prefab: "player_p1_grid",
+      prefab: "player_male_blue",
       seat: "p1",
       transform: (
         translation: (-2.5, 0.5, -2.5),
@@ -101,7 +101,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_grid",
+      prefab: "player_female_pink",
       seat: "p2",
       transform: (
         translation: (2.5, 0.5, -2.5),

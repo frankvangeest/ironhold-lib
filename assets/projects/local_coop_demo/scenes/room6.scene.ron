@@ -44,12 +44,12 @@
     ),
 
     // The 4-way split-screen is the `screen_layout` field above (orientation: Grid), not this
-    // prefab (`_grid` is a leftover name until the planned seat redesign). The seat
+    // prefab (the prefab names say body and tint, not layout). The seat
     // determines the quadrant (the `entities:` order does not matter):
     // P1 top-left, P2 top-right, P3 bottom-left, P4 bottom-right.
     (
       id: "player_01",
-      prefab: "player_p1_grid",
+      prefab: "player_male_blue",
       seat: "p1",
       transform: (
         translation: (-2.5, 0.5, -2.5),
@@ -60,7 +60,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_grid",
+      prefab: "player_female_pink",
       seat: "p2",
       transform: (
         translation: (2.5, 0.5, -2.5),
@@ -71,7 +71,7 @@
 
     (
       id: "player_03",
-      prefab: "player_p3_grid",
+      prefab: "player_male_green",
       seat: "p3",
       transform: (
         translation: (-2.5, 0.5, 2.5),
@@ -82,7 +82,7 @@
 
     (
       id: "player_04",
-      prefab: "player_p4_grid",
+      prefab: "player_female_red",
       seat: "p4",
       transform: (
         translation: (2.5, 0.5, 2.5),

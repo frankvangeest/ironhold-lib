@@ -10,7 +10,7 @@
   // well within it from either split camera under normal play.
   show_nameplates: true,
   // Tuned to this room's split-screen ORBIT radius range (min_radius 4.5 / max_radius 9.0,
-  // prefabs.ron's player_p1_split/player_p2_split) — without this, reference_distance defaults
+  // prefabs.ron's player_male_mana/player_female_mana) — without this, reference_distance defaults
   // to 20.0 (still outside range here) and depth scaling silently never engages at any zoom
   // level. Note
   // this is the camera's orbit radius, not necessarily actual camera-to-widget distance (props
@@ -82,7 +82,7 @@
     // independent OrbitCamera from their own config, not just the p1 player's.
     (
       id: "player_01",
-      prefab: "player_p1_split",
+      prefab: "player_male_mana",
       seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
@@ -93,7 +93,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_split",
+      prefab: "player_female_mana",
       seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),
@@ -238,7 +238,7 @@
     // stat_label/world_stat_bar already did.
     //
     // per_player_stat_pools.md playtest aid: each slot now costs "mana" — since
-    // player_p1_split/player_p2_split (prefabs.ron) each declare their own `stat_templates` for
+    // player_male_mana/player_female_mana (prefabs.ron) each declare their own `stat_templates` for
     // "mana", this check/deduct resolves against that specific player's own pool, not the shared
     // global LoadedStats resource. P1's 100-mana pool affords 5 casts before the bar dims; P2's
     // 60-mana pool affords 3 — spending on one bar must never dim or drain the other's.

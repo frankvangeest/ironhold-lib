@@ -35,7 +35,7 @@
     // which failed and early-returned for *every* player once 2+ CharacterControllers existed —
     // interact silently did nothing for anyone in any local-coop scene (this project had zero
     // `interactable:` props before this, so the bug was never player-visible here). Fixed as a
-    // per-player loop; either player_p1/player_p2 walking up and pressing their interact key
+    // per-player loop; either player in seat p1 or p2 walking up and pressing their interact key
     // (both default to "KeyF" in this project) fires entity.interacted:interact_test_prop.
     "interact_test_prop": (
       kind: Primitive,
@@ -331,14 +331,25 @@
       ],
     ),
 
-    // Player 1's character. Its keys (WASD + Space + Left Shift to run) belong to seat p1, written in the project's `seat_inputs:`. The co-op camera LAYOUT (here: one shared
-    // camera, `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see
-    // scenes/main.scene.ron. This prefab only carries the camera TUNING (offset, radii, speeds);
-    // for the shared camera the tuning comes from the player in seat p1 (the scene entity's `seat:`).
-    // The seat is written on the scene entity, not on the prefab. It decides the player's number on the
-    // split-screen corner label ("P1", "P2", ...), which player is the primary one for targeting, and
-    // which player a per-seat `ActionBar(seat: "p2")` belongs to (see room3.scene.ron).
-    "player_p1": (
+    // ── Player prefabs: naming scheme ────────────────────────────────────────────
+    // A player prefab is named `player_<body>[_<what differs>]` and describes a CHARACTER, not a seat.
+    //   body   : `male`, `female` (GLB models), `capsule` (primitive body) or `composed` (primitive body with child parts).
+    //   suffix : the one thing that differs from the plain prefab of that body:
+    //            `_mana` a mana pool and an overhead bar, `_blue`/`_pink`/`_green`/`_red` a tint `material:`,
+    //            `_wide_zoom` a wider camera `max_radius`, `_shared_camera` the camera tuning a Shared layout reads.
+    // The seat is NOT in the prefab. It is written on the scene entity (`seat: "p2"`) and, for a seat that
+    // starts empty, in the scene's `seats:` list. Keys and controller come from the project's `seat_inputs:`,
+    // the camera layout from the scene's `screen_layout:`. Prefab keys are project-local names.
+    // Every player prefab's `display_name` shows on its nameplate; it names the seat this demo puts the
+    // prefab in ("Player 2" etc.), nothing else ties the two together.
+
+    // A male character that carries the camera tuning a SHARED camera reads. Used by main and room2 in seat p1,
+    // together with `player_female` in seat p2. The co-op camera LAYOUT (one shared camera,
+    // `screen_layout: Shared(zoom_margin: 6.0)`) is a scene field, see scenes/main.scene.ron. This prefab only carries
+    // the camera TUNING (offset, radii, speeds). In a Shared layout only seat p1's `camera:` is read; the
+    // other players' camera blocks are ignored, which is why only this prefab needs one.
+    // `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p1).
+    "player_male_shared_camera": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
@@ -361,22 +372,6 @@
       ),
     ),
 
-    // Player 2's character. Its keys (arrow keys + Enter to jump + Right Shift to run) belong to seat p2, written in the project's `seat_inputs:`.
-    // `camera` omitted: with a shared camera only player_p1's camera tuning is read.
-    "player_p2": (
-      kind: Actor,
-      model: "character_female",
-      display_name: "Player 2",
-      animation_policy: "prefabs/animation/player_locomotion.ron",
-      components: (
-        tags: ["player"],
-        movement: (
-          walk_speed: 5.0,
-          run_speed: 8.5,
-        ),
-      ),
-    ),
-
     // ── Stage 3: vertical split-screen player prefabs ───────────────────────────
     // Split-screen (a scene's `screen_layout: Split(..)`) gives each player their own real
     // OrbitCamera (see spawn_players_and_camera's `split` branch), so — unlike a Shared scene — EVERY player's own `camera` block matters, not
@@ -384,6 +379,9 @@
     // (scroll x 0 has no effect) and `orbit_button: "None"` (new parse_orbit_button arm). One
     // shared mouse would otherwise rotate/zoom both players' cameras together — see the Stage 3
     // plan's "Research findings" for why disabling is the fix, not per-camera input masking.
+    // Male character with a mana pool and an overhead mana bar (room3, room9, room10: pool 100/5 vs the
+    // female's 60/3, so the two bars differ). `display_name` shows on the nameplate; it names the seat this
+    // demo puts the prefab in (p1).
     // Per-player stat pools (per_player_stat_pools.md) playtest aid: this player's own `mana`
     // pool for room3's `action_bar_p1` cost-gated slot. Declaring `stat_templates` here (the same
     // field NPCs like `click_target_test` above already use) is what gives this specific player a
@@ -401,7 +399,7 @@
     // Pixel for the production-quality look. Fields NOT yet honored on a player prefab: `behavior`,
     // `interactable`, `dialogue`, `inventory`, `trigger_zone` (see
     // `planning/features/player_model_source_unification.md`'s "explicitly out of scope" note).
-    "player_p1_split": (
+    "player_male_mana": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
@@ -445,9 +443,10 @@
       ),
     ),
 
-    // Per-player stat pools (per_player_stat_pools.md) playtest aid — see player_p1_split's
-    // comment above. Base/max (60 vs. player 1's 100) deliberately differ for visual contrast.
-    "player_p2_split": (
+    // Female character with a mana pool and the same overhead bar (room3, room9: pool 60/3 vs the male's
+    // 100/5). See player_male_mana's comment above. Base/max (60 vs 100) deliberately differ for visual
+    // contrast. `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p2).
+    "player_female_mana": (
       kind: Actor,
       model: "character_female",
       display_name: "Player 2",
@@ -493,13 +492,14 @@
       ),
     ),
 
-    // Stage 4, horizontal split. `player_p1_split`/`player_p2_split` above are the VERTICAL
-    // pair (no `_v` suffix — they predate `Horizontal` existing at all); the orientation is set by
-    // room4's `screen_layout: Split(orientation: Horizontal)`, not by the prefab name. The prefab
-    // has no layout field any more, so it is now identical in kind to `player_p1_split`; the
-    // `_h` / `_dynamic` / `_grid` names describe a layout the prefab no longer carries and stay
-    // only until the planned seat redesign merges these prefabs.
-    "player_p1_split_h": (
+    // Male character with the plain fixed split camera and no extras (room4, room11, seat p1). The camera form
+    // `camera_mode: Orbit(..)` and the legacy `camera:` block give the same result for a split player (the
+    // engine reads `camera_mode` first). The co-op layout is the scene's `screen_layout`, not this prefab.
+    // The 0.5 s `transition` below is only read when `Action::SetCameraMode` switches TO this mode (room11's
+    // "default" restore on seat p1, see room11.scene.ron and logic/state_machine.ron's cam_p1_default); in room4
+    // it is inert. Without it the room11 restore would snap instead of blending.
+    // `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p1).
+    "player_male": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
@@ -507,9 +507,7 @@
       components: (
         tags: ["player"],
         // Authored via `camera_mode: Orbit(..)` (planning/features/camera_modes.md v1) instead of
-        // the legacy `camera:` block: the one local_coop_demo room pair that proves the
-        // `camera_mode:` tuning shape reaches the split cameras. The co-op layout itself is
-        // room4's scene field `screen_layout`.
+        // the legacy `camera:` block: proves the `camera_mode:` tuning shape reaches the split cameras.
         camera_mode: Orbit((
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -518,11 +516,12 @@
           min_radius:     4.5,
           max_radius:     9.0,
           orbit_button:   "None",
-          // Also disable RMB character-rotate — camera_orbit_system has no per-viewport cursor
+          // Also disable RMB character-rotate: camera_orbit_system has no per-viewport cursor
           // check (confirmed via live playtest diagnostic), so a shared mouse would otherwise
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
           character_rotate_button: None,
+          transition: (duration_secs: 0.5, ease: EaseInOut),
         )),
         movement: (
           walk_speed: 5.0,
@@ -531,7 +530,12 @@
       ),
     ),
 
-    "player_p2_split_h": (
+    // Female character with the plain fixed split camera and no extras (room4, room11, seat p2). Room11's
+    // p2 keeps its own Orbit camera untouched throughout, proving SetCameraMode's seat targeting retargets
+    // only the named seat's viewport. Also used for seat p2 in main and room2 (Shared layout): there the
+    // camera block below is ignored (only seat p1's `camera:` is read), so one female prefab serves both.
+    // `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p2).
+    "player_female": (
       kind: Actor,
       model: "character_female",
       display_name: "Player 2",
@@ -539,8 +543,7 @@
       components: (
         tags: ["player"],
         // This camera_mode block (fixed distance, no manual control) applies to this player's
-        // own split-screen camera (one real camera per player from their OWN config). Migrated
-        // alongside player_p1_split_h (camera_modes.md v1).
+        // own split-screen camera (one real camera per player from their OWN config).
         camera_mode: Orbit((
           offset:         (0.0, 4.5, 9.0),
           look_at_offset: (0.0, 1.2, 0.0),
@@ -549,7 +552,7 @@
           min_radius:     4.5,
           max_radius:     9.0,
           orbit_button:   "None",
-          // Also disable RMB character-rotate — camera_orbit_system has no per-viewport cursor
+          // Also disable RMB character-rotate: camera_orbit_system has no per-viewport cursor
           // check (confirmed via live playtest diagnostic), so a shared mouse would otherwise
           // spin every split player's character at once, same reason orbit_button/zoom_speed
           // are disabled above.
@@ -562,6 +565,11 @@
       ),
     ),
 
+    // Male character with a wider camera range (room5, seat p1). `max_radius: 15` (the others use 9): when
+    // room5's two players stand together the merged party camera zooms out up to 15 m. A split camera ignores
+    // it except for the mouse wheel, which clamps a split camera's radius to `max_radius`. Kept separate from
+    // `player_male` for that reason. `display_name` shows on the nameplate; it names the seat this demo puts
+    // the prefab in (p1).
     // Stage 5, dynamic split. `min_radius`/`max_radius` here serve two different purposes at
     // once: the split-mode per-player OrbitCamera never re-derives its radius from these (zoom
     // is fully disabled — `zoom_speed: 0.0` + `orbit_button: "None"` freeze it at `offset`'s
@@ -569,9 +577,7 @@
     // room5's `screen_layout: Split(.., dynamic: ..)`) genuinely zooms within this range as the players separate, up to
     // `max_radius` — widened to 15.0 (vs the split pair's 9.0) so the merged camera can pull
     // back smoothly as players approach `split_distance` before the screen actually splits.
-    // (The `_dynamic` name describes a layout this prefab no longer carries: it is room5's `screen_layout`; the planned
-    // seat redesign collapses this prefab.)
-    "player_p1_dynamic": (
+    "player_male_wide_zoom": (
       kind: Actor,
       model: "character_male",
       display_name: "Player 1",
@@ -599,7 +605,9 @@
       ),
     ),
 
-    "player_p2_dynamic": (
+    // Female character with the same wider camera range (room5, seat p2), see player_male_wide_zoom.
+    // `display_name` shows on the nameplate; it names the seat this demo puts the prefab in (p2).
+    "player_female_wide_zoom": (
       kind: Actor,
       model: "character_female",
       display_name: "Player 2",
@@ -636,9 +644,10 @@
     // model) and are told apart by a solid-color `material` override instead — see
     // assets.ron's `tint_*` entries and `apply_material_overrides` (material_factory.rs), an
     // existing mechanism, not new engine code.
-    // (The `_grid` name describes a layout this prefab no longer carries: it is room6/room8's `screen_layout`; the planned
-    // seat redesign collapses this prefab.)
-    "player_p1_grid": (
+    // Male character with a blue tint (room6, room8, seat p1). The tint matches the seat p1 corner-label colour;
+    // use it in seat p1 or change `material:`. `display_name` shows on the nameplate; it names the seat this
+    // demo puts the prefab in (p1).
+    "player_male_blue": (
       kind: Actor,
       model: "character_male",
       material: "tint_blue",
@@ -667,7 +676,10 @@
       ),
     ),
 
-    "player_p2_grid": (
+    // Female character with a pink tint (room6, room8, seat p2). The tint matches the seat p2 corner-label colour;
+    // use it in seat p2 or change `material:`. `display_name` shows on the nameplate; it names the seat this
+    // demo puts the prefab in (p2).
+    "player_female_pink": (
       kind: Actor,
       model: "character_female",
       material: "tint_pink",
@@ -700,7 +712,11 @@
 
     // Player 3's character. Its keys (IJKL + U to jump + O to run) belong to seat p3, written in the project's `seat_inputs:`;
     // U/O sit directly above I/L, keeping the whole scheme one contiguous cluster.
-    "player_p3_grid": (
+    // Male character with a dark green tint (room6, and room8's open seat p3). The tint matches the seat p3
+    // corner-label colour; use it in seat p3 or change `material:`. `display_name` shows on the nameplate; it
+    // names the seat this demo puts the prefab in (p3). A hot joiner's entity id follows this key
+    // (`player_male_green_<n>`).
+    "player_male_green": (
       kind: Actor,
       model: "character_male",
       material: "tint_dark_green",
@@ -732,7 +748,10 @@
     // Player 4's character. Its keys (the numpad: 5/2/1/3 + 0 + 4) belong to seat p4, written in the project's `seat_inputs:`; the
     // LOWER half of the numpad on purpose, not the more common 8/4/6/2 cluster (8-and-2-with-5-in-the-middle was found
     // uncomfortable to play).
-    "player_p4_grid": (
+    // Female character with a red tint (room6, and room8's open seat p4). The tint matches the seat p4
+    // corner-label colour; use it in seat p4 or change `material:`. `display_name` shows on the nameplate; it
+    // names the seat this demo puts the prefab in (p4).
+    "player_female_red": (
       kind: Actor,
       model: "character_female",
       material: "tint_red",
@@ -795,12 +814,12 @@
     ),
 
     // ── Primitive players (player_model_source_unification.md v1 playtest aid) ────────────────
-    // `kind: Primitive` player prefabs, mirroring player_p1_split/player_p2_split's split-screen
-    // wiring exactly but with a capsule body instead of a GLB model — the v1 unification's whole
+    // `kind: Primitive` player prefabs (room7: a primitive body next to the GLB players), mirroring
+    // player_male_mana/player_female_mana's split-screen wiring exactly but with a capsule body instead of a GLB model — the v1 unification's whole
     // point is that everything below the model-source dispatch (PlayerIndex, material override,
     // StatMap, stat widgets, nameplate) now applies identically to both, which was NOT true
     // before this feature (a primitive player previously got none of those). Distinct
-    // `material`/`stat_templates` values from player_p1_split/p2_split are deliberate — proves
+    // `material`/`stat_templates` values from the GLB mana prefabs are deliberate — proves
     // these resolve per-instance, not just copied from the GLB path by coincidence.
     //
     // Which PrefabDef fields take effect on ANY `tags: ["player"]` prefab (primitive or GLB)
@@ -811,7 +830,10 @@
     // scene-load case (v3-deferred otherwise): terrain-deferred spawn and character-select
     // dynamic spawn (`Action::Spawn`) both still reject a primitive-shaped player prefab today —
     // see the `warn!`s at scene_loader.rs and action_executor.rs.
-    "player_p1_primitive": (
+    // Blue capsule with a mana pool 100/5 and its own walk/run/jump (room7, seat p1). The tint matches the seat p1
+    // corner-label colour; use it in seat p1 or change `material:`. `display_name` shows on the nameplate; it
+    // names the seat this demo puts the prefab in (p1).
+    "player_capsule_blue": (
       kind: Primitive,
       model: "",
       shape: Capsule3d,
@@ -863,7 +885,10 @@
       ),
     ),
 
-    "player_p2_primitive": (
+    // Red capsule with a mana pool 60/3 (room7, seat p2). The tint matches the seat p2 corner-label colour; use it in
+    // seat p2 or change `material:`. `display_name` shows on the nameplate; it names the seat this demo puts the
+    // prefab in (p2).
+    "player_capsule_red": (
       kind: Primitive,
       model: "",
       shape: Capsule3d,
@@ -1034,14 +1059,14 @@
     ),
 
     // player_model_source_unification.md v2's primitive-bodied P2 for room10 — mirrors
-    // player_p2_split's setup exactly (the same seat p2 and its keys: Arrows+Enter+RShift, KeyM/Comma/Period, controller 2;
+    // player_female_mana's setup exactly (the same seat p2 and its keys: Arrows+Enter+RShift, KeyM/Comma/Period, controller 2;
     // own_viewport_only comes from room10's `screen_layout`, a scene field)
     // so the two prefabs differ ONLY in body construction,
     // proving room10's "same targeting, same action bar, same per-player mana — only the body
-    // differs" claim rather than asserting it. walk_speed/run_speed match player_p2_split's
-    // values (not player_p2_primitive's faster 5.5/10.0) for the same reason — a deliberate
-    // parity choice, not an oversight. The name still says "split_ring" from the days the layout
-    // lived on the prefab; renaming it is left to the planned player-seat prefab collapse.
+    // differs" claim rather than asserting it. walk_speed/run_speed match player_female_mana's
+    // values (not player_capsule_red's faster 5.5/10.0) for the same reason — a deliberate
+    // parity choice, not an oversight. Room10, seat p2. `display_name` shows on the nameplate; it names the
+    // seat this demo puts the prefab in (p2).
     //
     // Composed multi-part body (ux-gamedesigner-reviewer, 2026-08-01 plan-review): a bare capsule
     // beside a rigged GLB humanoid would read as "programmer placeholder next to the real
@@ -1055,7 +1080,7 @@
     // AND all 3 composed children to one uniform tone, silently defeating the "lighter chrome
     // head, darker steel shoulders" contrast authored below. The torso's own steel tone lives in
     // `primitive.color` instead, alongside the children's own distinct colors.
-    "player_p2_primitive_split_ring": (
+    "player_composed_steel": (
       kind: Primitive,
       model: "",
       shape: Capsule3d,
@@ -1072,9 +1097,9 @@
       ],
       world_stat_bar: (
         stat_key: "{self}.mana",
-        // 2.8, not player_p2_primitive's 2.3 — this body is taller with the composed head on
+        // 2.8, not player_capsule_red's 2.3 — this body is taller with the composed head on
         // top (debug-detective review: 2.3 was copied from the bare-capsule prefab and sat too
-        // close to this body's head). Matches player_p2_split's 2.8 for visual parity.
+        // close to this body's head). Matches player_female_mana's 2.8 for visual parity.
         offset: (0.0, 2.8, 0.0),
         fill_color: (0.35, 0.45, 0.95, 0.95),  // mana is blue (red is health, see click_target_test)
         style: Pixel( size: (60.0, 6.0) ),
@@ -1156,66 +1181,6 @@
         ( shape: Cuboid,   primitive: (size: (2.60, 0.25, 0.30), color: (0.10, 0.14, 0.05), roughness: 0.90), offset: ( 0.0, 2.92, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) ),
         ( shape: Cylinder, primitive: (radius: 0.85, height: 0.04, color: (0.55, 0.90, 0.15), roughness: 0.05, metallic: 0.30), offset: (0.0, 0.02, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) ),
       ],
-    ),
-
-    // Room 11 players — the same characters as player_p1_split_h/player_p2_split_h (their keys are the seats' keys, in the project's
-    // `seat_inputs:`: WASD+Space+LShift+KeyZ/KeyX look for p1, Arrows+Enter+RShift+Comma/Period look for p2), migrated
-    // camera_mode: syntax (this is a brand-new room, so it follows room4's precedent rather
-    // than the legacy `camera:` rooms); the layout is room11's `screen_layout` scene field. P1's
-    // camera_mode is the one Action::SetCameraMode retargets — see room11.scene.ron's
-    // scene_key_bindings/camera_modes registry and logic/state_machine.ron's cam_p1_fixed/cam_p1_default
-    // rules. P2 keeps its own Orbit camera untouched throughout, proving SetCameraMode's
-    // seat targeting retargets only the named seat's viewport.
-    "player_p1_camera_switch": (
-      kind: Actor,
-      model: "character_male",
-      display_name: "Player 1",
-      animation_policy: "prefabs/animation/player_locomotion.ron",
-      components: (
-        tags: ["player"],
-        camera_mode: Orbit((
-          offset:         (0.0, 4.5, 9.0),
-          look_at_offset: (0.0, 1.2, 0.0),
-          zoom_speed:     0.0,
-          orbit_speed:    0.4,
-          min_radius:     4.5,
-          max_radius:     9.0,
-          orbit_button:   "None",
-          character_rotate_button: None,
-          // transition: is read from the mode SetCameraMode switches TO, including "default" —
-          // without this, Digit2's restore in room11 would snap instead of blending, asymmetric
-          // with Digit1's blended switch away (ux-gamedesigner-reviewer finding).
-          transition: (duration_secs: 0.5, ease: EaseInOut),
-        )),
-        movement: (
-          walk_speed: 5.0,
-          run_speed: 8.5,
-        ),
-      ),
-    ),
-
-    "player_p2_camera_switch": (
-      kind: Actor,
-      model: "character_female",
-      display_name: "Player 2",
-      animation_policy: "prefabs/animation/player_locomotion.ron",
-      components: (
-        tags: ["player"],
-        camera_mode: Orbit((
-          offset:         (0.0, 4.5, 9.0),
-          look_at_offset: (0.0, 1.2, 0.0),
-          zoom_speed:     0.0,
-          orbit_speed:    0.4,
-          min_radius:     4.5,
-          max_radius:     9.0,
-          orbit_button:   "None",
-          character_rotate_button: None,
-        )),
-        movement: (
-          walk_speed: 5.0,
-          run_speed: 8.5,
-        ),
-      ),
     ),
 
   }
