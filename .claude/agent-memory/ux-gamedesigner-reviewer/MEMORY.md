@@ -1,6 +1,7 @@
 # Memory Index
 
 - [Player seat S1 plan review r1-r4 + S1a + S1b-1 + 1a impl + 1b plan](project_player_seat_redesign_s1_plan_review.md) — 1b: default run/Tab make the p2 sample fail seats_share_key; p3/p4 lack target_next; pad-1 claims unclaimed bindings
+- [S1b-1d prefab rename plan review](project_player_seat_s1b1d_plan_review.md) — display_name "Player N" still a seat leak; tint = seat colour; grep misses unquoted names
 - [S1b-1c open seats plan review](project_player_seat_s1b1c_plan_review.md) — KeyH = p3 look_left; JoinPlayer() first X() form; event :3 vs "p3"; starts_empty:false undefined
 - [S1b-2 camera layout to scene plan+impl review](project_camera_layout_to_scene_plan_review.md) — screen_layout shipped; "validate lists all stale prefabs" false; dead anchor; "party mode" term
 - [S1b-0 load-failure screen plan+impl review](project_load_failure_screen_plan_review.md) — impl: validate footer names subfolder; ui_scale shrinks panel to 8px on phone; still-loading wording
