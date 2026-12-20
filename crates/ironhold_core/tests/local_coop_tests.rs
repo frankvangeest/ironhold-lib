@@ -1032,7 +1032,7 @@ fn test_split_camera_rule_fails_on_an_entity_with_an_unknown_prefab() {
 //
 // `player_male` / `player_female` each stand for several former prefabs. These tests run the REAL
 // prefabs.ron through the engine and pin the three things the merge relies on (see the plan,
-// planning/features/player_seat_s1b1d.md).
+// planning/features/done/player_seat_s1b1d.md).
 
 fn real_local_coop_prefabs() -> PrefabCatalog {
     let text = std::fs::read_to_string(

@@ -1,9 +1,9 @@
 # Feature: Player seat redesign, S1b-1d (`local_coop_demo` player prefabs named for what they are)
 
-_Status: Ready (revision 1; plan-review round 1 with cross-read applied, confirmation review 2026-12-18 by architect and UX reviewer: Ready; Frank accepted Decisions 1-2, scope A)_
+_Status: Done (2026-12-20; Frank's playtest passed; baseline compare skipped by Frank)_
 _Planned at: `a6d35c5` (2026-12-18)_
 
-Parent: `planning/features/player_seat_s1b1.md` (the 1d outline). Master plan: `planning/features/player_seat_redesign_s1.md` (collapse note, lines ~39 and ~121). Fact sheet (explorer, read-only, [V]/[U] marks): scratchpad `s1b1d_facts.md`; the findings that matter are copied into "Current state" below.
+Parent: `planning/features/done/player_seat_s1b1.md` (the 1d outline). Master plan: `planning/features/player_seat_redesign_s1.md` (collapse note, lines ~39 and ~121). Fact sheet (explorer, read-only, [V]/[U] marks): scratchpad `s1b1d_facts.md`; the findings that matter are copied into "Current state" below.
 
 ## What
 

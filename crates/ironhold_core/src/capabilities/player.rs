@@ -300,7 +300,7 @@ impl PlayerSlots {
     }
 
     /// Assigns a whole scene's players at once (`requested` is the authored `seat:` per player, in `entities:` order). **Two passes** (Decision 6 of
-    /// `planning/features/player_seat_s1b1.md`): every explicit seat is honoured for its first holder, then every player still without a seat (no
+    /// `planning/features/done/player_seat_s1b1.md`): every explicit seat is honoured for its first holder, then every player still without a seat (no
     /// `seat:` written, or a second holder of a taken seat) takes the lowest slot still free, in `entities:` order. So an explicit `"p1"` listed after a
     /// seatless player is never bumped. Returns the slot and how it was decided per request, same order.
     pub fn reserve_scene(&mut self, requested: &[Option<u32>], deferred: bool) -> Vec<(u32, SeatAssignment)> {
