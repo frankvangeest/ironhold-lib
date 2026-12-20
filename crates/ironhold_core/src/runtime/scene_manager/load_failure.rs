@@ -198,7 +198,7 @@ pub const HINTS: &[Hint] = &[
     },
     Hint {
         case: HintCase::JoinPrefabKeysMovedToSeats,
-        text: "join_prefab_keys moved to seats:. The list position counts from 0 and the seat from 1 (position 2 is seat p3): write one entry per Some slot, e.g. seats: [(seat: \"p3\", prefab: \"player_p3_grid\")], and drop the None entries",
+        text: "join_prefab_keys moved to seats:. The list position counts from 0 and the seat from 1 (position 2 is seat p3): write one entry per Some slot, e.g. seats: [(seat: \"p3\", prefab: \"my_player_prefab\")], and drop the None entries",
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {

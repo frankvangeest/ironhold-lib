@@ -27,10 +27,10 @@
 
   // camera_modes v2 demo (planning/features/camera_modes.md): a single named preset, switched
   // to and restored from via Action::SetCameraMode with seat: "p1" — retargeting ONLY
-  // the p1 player's camera. The p2 player's Orbit camera (player_p2_camera_switch) is never touched by
+  // the p1 player's camera. The p2 player's Orbit camera (player_female) is never touched by
   // either rule below, proving seat targeting is real, not "every camera happens to
   // look the same afterward." "default" is reserved and always restores P1's own
-  // scene-authored Orbit camera_mode (see player_p1_camera_switch in prefabs.ron) — it is not
+  // scene-authored Orbit camera_mode (see player_male in prefabs.ron) — it is not
   // defined here.
   camera_modes: {
     "cinematic_fixed": Fixed((
@@ -63,11 +63,11 @@
       ),
     ),
 
-    // Split-screen is the `screen_layout` field above, not this prefab. This player (player_p1_camera_switch)
+    // Split-screen is the `screen_layout` field above, not this prefab. This player (player_male)
     // sits in seat p1, the one Action::SetCameraMode(seat: "p1") retargets.
     (
       id: "player_01",
-      prefab: "player_p1_camera_switch",
+      prefab: "player_male",
       seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
@@ -80,7 +80,7 @@
     // entire time, proving the retarget is per-player, not scene-wide.
     (
       id: "player_02",
-      prefab: "player_p2_camera_switch",
+      prefab: "player_female",
       seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),

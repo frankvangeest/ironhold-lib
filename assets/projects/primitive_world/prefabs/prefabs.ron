@@ -43,7 +43,7 @@
       // so this bar's own wiring didn't need to change. Note this prefab declares no
       // `stat_templates`, so it doesn't exercise the per-player `StatMap` that
       // player_model_source_unification.md v1 added for primitive players (see
-      // local_coop_demo's player_p1_primitive/player_p2_primitive prefabs, or
+      // local_coop_demo's player_capsule_blue/player_capsule_red prefabs, or
       // docs/20_data_formats.md's `"player"` tag section, for a primitive player that does).
       world_stat_bar: (
         stat_key: "player_health",

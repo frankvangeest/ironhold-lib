@@ -8,7 +8,7 @@
   // (every ring visible in every viewport, tinted by PLAYER_LABEL_COLORS) unchanged.
   show_nameplates: true,
   // Tuned to this room's split-screen ORBIT radius range (min_radius 4.5 / max_radius 9.0,
-  // prefabs.ron's player_p1_split/player_p2_split) — see room3's identical block for
+  // prefabs.ron's player_male_mana/player_female_mana) — see room3's identical block for
   // why, and its caveat about orbit radius vs. actual camera-to-widget distance. See
   // docs/20_data_formats.md's "Label depth scaling" section.
   label_depth_scale: (
@@ -70,7 +70,7 @@
     // above (own_viewport_only: true); the players use the same prefabs as room3.
     (
       id: "player_01",
-      prefab: "player_p1_split",
+      prefab: "player_male_mana",
       seat: "p1",
       transform: (
         translation: (-4.0, 0.5, 0.0),
@@ -81,7 +81,7 @@
 
     (
       id: "player_02",
-      prefab: "player_p2_split",
+      prefab: "player_female_mana",
       seat: "p2",
       transform: (
         translation: (4.0, 0.5, 0.0),

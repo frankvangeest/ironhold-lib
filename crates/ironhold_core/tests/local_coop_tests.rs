@@ -25,7 +25,7 @@ use ironhold_core::schema::player::{CameraConfig, PartyZoomDef, SplitScreenDef, 
 use ironhold_core::schema::camera::CameraModeDef;
 use ironhold_core::capabilities::player::{CharacterController, LocalSeat, PlayerSlot, PlayerSlots, SlotState, PlayerTarget, BoundGamepad, player_view_box_clamp_system, PLAYER_IDLE_FRICTION};
 use ironhold_core::capabilities::camera::{
-    ActiveCameraMode, CameraTargets, OrbitCameraMode, PartyCameraMode, party_camera_follow_system,
+    ActiveCameraMode, CameraTargets, OrbitCameraMode, PartyCameraMode, party_camera_follow_system, CameraBlendState, AuthoredCameraMode,
     SplitViewportSlot, split_screen_viewport_system, dynamic_split_screen_system, parse_orbit_button,
     MAX_SPLIT_PLAYERS, SplitScreenPlayerLabel, LinkedPlayerLabel, PLAYER_LABEL_COLORS,
     split_viewport_player_label_spawn_system, split_viewport_player_label_update_system,
@@ -844,7 +844,7 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
     // split/party spawn dispatch originally read `player_config.camera` directly, silently
     // ignoring an authored `camera_mode: Orbit(...)` and falling back to `default_camera_config()`
     // whenever a migrated prefab dropped its legacy `camera:` block — exactly what shipped
-    // `local_coop_demo`'s player_p1_split_h/player_p2_split_h (room4) did, regressing their
+    // `local_coop_demo`'s player_male/player_female (room4) did, regressing their
     // `orbit_button: "None"`/`zoom_speed: 0.0` split-screen mouse-decoupling. This pins the fix
     // by authoring the FIRST player via `camera_mode:` only (no `camera:` block at all) and
     // asserting its distinctive tuning survives into BOTH spawned split cameras.
@@ -879,7 +879,7 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
                 model: "char_b".to_string(),
                 components: PrefabComponents {
                     tags: vec!["player".to_string()],
-                    // Also camera_mode-only — same pattern room4's real player_p2_split_h uses.
+                    // Also camera_mode-only — same pattern room4's real player_female uses.
                     camera_mode: Some(CameraModeDef::Orbit(CameraConfig {
                         zoom_speed: 0.0,
                         orbit_button: "None".to_string(),
@@ -913,48 +913,295 @@ fn test_split_screen_honors_camera_mode_orbit_not_just_legacy_camera_field() {
 fn test_every_shared_mouse_disabled_split_camera_also_disables_character_rotate() {
     // Regression for a real bug found live during camera_modes.md v1's room4 playtest:
     // `camera_orbit_system` has no per-viewport cursor check (confirmed via a runtime
-    // diagnostic) — it reads the mouse/keyboard state once per frame and applies it identically
+    // diagnostic) -- it reads the mouse/keyboard state once per frame and applies it identically
     // to every active Orbit-mode camera. `orbit_button: "None"` disables the camera's own
     // mouse-orbit, but `character_rotate_button` (default `Some("Right")`) is a SEPARATE switch
     // that independently rotates the character model on RMB-drag, with the same no-per-viewport-
-    // check limitation. Every one of local_coop_demo's 15 split-screen camera blocks had disabled
-    // `orbit_button`/`zoom_speed` but never `character_rotate_button` — holding RMB and moving the
-    // mouse spun EVERY split player's character at once, from either viewport. Parses the REAL
-    // prefabs.ron (not synthetic data) through the exact same RON options the engine's
-    // AssetLoader uses, so this catches the authored RON directly, not just the Rust types.
+    // check limitation, and `zoom_speed` is a third one (the wheel). A split prefab that leaves any
+    // of the three at its default lets one mouse move every split player's view at once.
+    //
+    // Scene-driven (S1b-1d): instead of counting prefabs (which broke on every rename or merge), the
+    // rule follows the scenes. For every scene of the REAL local_coop_demo whose `screen_layout` is
+    // `Split(..)`, every player prefab it places (`entities:`) or opens (`seats:`) must resolve
+    // (`camera_mode: Orbit` first, then `camera:`, the order the engine uses) to the three fields
+    // below. A split prefab with no camera block at all fails too: it would get the engine default
+    // (mouse orbit on). `Shared` and `Single` scenes are skipped: they have no per-player viewport.
+    // Parses the real RON through the same options the engine's AssetLoader uses.
+    let (catalog, scenes) = load_real_local_coop_scenes();
+    let (violations, split_scenes) = split_camera_violations(&catalog, &scenes);
+
+    // The exact set of Split scenes: a scene that drops or gains a Split layout must change this list on purpose.
+    let expected: std::collections::BTreeSet<String> = ["room3", "room4", "room5", "room6", "room7", "room8", "room9", "room10", "room11"]
+        .iter().map(|s| s.to_string()).collect();
+    let missing: Vec<_> = expected.difference(&split_scenes).collect();
+    let unexpected: Vec<_> = split_scenes.difference(&expected).collect();
+    assert!(
+        missing.is_empty() && unexpected.is_empty(),
+        "the Split(..) scenes of local_coop_demo changed: missing {missing:?}, unexpected {unexpected:?}; \
+         update the expected set in this test if that is intended"
+    );
+    assert!(violations.is_empty(), "split-camera invariant broken:\n{}", violations.join("\n"));
+}
+
+/// The real local_coop_demo prefab catalog and every scene, parsed with the engine's RON options.
+fn load_real_local_coop_scenes() -> (PrefabCatalog, Vec<(String, GameSceneV2)>) {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/projects/local_coop_demo");
+    let ron_options = || ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    let prefabs_text = std::fs::read_to_string(format!("{root}/prefabs/prefabs.ron")).expect("read local_coop_demo/prefabs/prefabs.ron");
+    let catalog: PrefabCatalog = ron_options().from_str(&prefabs_text).expect("parse local_coop_demo/prefabs/prefabs.ron");
+    let mut scene_paths: Vec<_> = std::fs::read_dir(format!("{root}/scenes"))
+        .expect("read local_coop_demo/scenes")
+        .map(|e| e.expect("scene dir entry").path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".scene.ron")))
+        .collect();
+    scene_paths.sort();
+    let scenes = scene_paths.iter().map(|path| {
+        let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".scene.ron").to_string();
+        let text = std::fs::read_to_string(path).expect("read scene");
+        let scene: GameSceneV2 = ron_options().from_str(&text).unwrap_or_else(|e| panic!("parse scene {name}: {e}"));
+        (name, scene)
+    }).collect();
+    (catalog, scenes)
+}
+
+/// Applies the split-camera rule to every `Split(..)` scene. Returns the violations and the names of the Split scenes checked.
+/// Every `entities:` entry must name an existing prefab (a typo is a violation, not a skip); the ones tagged `player` and every `seats:`
+/// prefab must resolve to the three fields.
+fn split_camera_violations(catalog: &PrefabCatalog, scenes: &[(String, GameSceneV2)]) -> (Vec<String>, std::collections::BTreeSet<String>) {
+    let fix = "a split camera needs orbit_button \"None\", zoom_speed 0 and character_rotate_button None, or one mouse moves every view";
+    let mut violations: Vec<String> = Vec::new();
+    let mut split_scenes = std::collections::BTreeSet::new();
+    for (scene_name, scene) in scenes {
+        if !matches!(scene.screen_layout, Some(ScreenLayoutDef::Split { .. })) {
+            continue;
+        }
+        split_scenes.insert(scene_name.clone());
+        // (seat label, prefab key) for every player the scene places or opens.
+        let mut players: Vec<(String, String)> = Vec::new();
+        for e in &scene.entities {
+            match catalog.prefabs.get(&e.prefab) {
+                None => violations.push(format!("{scene_name} entity {} prefab {}: the prefab does not exist in prefabs.ron", e.id, e.prefab)),
+                Some(p) if p.components.tags.iter().any(|t| t == "player") => {
+                    players.push((e.seat.map_or_else(|| "(no seat)".to_string(), |s| s.to_string()), e.prefab.clone()));
+                }
+                Some(_) => {}
+            }
+        }
+        for s in &scene.seats {
+            players.push((s.seat.to_string(), s.prefab.clone()));
+        }
+        for (seat, key) in players {
+            let Some(prefab) = catalog.prefabs.get(&key) else {
+                violations.push(format!("{scene_name} seat {seat} prefab {key}: the prefab does not exist"));
+                continue;
+            };
+            let cfg = match (&prefab.components.camera_mode, &prefab.components.camera) {
+                (Some(CameraModeDef::Orbit(cfg)), _) => Some(cfg),
+                (_, Some(cfg)) => Some(cfg),
+                _ => None,
+            };
+            let Some(cfg) = cfg else {
+                violations.push(format!("{scene_name} seat {seat} prefab {key}: has no camera block; {fix}"));
+                continue;
+            };
+            if cfg.orbit_button != "None" || cfg.zoom_speed != 0.0 || cfg.character_rotate_button.is_some() {
+                violations.push(format!("{scene_name} seat {seat} prefab {key}: {fix}"));
+            }
+        }
+    }
+    (violations, split_scenes)
+}
+
+/// A typo in an `entities:` prefab key must fail the split-camera rule (the in-memory copy of room4 stands in for a broken scene file).
+#[test]
+fn test_split_camera_rule_fails_on_an_entity_with_an_unknown_prefab() {
+    let (catalog, mut scenes) = load_real_local_coop_scenes();
+    let (clean, _) = split_camera_violations(&catalog, &scenes);
+    assert!(clean.is_empty(), "the real scenes must pass first: {clean:?}");
+    let room4 = scenes.iter_mut().find(|(n, _)| n == "room4").expect("room4 exists");
+    let player = room4.1.entities.iter_mut().find(|e| e.prefab == "player_male").expect("room4 places player_male");
+    player.prefab = "player_mael".to_string();
+    let (violations, _) = split_camera_violations(&catalog, &scenes);
+    assert!(
+        violations.iter().any(|v| v.contains("room4") && v.contains("player_mael")),
+        "an unknown prefab key in room4 must be reported by scene and key, got {violations:?}"
+    );
+}
+
+// ── S1b-1d: gates for merging the local_coop_demo player prefabs ────────────────────────────────
+//
+// `player_male` / `player_female` each stand for several former prefabs. These tests run the REAL
+// prefabs.ron through the engine and pin the three things the merge relies on (see the plan,
+// planning/features/done/player_seat_s1b1d.md).
+
+fn real_local_coop_prefabs() -> PrefabCatalog {
     let text = std::fs::read_to_string(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/projects/local_coop_demo/prefabs/prefabs.ron")
     ).expect("read local_coop_demo/prefabs/prefabs.ron");
-    let catalog: PrefabCatalog = ron::Options::default()
+    ron::Options::default()
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(&text)
-        .expect("parse local_coop_demo/prefabs/prefabs.ron");
+        .expect("parse local_coop_demo/prefabs/prefabs.ron")
+}
 
-    let mut checked = 0;
-    for (key, prefab) in &catalog.prefabs {
-        // Any prefab that has already opted into disabling mouse-orbit (either via the legacy
-        // `camera:` field or the new `camera_mode: Orbit(...)` sibling) is, by definition, a
-        // split-screen (or otherwise shared-mouse) player — it must disable ALL THREE fields
-        // together, not just the two `orbit_button`/`zoom_speed` this bug's fix already covers.
-        let orbit_cfg = match (&prefab.components.camera, &prefab.components.camera_mode) {
-            (_, Some(CameraModeDef::Orbit(cfg))) => Some(cfg),
-            (Some(cfg), None) => Some(cfg),
+/// Catalogs for a test scene built from the real prefabs: the two GLB model keys the player prefabs use, the given layout,
+/// and `edit` to tweak the parsed prefabs (G2 swaps the camera form).
+fn real_prefab_catalogs(app: &mut App, layout: ScreenLayoutDef, edit: impl FnOnce(&mut PrefabCatalog)) {
+    app.world_mut().insert_resource(LoadedAssetCatalog(AssetCatalog {
+        models: std::collections::BTreeMap::from([
+            ("character_male".to_string(), ModelCatalogEntry { path: "shared/models/characters/character-male-01.glb#Scene0".to_string() }),
+            ("character_female".to_string(), ModelCatalogEntry { path: "shared/models/characters/character-female-01.glb#Scene0".to_string() }),
+        ]),
+        ..Default::default()
+    }));
+    set_test_screen_layout(app, Some(layout));
+    let mut catalog = real_local_coop_prefabs();
+    edit(&mut catalog);
+    app.world_mut().insert_resource(LoadedPrefabCatalog(catalog));
+}
+
+/// Loads a scene from RON text (the config handle and the three load frames as in `load_two_player_scene`).
+fn load_scene_text(app: &mut App, text: &str) {
+    let config_handle = app
+        .world_mut()
+        .resource_mut::<Assets<ProjectConfig>>()
+        .add(ProjectConfig { schema_version: 1, initial_scene: "scenes/t.ron".to_string(), ..Default::default() });
+    app.world_mut().insert_resource(ProjectConfigHandle(config_handle));
+    let scene_handle = add_scene(app.world_mut(), parse_scene(text));
+    app.world_mut().insert_resource(SceneHandleV2(scene_handle));
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::LoadingScene);
+    app.update();
+    app.update();
+    app.update();
+}
+
+/// Two players, one per seat. `extra` is appended to the scene fields (e.g. `camera_modes: {..},`).
+fn two_seat_scene(entries: &[(&str, &str, &str)], extra: &str) -> String {
+    let players: String = entries.iter().enumerate().map(|(i, (id, prefab, seat))| {
+        let x = if i == 0 { -4.0 } else { 4.0 };
+        format!(r#"(id: "{id}", prefab: "{prefab}", seat: "{seat}", transform: (translation: ({x}, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),"#)
+    }).collect();
+    format!("(schema_version: 2, entities: [{players}], ui: [], {extra})")
+}
+
+/// G1: `player_male` (the merge of the former plain split prefab and the room11 camera-switch prefab) keeps the 0.5 s transition, so room11's
+/// `SetCameraMode(mode: "default", seat: "p1")` still blends back to the fixed camera. The preset in this scene uses 0.3 s, so a
+/// blend of 0.5 s can only come from the prefab's own `transition`.
+#[test]
+fn test_gate_g1_player_male_blends_back_to_the_fixed_camera_over_half_a_second() {
+    let mut app = setup_test_app();
+    app.update();
+    real_prefab_catalogs(&mut app, ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false }, |_| {});
+    load_scene_text(&mut app, &two_seat_scene(
+        &[("player_01", "player_male", "p1"), ("player_02", "player_female", "p2")],
+        r#"camera_modes: { "cinematic_fixed": Fixed((position: (10.0, 6.0, 4.0), look_at: (0.0, 1.0, 0.0), fov: 50.0, transition: (duration_secs: 0.3, ease: EaseInOut))) },"#,
+    ));
+    let p1 = Some(SeatRef::from_index(0).unwrap());
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "cinematic_fixed".to_string(), seat: p1 });
+    app.update();
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::SetCameraMode { mode: "default".to_string(), seat: p1 });
+    app.update();
+
+    let blends: Vec<(f32, Option<f32>)> = {
+        let mut q = app.world_mut().query_filtered::<(&CameraBlendState, &AuthoredCameraMode), With<OrbitCameraMode>>();
+        q.iter(app.world()).map(|(b, a)| {
+            let authored = match &a.0 { CameraModeDef::Orbit(c) => c.transition.as_ref().map(|t| t.duration_secs), _ => None };
+            (b.duration, authored)
+        }).collect()
+    };
+    assert_eq!(blends.len(), 1, "only seat p1's camera is back on its Orbit mode and blending, got {blends:?}");
+    assert_eq!(blends[0].0, 0.5, "restoring the fixed camera must blend over 0.5 s (player_male's transition), not the preset's 0.3 s or an instant cut");
+    assert_eq!(blends[0].1, Some(0.5), "player_male's authored Orbit mode must carry the 0.5 s transition");
+}
+
+/// The tuple of an Orbit camera state two camera forms must agree on.
+fn orbit_signature(app: &mut App) -> Vec<(f32, [f32; 3], f32, f32, f32, f32, [f32; 3], bool, bool, bool, bool)> {
+    let mut q = app.world_mut().query_filtered::<&ActiveCameraMode, With<SplitViewportSlot>>();
+    let mut out: Vec<_> = q.iter(app.world()).filter_map(|m| match m {
+        ActiveCameraMode::Orbit(o) => Some((o.radius, o.offset.to_array(), o.zoom_speed, o.orbit_speed, o.min_radius, o.max_radius, o.look_at_offset.to_array(), o.orbit_lmb, o.orbit_rmb, o.character_rotate_lmb, o.character_rotate_rmb)),
+        _ => None,
+    }).collect();
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    out
+}
+
+/// G2: the camera form is neutral. `camera_mode: Orbit(fixed)` (as `player_male` / `player_female` author it), the legacy `camera: (fixed)`
+/// block and a non-Orbit `camera_mode` next to a `camera:` block all resolve to the same Orbit camera state on a split player.
+/// (`resolve_orbit_config_for_multiplayer` is private, so the test spawns the players and reads the state.)
+#[test]
+fn test_gate_g2_camera_form_does_not_change_the_spawned_orbit_state() {
+    let layout = || ScreenLayoutDef::Split { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false };
+    let spawn = |form: u8| {
+        let mut app = setup_test_app();
+        app.update();
+        real_prefab_catalogs(&mut app, layout(), |catalog| {
+            let male = catalog.prefabs.get_mut("player_male").expect("player_male exists");
+            let cfg = match male.components.camera_mode.clone() {
+                Some(CameraModeDef::Orbit(cfg)) => cfg,
+                other => panic!("player_male must author camera_mode: Orbit(..), got {other:?}"),
+            };
+            match form {
+                0 => {} // as authored: camera_mode: Orbit(cfg)
+                1 => { male.components.camera_mode = None; male.components.camera = Some(cfg); }
+                _ => {
+                    // a non-Orbit camera_mode: split/party support only Orbit, so the legacy `camera:` block is used.
+                    male.components.camera_mode = Some(
+                        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                            .from_str("Fixed((position: (1.0, 2.0, 3.0), look_at: (0.0, 0.0, 0.0), fov: 50.0))").unwrap());
+                    male.components.camera = Some(cfg);
+                }
+            }
+        });
+        load_scene_text(&mut app, &two_seat_scene(&[("player_01", "player_male", "p1"), ("player_02", "player_male", "p2")], ""));
+        orbit_signature(&mut app)
+    };
+    let authored = spawn(0);
+    assert_eq!(authored.len(), 2, "both split players must get an Orbit camera");
+    assert_eq!(authored[0].2, 0.0, "the fixed camera's zoom_speed 0 must reach the spawned camera");
+    assert_eq!(authored[0].5, 9.0, "the fixed camera's max_radius 9 must reach the spawned camera");
+    assert!(!authored[0].7 && !authored[0].8, "orbit_button \"None\" must reach the spawned camera");
+    assert_eq!(spawn(1), authored, "`camera:` and `camera_mode: Orbit(..)` must spawn the same Orbit state");
+    assert_eq!(spawn(2), authored, "a non-Orbit camera_mode must fall back to the `camera:` block");
+}
+
+/// G3: pins the engine rule the `player_female` merge relies on: a `Shared` party camera reads only the lowest seat's tuning, so the
+/// camera block on the merged `player_female` is inert there. Proven here by the party camera taking seat p1's tuning in a synthetic
+/// Shared scene (seat p2 is listed FIRST, so it also fails if the engine took the first entity instead of the lowest seat), plus a RON
+/// check that the real main and room2 put `player_male_shared_camera` in seat p1 (those files cannot be loaded headless). The other
+/// readers of p2's camera block (`transition`, `character_rotate_button`, `label_depth_scale`) were checked by inspection, not here.
+#[test]
+fn test_gate_g3_shared_party_camera_reads_only_seat_p1s_tuning() {
+    let mut app = setup_test_app();
+    app.update();
+    real_prefab_catalogs(&mut app, ScreenLayoutDef::Shared { zoom_margin: 6.0, allow_manual_zoom: false }, |_| {});
+    load_scene_text(&mut app, &two_seat_scene(&[("player_02", "player_female", "p2"), ("player_01", "player_male_shared_camera", "p1")], ""));
+
+    let catalog = real_local_coop_prefabs();
+    let female_max = match &catalog.prefabs["player_female"].components.camera_mode {
+        Some(CameraModeDef::Orbit(c)) => c.max_radius,
+        other => panic!("player_female must carry a camera_mode: Orbit(..) block, got {other:?}"),
+    };
+    let shared = catalog.prefabs["player_male_shared_camera"].components.camera.as_ref().expect("player_male_shared_camera carries the shared tuning");
+    assert_ne!(female_max, shared.max_radius, "the test is only meaningful while player_female's block differs from the shared tuning");
+
+    let party: Vec<(f32, f32, f32)> = {
+        let mut q = app.world_mut().query::<&ActiveCameraMode>();
+        q.iter(app.world()).filter_map(|m| match m {
+            ActiveCameraMode::Party(p) => Some((p.min_radius, p.max_radius, p.zoom_speed)),
             _ => None,
-        };
-        let Some(cfg) = orbit_cfg else { continue };
-        if cfg.orbit_button != "None" {
-            continue;
-        }
-        checked += 1;
-        assert!(
-            cfg.character_rotate_button.is_none(),
-            "prefab '{key}' disables orbit_button (\"None\") for shared-mouse split-screen play \
-             but leaves character_rotate_button at its default (Some(\"Right\")) — RMB-drag will \
-             spin every split player's character at once. Set character_rotate_button: None \
-             alongside orbit_button: \"None\" and zoom_speed: 0.0."
-        );
+        }).collect()
+    };
+    assert_eq!(party.len(), 1, "exactly one shared party camera");
+    assert_eq!(party[0], (shared.min_radius, shared.max_radius, shared.zoom_speed), "the party camera must use seat p1's tuning, not player_female's");
+
+    // main and room2 (the real Shared scenes) put player_male_shared_camera in seat p1.
+    for name in ["main", "room2"] {
+        let path = format!("{}/../../assets/projects/local_coop_demo/scenes/{name}.scene.ron", env!("CARGO_MANIFEST_DIR"));
+        let scene = parse_scene(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}")));
+        assert!(matches!(scene.screen_layout, Some(ScreenLayoutDef::Shared { .. })), "{name} is a Shared scene");
+        let p1 = scene.entities.iter().find(|e| e.seat == SeatRef::from_index(0)).unwrap_or_else(|| panic!("{name} has a seat-p1 player"));
+        assert_eq!(p1.prefab, "player_male_shared_camera", "{name}: the shared camera reads seat p1's prefab, which must carry the shared tuning");
     }
-    assert!(checked >= 15, "expected to check at least the 15 known split-screen camera blocks, only found {checked} — did prefabs.ron structure change?");
 }
 
 // ── per_viewport_target_ring_visibility.md: RenderLayers on split cameras ───────
