@@ -211,6 +211,8 @@ pub(crate) fn clear_player_target(
 /// entity order and seat order disagree (found by post-implementation review).
 pub fn click_select_capture_system(
     mouse: Res<ButtonInput<MouseButton>>,
+    mut motion: MessageReader<bevy::input::mouse::MouseMotion>,
+    mut gesture: Local<ClickGesture>,
     clock: Res<SimClock>,
     virtual_time: Res<Time<Virtual>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -223,18 +225,21 @@ pub fn click_select_capture_system(
     aim_cameras: Query<(&ActiveCameraMode, &CameraTargets), With<FirstPersonCameraMode>>,
     mut sim_input: ResMut<SimInput>,
 ) {
-    if !mouse.just_pressed(MouseButton::Left) {
+    // Click vs drag: the left button also orbits the camera, so a selection is decided on RELEASE,
+    // and only when the pointer moved less than `SELECT_DRAG_PIXELS` since the press. The gesture
+    // lives here in the capture layer (the pick is still recorded in `SimInput`); the fixed tick
+    // never sees pointer motion.
+    let moved: f32 = motion.read().map(|e| e.delta.length()).sum();
+    // Skip world targeting when ui_focus_system gave a UI node the press this frame.
+    // Each panel root carries FocusPolicy::Block + Interaction, so any click inside
+    // a panel rect registers Pressed on the panel root (or its child button). Clicks
+    // outside open panels pass through normally and reach world targeting.
+    let ui_blocked = ui_interactions.iter().any(|i| *i == Interaction::Pressed);
+    if !gesture.step(mouse.just_pressed(MouseButton::Left), ui_blocked, moved, mouse.just_released(MouseButton::Left)) {
         return;
     }
     // Real pause: a click while the clock is held selects nothing.
     if crate::runtime::sim_clock::clock_held(&clock, &virtual_time) {
-        return;
-    }
-    // Skip world targeting when ui_focus_system gave a UI node the click this frame.
-    // Each panel root carries FocusPolicy::Block + Interaction, so any click inside
-    // a panel rect registers Pressed on the panel root (or its child button). Clicks
-    // outside open panels pass through normally and reach world targeting.
-    if ui_interactions.iter().any(|i| *i == Interaction::Pressed) {
         return;
     }
     let Ok(window) = windows.single() else { return };
@@ -285,6 +290,83 @@ pub fn click_select_capture_system(
         // Clicked empty space: clear this player's target (the tick skips a player with none).
         None => TargetClick::Clear { player: player_id.0.clone() },
     });
+}
+
+/// Pointer travel (pixels, summed mouse motion between press and release) above which a left
+/// button press is a camera drag, not a click: it selects nothing and changes no target.
+pub const SELECT_DRAG_PIXELS: f32 = 5.0;
+
+/// Press-to-release state of the current left-button gesture for `click_select_capture_system`.
+#[derive(Default)]
+pub struct ClickGesture {
+    active: bool,
+    moved: f32,
+    blocked: bool,
+}
+
+impl ClickGesture {
+    /// Advances one frame; returns true on the frame a click completes (released, pointer travel
+    /// at most `SELECT_DRAG_PIXELS`, the press was not on UI). Pure, so it is unit-tested without
+    /// a window.
+    pub fn step(&mut self, just_pressed: bool, ui_blocked: bool, moved: f32, just_released: bool) -> bool {
+        if just_pressed {
+            *self = ClickGesture { active: true, moved: 0.0, blocked: ui_blocked };
+        }
+        if self.active {
+            self.moved += moved;
+        }
+        if !just_released {
+            return false;
+        }
+        let done = std::mem::take(self);
+        done.active && !done.blocked && done.moved <= SELECT_DRAG_PIXELS
+    }
+}
+
+#[cfg(test)]
+mod click_gesture_tests {
+    use super::*;
+
+    #[test]
+    fn a_press_alone_selects_nothing_the_release_does() {
+        let mut g = ClickGesture::default();
+        assert!(!g.step(true, false, 0.0, false), "no selection on press");
+        assert!(!g.step(false, false, 0.0, false), "none while held");
+        assert!(g.step(false, false, 0.0, true), "a still click selects on release");
+    }
+
+    #[test]
+    fn a_drag_past_the_threshold_selects_nothing() {
+        let mut g = ClickGesture::default();
+        g.step(true, false, 0.0, false);
+        g.step(false, false, SELECT_DRAG_PIXELS + 1.0, false);
+        assert!(!g.step(false, false, 0.0, true), "a drag must not select or clear the target");
+    }
+
+    #[test]
+    fn small_jitter_still_counts_as_a_click_and_travel_adds_up() {
+        let mut g = ClickGesture::default();
+        g.step(true, false, 0.0, false);
+        g.step(false, false, 2.0, false);
+        assert!(g.step(false, false, 2.0, true), "4 px in total is still a click");
+        g.step(true, false, 0.0, false);
+        g.step(false, false, 3.0, false);
+        assert!(!g.step(false, false, 3.0, true), "two small moves add up past the threshold");
+    }
+
+    #[test]
+    fn a_press_on_ui_never_selects_and_a_release_without_press_never_selects() {
+        let mut g = ClickGesture::default();
+        g.step(true, true, 0.0, false);
+        assert!(!g.step(false, false, 0.0, true));
+        assert!(!g.step(false, false, 0.0, true), "release without a recorded press");
+    }
+
+    #[test]
+    fn a_press_and_release_in_one_frame_is_a_click() {
+        let mut g = ClickGesture::default();
+        assert!(g.step(true, false, 0.0, true));
+    }
 }
 
 /// Whether a click candidate at screen distance `dist` (pixels from the cursor) replaces the best one so far: it must be inside the catch radius and nearer,

@@ -79,6 +79,7 @@ fn base_camera_config() -> CameraConfig {
         look_speed: 2.0,
         fov: 60.0,
         transition: None,
+        recenter: Default::default(),
     }
 }
 
@@ -3054,7 +3055,7 @@ fn test_orbit_state() -> ironhold_core::capabilities::camera::OrbitState {
         min_radius: 4.5,
         max_radius: 9.0,
         pitch: 0.5,
-        yaw: 0.0,
+        yaw_offset: 0.0,
         look_at_offset: Vec3::ZERO,
         min_pitch: 0.1,
         max_pitch: 0.9,
@@ -3068,6 +3069,8 @@ fn test_orbit_state() -> ironhold_core::capabilities::camera::OrbitState {
         look_down_key: None,
         look_speed: 2.0,
         gamepad_deadzone: 0.15,
+        recenter: Default::default(),
+        idle_secs: 0.0,
     }
 }
 
@@ -4238,6 +4241,9 @@ fn test_click_select_resolves_against_the_viewport_the_cursor_is_actually_over()
     set_cursor_position(&mut app, 320.0, 360.0);
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
     app.update();
+    // A click selects on RELEASE now (the left button also orbits the camera, so a drag must not select).
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
 
     assert_eq!(
         app.world().resource::<CurrentTarget>().0.as_deref(), Some("left_entity"),
@@ -4286,6 +4292,9 @@ fn test_click_select_resolves_against_the_other_viewport_when_cursor_moves_there
     set_cursor_position(&mut app, 960.0, 360.0);
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
     app.update();
+    // A click selects on RELEASE now (the left button also orbits the camera, so a drag must not select).
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
 
     assert_eq!(
         app.world().resource::<CurrentTarget>().0.as_deref(), Some("right_entity"),
@@ -4315,12 +4324,70 @@ fn test_click_select_single_camera_regression_unaffected_by_viewport_fix() {
     set_cursor_position(&mut app, 640.0, 360.0);
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
     app.update();
+    // A click selects on RELEASE now (the left button also orbits the camera, so a drag must not select).
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
 
     assert_eq!(
         app.world().resource::<CurrentTarget>().0.as_deref(), Some("only_entity"),
         "an ordinary single-camera (non-split) scene must still select correctly after the \
          viewport-aware fix — regression guard"
     );
+}
+
+/// The left button also orbits the camera (third_person_camera_controls, Phase A): a click selects on release, and a drag past a
+/// few pixels selects nothing and clears nothing, even when it ends over empty space.
+#[test]
+fn test_click_select_a_left_drag_does_not_change_the_target_but_a_click_does() {
+    let mut app = setup_test_app();
+    app.update();
+    spawn_primary_window(&mut app, 1280, 720, 1.0);
+
+    let player = app.world_mut().spawn((SpawnId("only_player".to_string()), PlayerTarget::default())).id();
+    let (t, g, camera) = ortho_camera_bundle(
+        Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 10.0, true, 0, None, UVec2::new(1280, 720),
+    );
+    app.world_mut().spawn((Camera3d::default(), camera, t, g, test_orbit_camera(player)));
+    let only_entity = app.world_mut().spawn((
+        SpawnId("only_entity".to_string()),
+        GlobalTransform::from_translation(Vec3::ZERO),
+        ClickSelectable,
+    )).id();
+    app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("only_entity".to_string(), only_entity);
+    let target = |app: &App| app.world().resource::<CurrentTarget>().0.clone();
+
+    // A still click on the entity selects it, on release (not on press).
+    set_cursor_position(&mut app, 640.0, 360.0);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.update();
+    assert_eq!(target(&app), None, "a press alone selects nothing");
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
+    assert_eq!(target(&app).as_deref(), Some("only_entity"), "the release of a still click selects");
+
+    // A drag that ends over empty space must not clear it (a click there would).
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+    set_cursor_position(&mut app, 640.0, 360.0);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.update();
+    // The harness has no input plugin to clear the per-frame `just_*` state, so do what it does between frames.
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+    set_cursor_position(&mut app, 100.0, 100.0);
+    app.world_mut().resource_mut::<Messages<bevy::input::mouse::MouseMotion>>()
+        .write(bevy::input::mouse::MouseMotion { delta: Vec2::new(-540.0, -260.0) });
+    app.update();
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
+    assert_eq!(target(&app).as_deref(), Some("only_entity"), "a left-drag (camera orbit) must not change the target");
+
+    // The same release without the drag would clear it: a click on empty space.
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.update();
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    app.update();
+    assert_eq!(target(&app), None, "a still click on empty space clears the target as before");
 }
 
 // ── Per-player targeting (Phase 1, per_player_split_screen_targeting.md) ───────────
@@ -4380,6 +4447,9 @@ fn test_click_select_only_changes_the_clicking_players_target() {
     // Click the left viewport — only the left (primary) player should get a target.
     set_cursor_position(&mut app, 320.0, 360.0);
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.update();
+    // A click selects on RELEASE now (the left button also orbits the camera, so a drag must not select).
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
     app.update();
 
     assert_eq!(
@@ -4452,6 +4522,9 @@ fn test_click_with_no_camera_owner_acts_for_the_lower_spawn_id_when_two_players_
 
         set_cursor_position(&mut app, 640.0, 360.0);
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.update();
+        // A click selects on RELEASE now (the left button also orbits the camera, so a drag must not select).
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
         app.update();
         let target_of = |id: &str| {
             let e = players.iter().find(|(i, _)| *i == id).unwrap().1;
@@ -6923,8 +6996,8 @@ fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
         app.world_mut().run_system_once(camera_orbit_system).unwrap();
     }
 
-    let yaw_with_look = get_orbit(&app, cam_with_look).yaw;
-    let yaw_without_look = get_orbit(&app, cam_without_look).yaw;
+    let yaw_with_look = get_orbit(&app, cam_with_look).yaw_offset;
+    let yaw_without_look = get_orbit(&app, cam_without_look).yaw_offset;
     assert!(
         yaw_with_look > 0.0,
         "look_left held should increase yaw over several ticks, got {yaw_with_look}"
@@ -6955,7 +7028,7 @@ fn test_keyboard_look_right_decreases_yaw() {
         app.world_mut().run_system_once(camera_orbit_system).unwrap();
     }
 
-    let yaw = get_orbit(&app, cam).yaw;
+    let yaw = get_orbit(&app, cam).yaw_offset;
     assert!(yaw < 0.0, "look_right held should decrease yaw, got {yaw}");
 }
 
@@ -7040,7 +7113,7 @@ fn test_no_look_keys_bound_is_unaffected_by_keyboard_input_regression() {
     }
 
     let orbit = get_orbit(&app, cam);
-    assert_eq!(orbit.yaw, 0.0, "no look keys bound -> yaw must stay exactly at its spawned value");
+    assert_eq!(orbit.yaw_offset, 0.0, "no look keys bound -> yaw must stay exactly at its spawned value");
     assert_eq!(orbit.pitch, 0.5, "no look keys bound -> pitch must stay exactly at its spawned value");
 }
 
