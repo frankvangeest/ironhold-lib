@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: Ready (revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
+_Status: In Progress (Phase A; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -9,7 +9,7 @@ Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisio
 
 | Phase | What | Status | Completed |
 |---|---|---|---|
-| A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | Queued | — |
+| A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | In Progress | — |
 | C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | Queued | — |
 | B | Camera reset input (pad R3 default) | Queued | — |
 
