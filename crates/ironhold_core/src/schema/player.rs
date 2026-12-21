@@ -120,14 +120,32 @@ impl PlayerConfig {
 /// Camera tuning (offset, radii, speeds). `deny_unknown_fields`: the co-op layout fields
 /// `split:` / `party:` used to live here and moved to the scene's `screen_layout:`, so a stale
 /// leftover is a load error with a hint, not a silently ignored field.
+///
+/// Every field has its own serde default (the values of `CameraConfig::default()`), so a prefab can
+/// write just the part it wants to change, e.g. `camera: ( recenter: ( when: Moving ) )`. Per-field
+/// defaults (not a struct-level `#[serde(default)]`) so the defaults live in one place, the
+/// `Default` impl below calls the same functions.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CameraConfig {
+    /// Camera offset from the character at start (x, y, z). Its length is the start radius.
+    /// Default: (0, 5, 10).
+    #[serde(default = "default_camera_offset")]
     pub offset: (f32, f32, f32),
+    /// Point the camera looks at, relative to the character. Default: (0, 2, 0).
+    #[serde(default = "default_camera_look_at_offset")]
     pub look_at_offset: (f32, f32, f32),
+    /// Scroll-wheel zoom speed. Default: 10.0.
+    #[serde(default = "default_camera_zoom_speed")]
     pub zoom_speed: f32,
+    /// Mouse-drag orbit speed. Default: 0.5.
+    #[serde(default = "default_camera_orbit_speed")]
     pub orbit_speed: f32,
+    /// Closest zoom radius. Default: 2.0.
+    #[serde(default = "default_camera_min_radius")]
     pub min_radius: f32,
+    /// Farthest zoom radius. Default: 20.0.
+    #[serde(default = "default_camera_max_radius")]
     pub max_radius: f32,
     /// Minimum pitch in radians (looking up). Default: 0.1.
     #[serde(default = "default_min_pitch")]
@@ -145,7 +163,8 @@ pub struct CameraConfig {
     /// Camera pitch at scene start in radians. Default: 0.5.
     #[serde(default = "default_initial_pitch")]
     pub initial_pitch: f32,
-    /// Camera yaw at scene start in radians. Default: 0.0.
+    /// Camera yaw at scene start in radians, **relative to the character's facing** (0 = directly
+    /// behind it). Default: 0.0.
     #[serde(default)]
     pub initial_yaw: f32,
     /// Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/
@@ -162,6 +181,86 @@ pub struct CameraConfig {
     /// Blend behavior when `SetCameraMode` switches onto this mode (**v2**). Absent = instant cut.
     #[serde(default)]
     pub transition: Option<crate::schema::camera::CameraTransition>,
+    /// Swing an orbited camera back behind the character. Default: off (`when: Never`). See
+    /// `RecenterDef`.
+    #[serde(default)]
+    pub recenter: RecenterDef,
+}
+
+fn default_camera_offset() -> (f32, f32, f32) { (0.0, 5.0, 10.0) }
+fn default_camera_look_at_offset() -> (f32, f32, f32) { (0.0, 2.0, 0.0) }
+fn default_camera_zoom_speed() -> f32 { 10.0 }
+fn default_camera_orbit_speed() -> f32 { 0.5 }
+fn default_camera_min_radius() -> f32 { 2.0 }
+fn default_camera_max_radius() -> f32 { 20.0 }
+
+/// The engine's fallback `Orbit` camera tuning, used whenever a player prefab authors neither
+/// `camera` nor `camera_mode`, and the base a partially written `camera: ( ... )` fills up from.
+/// `ironhold_cli` reads `min_radius`/`max_radius` from here for its `label_depth_scale` check.
+impl Default for CameraConfig {
+    fn default() -> Self {
+        Self {
+            offset: default_camera_offset(),
+            look_at_offset: default_camera_look_at_offset(),
+            zoom_speed: default_camera_zoom_speed(),
+            orbit_speed: default_camera_orbit_speed(),
+            min_radius: default_camera_min_radius(),
+            max_radius: default_camera_max_radius(),
+            min_pitch: default_min_pitch(),
+            max_pitch: default_max_pitch(),
+            orbit_button: default_orbit_button(),
+            character_rotate_button: default_character_rotate_button(),
+            initial_pitch: default_initial_pitch(),
+            initial_yaw: 0.0,
+            look_speed: default_look_speed(),
+            fov: default_fov(),
+            transition: None,
+            recenter: RecenterDef::default(),
+        }
+    }
+}
+
+/// When an orbited camera swings back to sit behind the character (`CameraConfig.recenter`).
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RecenterWhen {
+    /// Never recenter (default): the camera stays where the player left it relative to the character.
+    #[default]
+    Never,
+    /// Recenter only while the character is moving, once `delay_secs` have passed since the last look input.
+    Moving,
+    /// Recenter after `delay_secs` without look input, whatever the character does.
+    Always,
+}
+
+/// Recenter tuning for an `Orbit` camera: the camera's angle relative to the character's facing
+/// decays to 0 (directly behind) along the shortest arc. Presentation only (never changes the
+/// character, not part of the sim digest). Ignored by `Party`/`Shared` and `FirstPerson` cameras.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RecenterDef {
+    /// When to recenter. Default: `Never`.
+    #[serde(default)]
+    pub when: RecenterWhen,
+    /// Seconds without look input (orbit drag, camera look keys, pad right stick Y) before
+    /// recentering starts. Must be >= 0. Default: 1.5.
+    #[serde(default = "default_recenter_delay_secs")]
+    pub delay_secs: f32,
+    /// Degrees per second the camera swings back at. Must be > 0. Default: 180.0.
+    #[serde(default = "default_recenter_speed_deg")]
+    pub speed_deg: f32,
+}
+
+fn default_recenter_delay_secs() -> f32 { 1.5 }
+fn default_recenter_speed_deg() -> f32 { 180.0 }
+
+impl Default for RecenterDef {
+    fn default() -> Self {
+        Self {
+            when: RecenterWhen::Never,
+            delay_secs: default_recenter_delay_secs(),
+            speed_deg: default_recenter_speed_deg(),
+        }
+    }
 }
 
 // 45.0, not a rounder "60.0", deliberately: Bevy's `PerspectiveProjection::default()` is exactly
@@ -1122,5 +1221,57 @@ mod seat_inputs_tests {
         // ThirdPerson is unchanged: left/right turn.
         let third = InputMap::resolve(Some(&entry(r#"(seat: "p1", left: "ArrowLeft")"#)), ControlScheme::ThirdPerson, 0);
         assert_eq!((third.left.as_deref(), third.strafe_left.as_deref()), (Some("ArrowLeft"), None));
+    }
+}
+
+#[cfg(test)]
+mod camera_config_tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<CameraConfig, ron::error::SpannedError> {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(text)
+    }
+
+    #[test]
+    fn an_empty_camera_block_is_the_engine_default() {
+        let c = parse("()").expect("empty camera parses");
+        let d = CameraConfig::default();
+        assert_eq!((c.offset, c.look_at_offset, c.zoom_speed, c.orbit_speed), (d.offset, d.look_at_offset, d.zoom_speed, d.orbit_speed));
+        assert_eq!((c.min_radius, c.max_radius), (2.0, 20.0));
+        assert_eq!(c.orbit_button, "Either");
+        assert_eq!(c.character_rotate_button.as_deref(), Some("Right"));
+        assert_eq!(c.recenter, RecenterDef::default());
+        assert_eq!(c.recenter.when, RecenterWhen::Never, "recenter is off unless authored");
+    }
+
+    #[test]
+    fn a_partial_camera_block_with_recenter_parses() {
+        let c = parse("(recenter: (when: Moving, delay_secs: 1.5, speed_deg: 180.0))").expect("partial camera parses");
+        assert_eq!(c.recenter, RecenterDef { when: RecenterWhen::Moving, delay_secs: 1.5, speed_deg: 180.0 });
+        assert_eq!(c.max_radius, 20.0, "untouched fields keep their defaults");
+        let c = parse("(max_radius: 30.0, recenter: (when: Always))").expect("partial recenter parses");
+        assert_eq!((c.max_radius, c.min_radius), (30.0, 2.0));
+        assert_eq!((c.recenter.when, c.recenter.delay_secs, c.recenter.speed_deg), (RecenterWhen::Always, 1.5, 180.0));
+    }
+
+    #[test]
+    fn the_orbit_camera_mode_takes_a_recenter_block() {
+        let m: crate::schema::camera::CameraModeDef = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str("Orbit((recenter: (when: Moving)))")
+            .expect("Orbit with recenter parses");
+        match m {
+            crate::schema::camera::CameraModeDef::Orbit(c) => assert_eq!(c.recenter.when, RecenterWhen::Moving),
+            other => panic!("expected Orbit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_fields_are_still_rejected() {
+        assert!(parse("(bogus: 1.0)").is_err(), "deny_unknown_fields stays on CameraConfig");
+        assert!(parse("(recenter: (when: Moving, bogus: 1.0))").is_err(), "and on RecenterDef");
+        assert!(parse("(split: Vertical)").is_err(), "the removed split field still errors");
     }
 }

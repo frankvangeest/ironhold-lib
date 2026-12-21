@@ -1362,7 +1362,7 @@ fn spawn_orbit_camera_for_player(
 /// (unlike the single-player fallback's `spawn_active_camera_for_player`) is not mode-generic in
 /// v1 — only `Orbit` is supported there. Bug fix (found by 4 independent post-implementation
 /// reviews): the split/party paths originally read `player_config.camera` directly, silently
-/// ignoring an authored `camera_mode: Orbit(...)` and falling back to `default_camera_config()`
+/// ignoring an authored `camera_mode: Orbit(...)` and falling back to `CameraConfig::default()`
 /// whenever a migrated prefab dropped its legacy `camera:` block — exactly what
 /// `local_coop_demo`'s `player_male`/`player_female` (room4) did, regressing their
 /// `orbit_button: "None"`/`zoom_speed: 0.0` split-screen mouse-decoupling.
@@ -1401,7 +1401,7 @@ fn orbit_state_from_config(cam: &CameraConfig, inputs: Option<&InputMap>) -> Orb
         min_radius: cam.min_radius,
         max_radius: cam.max_radius,
         pitch: cam.initial_pitch,
-        yaw: cam.initial_yaw,
+        yaw_offset: cam.initial_yaw,
         look_at_offset: Vec3::from(cam.look_at_offset),
         min_pitch: cam.min_pitch,
         max_pitch: cam.max_pitch,
@@ -1415,6 +1415,8 @@ fn orbit_state_from_config(cam: &CameraConfig, inputs: Option<&InputMap>) -> Orb
         look_down_key: inputs.and_then(|i| i.look_down.as_deref().and_then(InputMap::parse_key)),
         look_speed: cam.look_speed,
         gamepad_deadzone: inputs.map_or(0.15, |i| i.gamepad_deadzone),
+        recenter: cam.recenter,
+        idle_secs: 0.0,
     }
 }
 
@@ -1731,30 +1733,6 @@ fn spawn_active_camera_for_player(
     }
 }
 
-/// The engine's fallback `Orbit` camera tuning, used whenever a player prefab authors neither
-/// `camera` nor `camera_mode`. `pub` (not `pub(crate)`) so `ironhold_cli`'s `validate.rs` can read
-/// `min_radius`/`max_radius` directly for its `label_depth_scale.reference_distance` range check,
-/// instead of duplicating these numbers as a second, driftable copy in a different crate.
-pub fn default_camera_config() -> CameraConfig {
-    CameraConfig {
-        offset: (0.0, 5.0, 10.0),
-        look_at_offset: (0.0, 2.0, 0.0),
-        zoom_speed: 10.0,
-        orbit_speed: 0.5,
-        min_radius: 2.0,
-        max_radius: 20.0,
-        min_pitch: 0.1,
-        max_pitch: 0.9,
-        orbit_button: "Either".to_string(),
-        character_rotate_button: Some("Right".to_string()),
-        initial_pitch: 0.5,
-        initial_yaw: 0.0,
-        look_speed: 2.0,
-        fov: crate::schema::player::default_fov(),
-        transition: None,
-    }
-}
-
 /// Builds a `PlayerConfig` from a `tags: ["player"]` prefab. Single source of truth for the
 /// sites that assemble one by hand: the scene-load GLB/primitive collector (`scene_loader.rs`)
 /// and the dynamic `Action::Spawn` character-select path (`action_executor.rs`, GLB only — see
@@ -1806,7 +1784,7 @@ pub(crate) fn assemble_player_config(
     PlayerConfig {
         model_source,
         initial_position,
-        camera: prefab.components.camera.clone().unwrap_or_else(default_camera_config),
+        camera: prefab.components.camera.clone().unwrap_or_default(),
         camera_mode: prefab.components.camera_mode.clone(),
         // Written by `seat_player` together with the slot (the engine defaults until then).
         inputs: crate::schema::player::InputMap::default(),

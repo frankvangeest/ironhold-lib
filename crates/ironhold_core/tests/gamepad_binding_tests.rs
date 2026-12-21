@@ -61,6 +61,7 @@ fn test_camera_config() -> CameraConfig {
         look_speed: 2.0,
         fov: 60.0,
         transition: None,
+        recenter: Default::default(),
     }
 }
 
