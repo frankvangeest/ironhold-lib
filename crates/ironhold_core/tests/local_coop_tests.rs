@@ -4373,8 +4373,6 @@ fn test_click_select_a_left_drag_does_not_change_the_target_but_a_click_does() {
     // The harness has no input plugin to clear the per-frame `just_*` state, so do what it does between frames.
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
     set_cursor_position(&mut app, 100.0, 100.0);
-    app.world_mut().resource_mut::<Messages<bevy::input::mouse::MouseMotion>>()
-        .write(bevy::input::mouse::MouseMotion { delta: Vec2::new(-540.0, -260.0) });
     app.update();
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -4388,6 +4386,76 @@ fn test_click_select_a_left_drag_does_not_change_the_target_but_a_click_does() {
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
     app.update();
     assert_eq!(target(&app), None, "a still click on empty space clears the target as before");
+}
+
+/// One player, one camera, one selectable at the screen centre (640, 360) of a 1280x720 window.
+fn click_gesture_app() -> App {
+    let mut app = setup_test_app();
+    app.update();
+    spawn_primary_window(&mut app, 1280, 720, 1.0);
+    let player = app.world_mut().spawn((SpawnId("only_player".to_string()), PlayerTarget::default())).id();
+    let (t, g, camera) = ortho_camera_bundle(
+        Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 10.0, true, 0, None, UVec2::new(1280, 720),
+    );
+    app.world_mut().spawn((Camera3d::default(), camera, t, g, test_orbit_camera(player)));
+    let only_entity = app.world_mut().spawn((
+        SpawnId("only_entity".to_string()),
+        GlobalTransform::from_translation(Vec3::ZERO),
+        ClickSelectable,
+    )).id();
+    app.world_mut().resource_mut::<SpawnRegistry>().entities.insert("only_entity".to_string(), only_entity);
+    set_cursor_position(&mut app, 640.0, 360.0);
+    app
+}
+
+/// The harness has no input plugin, so clear the per-frame `just_*` state the way it would between frames.
+fn mouse_frame(app: &mut App, f: impl FnOnce(&mut ButtonInput<MouseButton>)) {
+    {
+        let mut input = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        input.clear();
+        f(&mut input);
+    }
+    app.update();
+}
+
+fn current_target(app: &App) -> Option<String> { app.world().resource::<CurrentTarget>().0.clone() }
+
+#[test]
+fn test_click_select_press_while_the_clock_is_held_never_becomes_a_click() {
+    use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
+    let mut app = click_gesture_app();
+    app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+    mouse_frame(&mut app, |i| i.press(MouseButton::Left));
+    app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+    mouse_frame(&mut app, |i| i.release(MouseButton::Left));
+    assert_eq!(current_target(&app), None, "a press made while paused blocks the whole gesture, even released after the resume");
+}
+
+#[test]
+fn test_click_select_press_on_ui_then_release_over_the_world_selects_nothing() {
+    let mut app = click_gesture_app();
+    let node = app.world_mut().spawn(Interaction::Pressed).id();
+    mouse_frame(&mut app, |i| i.press(MouseButton::Left));
+    app.world_mut().entity_mut(node).insert(Interaction::None);
+    mouse_frame(&mut app, |i| i.release(MouseButton::Left));
+    assert_eq!(current_target(&app), None);
+}
+
+#[test]
+fn test_click_select_world_press_then_release_over_a_panel_selects_nothing() {
+    let mut app = click_gesture_app();
+    mouse_frame(&mut app, |i| i.press(MouseButton::Left));
+    app.world_mut().spawn(Interaction::Hovered);
+    mouse_frame(&mut app, |i| i.release(MouseButton::Left));
+    assert_eq!(current_target(&app), None);
+}
+
+#[test]
+fn test_click_select_a_still_click_in_the_gesture_rig_selects() {
+    let mut app = click_gesture_app();
+    mouse_frame(&mut app, |i| i.press(MouseButton::Left));
+    mouse_frame(&mut app, |i| i.release(MouseButton::Left));
+    assert_eq!(current_target(&app).as_deref(), Some("only_entity"));
 }
 
 // ── Per-player targeting (Phase 1, per_player_split_screen_targeting.md) ───────────
