@@ -24,6 +24,17 @@
           jump: RelativeToHeight(percent: 100.0),
           double_jump: true,
         ),
+        // Camera feature demo (third_person_camera_controls, Phase A). Only `recenter` is written, every other
+        // camera field keeps its engine default (offset, 2..20 zoom range, left-drag orbit, right-drag steer).
+        // Left-drag orbits the camera around the character; once you stop dragging and keep walking, the camera
+        // swings back behind you after 1.5 s at 180 degrees per second. `when: Always` would do it standing still too.
+        camera: (
+          recenter: (
+            when: Moving,
+            delay_secs: 1.5,
+            speed_deg: 180.0,
+          ),
+        ),
       ),
       primitive: (
         radius: 0.4,

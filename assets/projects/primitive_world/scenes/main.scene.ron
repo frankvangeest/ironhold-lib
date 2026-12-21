@@ -5,9 +5,9 @@
   tonemapping: AcesFitted,
 
   // Pre-existing misconfiguration fixed alongside the screen_offset migration below:
-  // reference_distance was 25.0, but player_capsule authors no camera: block, so it inherits the
-  // engine's default Orbit range (min_radius 2.0 / max_radius 20.0, entity_spawner.rs's
-  // default_camera_config) — 25.0 sat entirely outside that range, so the (reference_distance /
+  // reference_distance was 25.0, but player_capsule's camera: block only writes `recenter`, so it keeps the
+  // engine's default Orbit range (min_radius 2.0 / max_radius 20.0, CameraConfig::default() in
+  // schema/player.rs) — 25.0 sat entirely outside that range, so the (reference_distance /
   // distance) ratio never dropped below 1.0 and depth scaling never actually engaged at any
   // reachable zoom level. Retuned to sit inside the real range.
   label_depth_scale: (
@@ -620,6 +620,19 @@
       format: "{}",
       position: (16.0, 154.0),
       size: (220.0, 32.0),
+    )),
+    // Camera controls hint (third_person_camera_controls, Phase A). Plain ASCII only (the UI font has no other glyphs).
+    Label((
+      id: "camera_hint_1",
+      text: "Left-drag: look around. Right-drag: steer.",
+      position: (16.0, 226.0),
+      size: (700.0, 32.0),
+    )),
+    Label((
+      id: "camera_hint_2",
+      text: "Camera swings back behind you when you walk.",
+      position: (16.0, 256.0),
+      size: (700.0, 32.0),
     )),
     // Active buff/debuff display — updated by shrine interaction and modifier expiry events.
     Label((
