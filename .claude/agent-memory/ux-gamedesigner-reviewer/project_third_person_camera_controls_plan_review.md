@@ -1,0 +1,16 @@
+---
+name: third-person-camera-controls-plan-review
+description: WoW-style camera/keys plan review r1 (2026-12-21) - phases A (recenter), C (A/D strafe, Q/E turn, strafe_mouse_button removed), B (R3 reset); left/right changes meaning silently
+metadata:
+  type: project
+---
+
+Plan-review r1 of `planning/features/third_person_camera_controls.md` (f986a13). Frank decided: `left`/`right` = strafe in both schemes, new `turn_left`/`turn_right` (Q/E), `strafe_left/right` and `strafe_mouse_button` removed; no button = UI mode, RMB-drag turns character+camera, LMB-drag orbits only; R3 reset, keyboard reset unbound.
+
+Hazards raised:
+- Existing `left:`/`right:` entries change from turn to strafe with NO parse error (only the removed `strafe_*` fields get hints). local_coop p2-p4 are the shipped case.
+- With `orbit_button: "Either"`, LMB both click-selects a target and drag-orbits: needs a click-vs-drag pin test. 3rd_person_game_demo uses `orbit_button: "Right"`, so LMB orbit-only does not exist there.
+- Right stick X turns the character (not camera yaw), so R3 reset mostly helps pitch/LMB-orbit until camera-relative pad movement ships.
+- The plan has no playtest table; primitive_world is the natural demo of all three phases.
+
+**How to apply:** at the Phase C plan-review, check the "changed meaning" docs row for `left`/`right`, the removed-field hint texts, the local_coop p2-p4 strafe decision and the 3rd_person Taunt key move. Related: [[player-seat-redesign-s1-plan-review]], [[gamepad-input-system]].
