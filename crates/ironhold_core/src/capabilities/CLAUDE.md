@@ -296,6 +296,19 @@ mouse would drive every split camera, so **every split-screen player prefab must
 `zoom_speed: 0.0`, `orbit_button: "None"` and `character_rotate_button: None`**: `character_rotate_button` is a
 separate switch (default right-mouse) that otherwise spins every split player's character at once.
 
+## Orbit camera: yaw is an offset from the character's facing
+
+`OrbitState.yaw_offset` is the camera's angle **relative to the character**; `camera_orbit_system` (`Update`) builds the pose from
+`character_yaw(Transform.rotation) + yaw_offset` (pure `orbit_camera_position`), so any turn (fixed-tick `Turn`, right-drag) takes the camera
+along (Bevy forward is -Z, the camera sits at +Z, so offset 0 is behind). The button in `character_rotate_button` turns only the character
+(the one presentation-side write to the character, the known replay gap, which must not grow); another `orbit_button` button changes
+`yaw_offset`; every orbit button changes pitch. `CameraConfig.initial_yaw` is relative too. `recenter` (`RecenterDef`, `when` Never/Moving/Always,
+`delay_secs`, `speed_deg`) decays `yaw_offset` to 0 through the pure `recenter_step` after `OrbitState.idle_secs` (time since a look input: offset drag,
+look keys, pad stick Y beyond `gamepad_deadzone`; stick X is `Turn`, not look). `Moving` reads `LocomotionState.moving` (written in FixedUpdate, read here in Update).
+Presentation only: nothing here feeds the sim digest. `orbit_state_from_config` is the one builder (spawn and `apply_camera_mode` both use it).
+`click_select_capture_system` decides a left click on release below `SELECT_DRAG_PIXELS` of pointer travel (`ClickGesture`, capture layer, recorded
+in `SimInput`), because the left button also orbits.
+
 <!-- b:1359 -->
 ## Keyboard camera look
 

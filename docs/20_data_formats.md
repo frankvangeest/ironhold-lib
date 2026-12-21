@@ -2623,7 +2623,7 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 > as ground at all (see that field above), so it doesn't hit this fallback in the first place; it
 > just slides.
 
-**`CameraConfig` fields** (`components.camera` — omit the entire block to use engine defaults):
+**`CameraConfig` fields** (`components.camera` — omit the entire block to use engine defaults, or write only the fields you want to change: every field has its own default, so `camera: ( recenter: ( when: Moving ) )` is a complete block):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -2635,13 +2635,44 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 | `max_radius` | `f32` | `20.0` | Maximum zoom distance in metres |
 | `min_pitch` | `f32` | `0.1` | Minimum pitch in radians (looking up limit) |
 | `max_pitch` | `f32` | `0.9` | Maximum pitch in radians (looking down limit) |
-| `orbit_button` | `String` | `"Either"` | Mouse button that orbits the camera: `"Left"`, `"Right"`, `"Either"`, or `"None"` to disable manual mouse-orbit entirely (fixed-angle auto-follow only). An unrecognised value warns and falls back to `"Either"` at runtime; `ironhold_cli validate` also checks it. See the `"None"` note below. |
-| `character_rotate_button` | `Option<String>` | `Some("Right")` | Mouse button that also rotates the character yaw while orbiting; set to `None` to disable. Same accepted values and validation as `orbit_button` above when set. |
+| `orbit_button` | `String` | `"Either"` | Mouse button(s) that orbit the camera: `"Left"`, `"Right"`, `"Either"`, or `"None"` to disable manual mouse-orbit entirely (the camera then only follows the character, at its start angle). A button that is **not** also `character_rotate_button` swings the camera around the character without turning it (see the mouse table below); the vertical mouse movement of any orbit button always tilts the camera. An unrecognised value warns and falls back to `"Either"` at runtime; `ironhold_cli validate` also checks it. See the `"None"` note below. |
+| `character_rotate_button` | `Option<String>` | `Some("Right")` | Mouse button that turns the **character** while held and dragged (the camera turns along with it, so the camera angle relative to the character does not change). Set to `None` to disable. Same accepted values and validation as `orbit_button` above when set. |
 | `initial_pitch` | `f32` | `0.5` | Camera pitch at scene start in radians |
-| `initial_yaw` | `f32` | `0.0` | Camera yaw at scene start in radians |
+| `initial_yaw` | `f32` | `0.0` | Camera angle around the character at scene start in radians, **relative to the character's facing** (`0` = directly behind it, `3.14` = in front of it). It is an offset, not a world angle: the camera keeps this angle to the character as the character turns. |
 | `look_speed` | `f32` | `2.0` | Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/`look_right`/`look_up`/`look_down`) — roughly a full turn every ~3s at the default. A **separate** dial from `orbit_speed`, which is tuned as a mouse-pixel-delta multiplier and would be far too slow if reused as a keyboard-hold rate. Authored per-player, same as every other `CameraConfig` field. |
 | `fov` | `f32` | `45.0` | Field of view in degrees — matches Bevy's own `PerspectiveProjection` default exactly, so omitting this field reproduces the framing every project had before this field existed. Applied once at spawn (see [Unified camera modes](#unified-camera-modes-camera_mode-) above); a `SetCameraMode` switch (v2) with a `transition:` interpolates it smoothly instead — see [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below. Note `Follow`/`Fixed`'s own `fov` default is `60.0`, not `45.0` — a different struct with its own default, not an inconsistency in this one. |
+| `recenter` | `RecenterDef` | off (`when: Never`) | Swing an orbited camera back behind the character. See [Camera behind the character and `recenter`](#camera-behind-the-character-and-recenter) below. |
 | `transition` | `Option<CameraTransition>` | `None` | **v2.** Has **no effect at spawn** — a camera has nothing to blend from on its first frame. Only takes effect later, when `Action::SetCameraMode(mode: "default")` restores this mode and finds a `transition:` authored here to blend with. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below for the field's shape (`duration_secs`, `ease: EaseKind`). |
+
+#### Camera behind the character and `recenter`
+
+An `Orbit` camera sits at an angle **relative to the character's facing** (`initial_yaw` at the start). Whenever the character turns, by any means (turn keys, the right stick, right-drag), the camera turns with it and stays behind. Only a look input changes the angle itself:
+
+| Input | What it does |
+|---|---|
+| No mouse button held | The mouse is free (UI mode); nothing moves. |
+| Hold `character_rotate_button` (default **Right**) and move | Turns the character; the camera turns with it. The angle to the character does not change. |
+| Hold another `orbit_button` button (default `"Either"`, so **Left**) and move | Orbits the camera around the character; the character does **not** turn. Use it to look at the character from all sides. |
+| The camera look keys (`look_left`/`look_right`) | Orbit the camera like a left-drag. |
+| Right stick up/down on a pad | Tilts the camera (right stick left/right turns the character, as before). |
+
+A scene camera with `orbit_button: "None"` and `character_rotate_button: None` (split-screen) keeps its angle and now follows the character's turning too.
+
+**Click versus drag.** The left button also selects targets, so a click selects on **release**, and only if the pointer moved no more than about 5 pixels since the press. A left-drag orbits the camera and never changes the selected target.
+
+**`recenter`** swings an orbited camera back behind the character. It is off unless you write it:
+
+```ron
+camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `when` | `Never` / `Moving` / `Always` | `Never` | `Moving`: only while the character is moving (checked every frame, so starting to walk during the delay recenters once the delay has passed). `Always`: also when standing still. |
+| `delay_secs` | `f32` | `1.5` | Seconds since the last look input (orbit drag, camera look keys, right stick up/down) before recentering starts. Must be 0 or more. Turning the character (right-drag, turn keys, right stick left/right) is not look input. |
+| `speed_deg` | `f32` | `180.0` | Degrees per second the camera swings back at, along the shortest way round, never overshooting. Must be greater than 0. |
+
+`recenter` only applies to an `Orbit` camera. A `Shared` screen layout's party camera and a `FirstPerson` camera ignore it (`validate --strict` warns, `recenter_ignored`). `ironhold_cli validate` errors on a negative `delay_secs` or a `speed_deg` of 0 or less. Demo: `primitive_world`.
 
 > **The co-op layout is not on the prefab.** `camera:` is camera **tuning** only. Whether a 2+ player scene gets one viewport per player, one shared camera or one camera on the first player is the scene's `screen_layout:` field — see [Camera layout](#camera-layout-screen_layout-) below. A leftover `split:`/`party:` in a `camera:` block is a load error (see [Removed: split/party on the player prefab](#removed-splitparty-on-the-player-prefab)).
 
