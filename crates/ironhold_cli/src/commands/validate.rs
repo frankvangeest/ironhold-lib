@@ -511,18 +511,8 @@ fn orbit_config_vocab_problems(cfg: &CameraConfig, context: &str) -> Vec<(String
     }
     // `recenter` ranges (third_person_camera_controls, Phase A): a negative delay or a non-positive
     // speed would make the camera never settle (or swing the wrong way), so both are errors.
-    let rc = &cfg.recenter;
-    if !(rc.delay_secs.is_finite() && rc.delay_secs >= 0.0) {
-        out.push((
-            format!("{context}: recenter.delay_secs {} must be 0 or more (seconds without look input before the camera swings back)", rc.delay_secs),
-            "invalid_recenter",
-        ));
-    }
-    if !(rc.speed_deg.is_finite() && rc.speed_deg > 0.0) {
-        out.push((
-            format!("{context}: recenter.speed_deg {} must be greater than 0 (degrees per second the camera swings back at)", rc.speed_deg),
-            "invalid_recenter",
-        ));
+    for problem in cfg.recenter.problems() {
+        out.push((format!("{context}: {problem}"), "invalid_recenter"));
     }
     out
 }
@@ -4830,21 +4820,26 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
         let mut prefab_keys: Vec<&String> = catalog.prefabs.keys().collect();
         prefab_keys.sort();
         for key in prefab_keys {
-            // `recenter` only exists for an Orbit camera. A first-person camera ignores a `camera:` block entirely.
-            // (The Shared-layout case is per scene, below.)
+            // `recenter` only exists for an Orbit camera. A first-person, fixed or follow camera ignores a `camera:` block
+            // entirely. (The Shared-layout case is per scene, below.)
             let prefab = &catalog.prefabs[key];
-            if prefab.is_player()
-                && matches!(prefab.components.camera_mode, Some(CameraModeDef::FirstPerson(_)))
-                && prefab.components.camera.as_ref().is_some_and(|c| c.recenter.when != RecenterWhen::Never)
-            {
-                warnings.push(StrictWarning {
-                    source_file: "prefabs/prefabs.ron".to_string(),
-                    message: format!(
-                        "prefab {key:?}: camera.recenter is set, but its camera_mode is FirstPerson(...), which ignores `camera:` \
-                         and has no recenter -- remove the recenter block, or use an Orbit camera"
-                    ),
-                    kind: "recenter_ignored",
-                });
+            let non_orbit = match prefab.components.camera_mode {
+                Some(CameraModeDef::FirstPerson(_)) => Some("FirstPerson"),
+                Some(CameraModeDef::Fixed(_)) => Some("Fixed"),
+                Some(CameraModeDef::Follow(_)) => Some("Follow"),
+                _ => None,
+            };
+            if let (true, Some(mode_name)) = (prefab.is_player(), non_orbit) {
+                if prefab.components.camera.as_ref().is_some_and(|c| c.recenter.when != RecenterWhen::Never) {
+                    warnings.push(StrictWarning {
+                        source_file: "prefabs/prefabs.ron".to_string(),
+                        message: format!(
+                            "prefab {key:?}: camera.recenter is set, but its camera_mode is {mode_name}(...), which ignores `camera:` \
+                             and has no recenter -- remove the recenter block, or use an Orbit camera"
+                        ),
+                        kind: "recenter_ignored",
+                    });
+                }
             }
             // `controls: FirstPerson` only makes sense seen through a first-person camera: its strafe keys and right-stick look
             // assume one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
@@ -4892,15 +4887,30 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                 .filter(|p| p.is_player())
                 .collect();
             // A Shared screen layout frames everyone with one party camera, which has no yaw offset to recenter.
-            if matches!(scene.screen_layout, Some(ScreenLayoutDef::Shared { .. }))
-                && players.iter().any(|p| prefab_orbit_config(p).is_some_and(|c| c.recenter.when != RecenterWhen::Never))
-            {
-                warnings.push(StrictWarning {
-                    source_file: scene_path.clone(),
-                    message: "a player's camera sets `recenter`, but this scene's screen_layout is Shared: the one shared party \
-                              camera ignores recenter".to_string(),
-                    kind: "recenter_ignored",
-                });
+            if matches!(scene.screen_layout, Some(ScreenLayoutDef::Shared { .. })) {
+                let mut offenders: Vec<String> = instantiated
+                    .iter()
+                    .filter(|k| catalog.prefabs.get(**k).is_some_and(|p| p.is_player() && prefab_orbit_config(p).is_some_and(|c| c.recenter.when != RecenterWhen::Never)))
+                    .map(|k| format!("prefab {k:?}"))
+                    .collect();
+                offenders.sort();
+                offenders.dedup();
+                let mut presets: Vec<&String> = scene.camera_modes.iter()
+                    .filter(|(_, m)| matches!(m, CameraModeDef::Orbit(c) if c.recenter.when != RecenterWhen::Never))
+                    .map(|(k, _)| k)
+                    .collect();
+                presets.sort();
+                offenders.extend(presets.into_iter().map(|k| format!("camera_modes preset {k:?}")));
+                for who in offenders {
+                    warnings.push(StrictWarning {
+                        source_file: scene_path.clone(),
+                        message: format!(
+                            "scene {scene_path:?}: {who} sets `recenter`, but this scene's screen_layout is Shared: the one shared party \
+                             camera has no yaw offset and ignores recenter -- remove the recenter block, or use a Split or Single layout"
+                        ),
+                        kind: "recenter_ignored",
+                    });
+                }
             }
             // What each seat of this scene resolves `strafe_mouse_button` to (the seat's entry, then the prefab's scheme, then the engine default).
             let seat_strafe_buttons: Vec<(u32, Option<String>)> = {

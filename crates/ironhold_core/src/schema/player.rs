@@ -175,7 +175,7 @@ pub struct CameraConfig {
     #[serde(default = "default_look_speed")]
     pub look_speed: f32,
     /// Field of view in degrees. Static in v1 (applied once at spawn); interpolating it during
-    /// a `SetCameraMode` transition is v2 scope. Default: 60.0.
+    /// a `SetCameraMode` transition is v2 scope. Default: 45.0.
     #[serde(default = "default_fov")]
     pub fov: f32,
     /// Blend behavior when `SetCameraMode` switches onto this mode (**v2**). Absent = instant cut.
@@ -252,6 +252,21 @@ pub struct RecenterDef {
 
 fn default_recenter_delay_secs() -> f32 { 1.5 }
 fn default_recenter_speed_deg() -> f32 { 180.0 }
+
+impl RecenterDef {
+    /// Range problems, one message each (shared by `ironhold_cli validate` and the runtime spawn warning):
+    /// a negative or non-finite `delay_secs`, a non-positive or non-finite `speed_deg`.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !(self.delay_secs.is_finite() && self.delay_secs >= 0.0) {
+            out.push(format!("recenter.delay_secs {} must be 0 or more (seconds without look input before the camera swings back)", self.delay_secs));
+        }
+        if !(self.speed_deg.is_finite() && self.speed_deg > 0.0) {
+            out.push(format!("recenter.speed_deg {} must be greater than 0 (degrees per second the camera swings back at)", self.speed_deg));
+        }
+        out
+    }
+}
 
 impl Default for RecenterDef {
     fn default() -> Self {
@@ -1266,6 +1281,15 @@ mod camera_config_tests {
             crate::schema::camera::CameraModeDef::Orbit(c) => assert_eq!(c.recenter.when, RecenterWhen::Moving),
             other => panic!("expected Orbit, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn recenter_problems_lists_each_range_error() {
+        assert!(RecenterDef::default().problems().is_empty());
+        let both = RecenterDef { when: RecenterWhen::Moving, delay_secs: -1.0, speed_deg: 0.0 }.problems();
+        assert_eq!(both.len(), 2);
+        assert!(both[0].contains("delay_secs") && both[1].contains("speed_deg"));
+        assert_eq!(RecenterDef { when: RecenterWhen::Never, delay_secs: f32::NAN, speed_deg: f32::INFINITY }.problems().len(), 2, "non-finite values are problems too");
     }
 
     #[test]

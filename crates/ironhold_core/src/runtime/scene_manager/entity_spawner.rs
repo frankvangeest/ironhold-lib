@@ -1388,6 +1388,10 @@ fn resolve_orbit_config_for_multiplayer(pc: &PlayerConfig) -> CameraConfig {
 /// deadzone, rather than requiring a full `InputMap` to exist for a camera that has none to draw
 /// from. Every spawn-time caller always has a real player's `InputMap` and passes `Some(inputs)`.
 fn orbit_state_from_config(cam: &CameraConfig, inputs: Option<&InputMap>) -> OrbitState {
+    // Once per camera build (spawn or mode switch), never per frame: `validate` reports the same ranges as errors.
+    for problem in cam.recenter.problems() {
+        warn!("camera: {problem}; the recenter will misbehave (run `ironhold validate`)");
+    }
     let (orbit_lmb, orbit_rmb) = crate::capabilities::camera::parse_orbit_button(&cam.orbit_button);
     let (char_rot_lmb, char_rot_rmb) = cam.character_rotate_button
         .as_deref()
