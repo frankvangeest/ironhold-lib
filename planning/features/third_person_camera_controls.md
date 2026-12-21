@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: Draft, revision 1 (plan-review round 1 folded in; confirmation review pending)_
+_Status: Ready (revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -69,7 +69,7 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 ### A5. Tests and docs
 - Unit: `recenter_step` (shortest arc, no overshoot, wraparound); camera-yaw-from-character composition at several character yaws; serde (struct default, partial `camera:` parses, unknown field still rejected).
 - Camera tests (`camera_modes_tests.rs`): camera stays behind after `Turn`; Right-drag changes character yaw and leaves the offset; Left-drag changes the offset only; recenter delay and suppression by drag; split camera with orbit disabled follows turning.
-- **Pin: a click selects a target, a drag does not.** `targeting.rs:226` selects on `just_pressed(Left)` today; with Left-drag orbit the selection must not change after a drag past a small pixel threshold (implementation chooses: select on release below the threshold). Test it.
+- **Pin: a click selects a target, a drag does not.** `targeting.rs:226` selects on `just_pressed(Left)` today; with Left-drag orbit the selection must not change after a drag past a small pixel threshold (implementation chooses: select on release below the threshold). Test it. The release and threshold logic stays in the capture layer (`click_select_capture_system` records the pick in `SimInput`), never in the fixed tick (architect note).
 - CLI validate fixtures for the range errors and the Party/FirstPerson warning.
 - Docs: docs/20 `CameraConfig` table (~2632-2662; document the offset meaning of `initial_yaw`, mouse button roles, the click-vs-drag rule), `capabilities/CLAUDE.md`, STATUS.
 
