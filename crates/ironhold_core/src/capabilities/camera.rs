@@ -212,7 +212,9 @@ pub fn recenter_step(offset: f32, dt: f32, speed: f32) -> f32 {
 /// The yaw (rotation around +Y, radians) of a character's `Transform.rotation`. Bevy's forward is
 /// -Z, so yaw 0 faces -Z and a camera at +Z is behind it.
 pub fn character_yaw(rotation: Quat) -> f32 {
-    rotation.to_euler(EulerRot::YXZ).0
+    // The flattened forward vector, so a root with a little pitch or roll still gives its heading.
+    let forward = rotation * Vec3::NEG_Z;
+    (-forward.x).atan2(-forward.z)
 }
 
 /// Where the orbit camera sits: `target_pos` plus the radius along the camera's back direction,
@@ -235,6 +237,7 @@ pub fn camera_orbit_system(
     mut character_query: Query<&mut Transform, (With<CharacterController>, Without<OrbitCameraMode>)>,
     // Written by `player_movement_system` in FixedUpdate; read here in Update (one tick stale at most).
     locomotion_query: Query<&LocomotionState>,
+    sim: Res<crate::runtime::sim_clock::SimClock>,
     #[cfg(feature = "inspector")]
     inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
@@ -268,9 +271,14 @@ pub fn camera_orbit_system(
         // The rotate button turns the character (below) and the camera follows through the
         // character's yaw, so it must not also change the offset; any other orbit button orbits
         // the camera only. Pitch follows every orbit button.
-        let offset_drag = (orbit.orbit_lmb && lmb && !orbit.character_rotate_lmb)
-            || (orbit.orbit_rmb && rmb && !orbit.character_rotate_rmb);
-        let mut look_input = offset_drag;
+        // With both buttons held the rotate button wins: otherwise the camera would turn at twice the
+        // character's rate (the character's own turn already carries it).
+        let char_rotate = (orbit.character_rotate_rmb && rmb) || (orbit.character_rotate_lmb && lmb);
+        let offset_drag = !char_rotate
+            && ((orbit.orbit_lmb && lmb && !orbit.character_rotate_lmb)
+                || (orbit.orbit_rmb && rmb && !orbit.character_rotate_rmb));
+        // Any held mouse drag (orbit or steer, with the mouse moving) is look input for `recenter`.
+        let mut look_input = (orbit_active || char_rotate) && mouse_delta != Vec2::ZERO;
         if orbit_active {
             if offset_drag {
                 orbit.yaw_offset -= mouse_delta.x * orbit.orbit_speed * time.delta_secs();
@@ -345,9 +353,8 @@ pub fn camera_orbit_system(
             }
         }
 
-        let char_rotate = (orbit.character_rotate_rmb && rmb)
-            || (orbit.character_rotate_lmb && lmb);
-        if char_rotate {
+        // Not while the sim is held (pause): this write is not frame-time scaled, like first-person yaw.
+        if char_rotate && sim.is_running() {
             if let Ok(mut char_transform) = character_query.get_mut(target) {
                 char_transform.rotate_y(-mouse_delta.x * orbit.orbit_speed * time.delta_secs());
             }

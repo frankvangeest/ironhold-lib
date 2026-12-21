@@ -1542,15 +1542,20 @@ mod orbit_offset {
 
     #[test]
     fn a_drag_suppresses_recentering_and_restarts_the_delay() {
-        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        // orbit_speed 0: the drag itself must not move the offset, so the test sees only recentering.
+        let mut r = rig(orbit(|o| {
+            o.yaw_offset = 1.0;
+            o.orbit_speed = 0.0;
+            o.recenter = RecenterDef { when: RecenterWhen::Moving, delay_secs: 1.0, speed_deg: 90.0 };
+        }), 0.0);
         r.set_moving(true);
         for _ in 0..8 { r.frame(0.1, Vec2::ZERO); }
         r.press(MouseButton::Left);
-        r.frame(0.1, Vec2::ZERO); // held, even without motion, is look input
+        r.frame(0.1, Vec2::new(1.0, 0.0)); // a held button with the mouse moving is look input
         let held = r.offset();
         assert_eq!(r.idle(), 0.0);
-        for _ in 0..30 { r.frame(0.1, Vec2::ZERO); }
-        assert!((r.offset() - held).abs() < EPS, "while the look button is held nothing recenters");
+        for _ in 0..30 { r.frame(0.1, Vec2::new(1.0, 0.0)); }
+        assert!((r.offset() - held).abs() < EPS, "while the look button is dragged nothing recenters");
         r.release(MouseButton::Left);
         for _ in 0..9 { r.frame(0.1, Vec2::ZERO); }
         assert!((r.offset() - held).abs() < EPS, "a fresh delay starts at the release");
@@ -1559,11 +1564,61 @@ mod orbit_offset {
     }
 
     #[test]
-    fn steering_with_the_rotate_button_is_not_look_input() {
+    fn any_held_mouse_drag_pauses_recenter_including_steering() {
+        // Frozen decision (Frank, option A): right-drag steering (and its pitch) is a look input too.
         let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
         r.set_moving(true);
         r.press(MouseButton::Right);
         for _ in 0..13 { r.frame(0.1, Vec2::new(1.0, 0.0)); }
-        assert!(r.offset() < 1.0, "right-drag steers the character, it does not hold the camera in place");
+        assert!((r.offset() - 1.0).abs() < EPS, "steering with the mouse keeps the camera where it is, got {}", r.offset());
+        assert_eq!(r.idle(), 0.0);
+        // A button held with the mouse still is not a drag: the delay runs and the camera swings back.
+        for _ in 0..13 { r.frame(0.1, Vec2::ZERO); }
+        assert!(r.offset() < 1.0, "held but not moving does not pause recenter");
+    }
+
+    #[test]
+    fn pad_stick_x_alone_does_not_reset_the_recenter_timer() {
+        // Stick X is `Turn` (the character), never camera look: nothing in this system reads it, so idle keeps counting.
+        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        r.set_moving(true);
+        r.turn_character(0.5); // what a Turn does
+        for _ in 0..13 { r.frame(0.1, Vec2::ZERO); }
+        assert!(r.offset() < 1.0 && r.idle() > 1.0);
+    }
+
+    #[test]
+    fn with_both_buttons_held_the_rotate_button_wins_and_the_offset_is_untouched() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.press(MouseButton::Left);
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) > 0.1, "the character turns");
+        assert!(r.offset().abs() < EPS, "and the camera does not also orbit (it would turn at twice the rate), got {}", r.offset());
+        assert!((r.behindness() - 1.0).abs() < EPS);
+    }
+
+    #[test]
+    fn right_drag_does_not_turn_the_character_while_the_sim_is_held() {
+        use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) < EPS, "paused: no mouse steering");
+        r.app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) > 0.1, "resumed: steering works again");
+    }
+
+    #[test]
+    fn a_tilted_character_root_still_gives_its_heading() {
+        use ironhold_core::capabilities::camera::character_yaw;
+        let q = Quat::from_rotation_y(1.1) * Quat::from_rotation_x(0.2);
+        assert!((character_yaw(q) - 1.1).abs() < 0.05);
     }
 }
