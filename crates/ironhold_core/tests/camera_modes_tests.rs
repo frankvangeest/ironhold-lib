@@ -55,6 +55,7 @@ fn base_camera_config() -> CameraConfig {
         look_speed: 2.0,
         fov: 60.0,
         transition: None,
+        recenter: Default::default(),
     }
 }
 
@@ -1295,4 +1296,329 @@ fn test_player_only_scene_still_gets_its_own_camera_regression() {
         !app.world().resource::<SuppressPlayerCameras>().0,
         "SuppressPlayerCameras must stay false when no flycam entity is present"
     );
+}
+
+// ── Third-person camera controls, Phase A: yaw is an offset from the character's facing ─────
+// (planning/features/third_person_camera_controls.md). The camera system is run directly on a hand-built
+// character + Orbit camera, with the mouse state and Time driven by the test.
+
+mod orbit_offset {
+    use super::*;
+    use bevy::input::mouse::{MouseButton, MouseMotion};
+    use ironhold_core::capabilities::animation_resolver::LocomotionState;
+    use ironhold_core::capabilities::camera::{camera_orbit_system, OrbitState};
+    use ironhold_core::schema::player::{RecenterDef, RecenterWhen};
+
+    const EPS: f32 = 1e-3;
+
+    fn orbit(f: impl FnOnce(&mut OrbitState)) -> OrbitState {
+        let mut o = OrbitState {
+            radius: 10.0,
+            offset: Vec3::new(0.0, 5.0, 10.0),
+            zoom_speed: 0.0,
+            orbit_speed: 1.0,
+            min_radius: 2.0,
+            max_radius: 20.0,
+            pitch: 0.5,
+            yaw_offset: 0.0,
+            look_at_offset: Vec3::ZERO,
+            min_pitch: 0.1,
+            max_pitch: 0.9,
+            // The defaults: orbit_button "Either", character_rotate_button "Right".
+            orbit_lmb: true,
+            orbit_rmb: true,
+            character_rotate_lmb: false,
+            character_rotate_rmb: true,
+            look_left_key: None,
+            look_right_key: None,
+            look_up_key: None,
+            look_down_key: None,
+            look_speed: 2.0,
+            gamepad_deadzone: 0.15,
+            recenter: RecenterDef::default(),
+            idle_secs: 0.0,
+        };
+        f(&mut o);
+        o
+    }
+
+    struct Rig { app: App, character: Entity, camera: Entity }
+
+    fn rig(state: OrbitState, character_yaw: f32) -> Rig {
+        let mut app = setup_test_app();
+        app.update();
+        let character = app.world_mut().spawn((
+            Transform::from_xyz(3.0, 0.0, -2.0).with_rotation(Quat::from_rotation_y(character_yaw)),
+            CharacterController_stub(),
+            LocomotionState::default(),
+        )).id();
+        let camera = app.world_mut().spawn((
+            Transform::default(),
+            ActiveCameraMode::Orbit(state),
+            OrbitCameraMode,
+            CameraTargets(vec![character]),
+        )).id();
+        Rig { app, character, camera }
+    }
+
+    impl Rig {
+        /// One camera frame of `dt` seconds with `motion` pixels of mouse movement.
+        fn frame(&mut self, dt: f32, motion: Vec2) {
+            self.app.world_mut().resource_mut::<Messages<MouseMotion>>().clear();
+            if motion != Vec2::ZERO {
+                self.app.world_mut().resource_mut::<Messages<MouseMotion>>().write(MouseMotion { delta: motion });
+            }
+            self.app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs_f32(dt));
+            self.app.world_mut().run_system_once(camera_orbit_system).unwrap();
+        }
+        fn press(&mut self, b: MouseButton) { self.app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(b); }
+        fn release(&mut self, b: MouseButton) { self.app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(b); }
+        fn offset(&self) -> f32 {
+            match self.app.world().get::<ActiveCameraMode>(self.camera).unwrap() {
+                ActiveCameraMode::Orbit(o) => o.yaw_offset,
+                _ => panic!("not orbit"),
+            }
+        }
+        fn idle(&self) -> f32 {
+            match self.app.world().get::<ActiveCameraMode>(self.camera).unwrap() {
+                ActiveCameraMode::Orbit(o) => o.idle_secs,
+                _ => panic!("not orbit"),
+            }
+        }
+        fn char_rotation(&self) -> Quat { self.app.world().get::<Transform>(self.character).unwrap().rotation }
+        fn turn_character(&mut self, radians: f32) {
+            self.app.world_mut().get_mut::<Transform>(self.character).unwrap().rotate_y(radians);
+        }
+        fn set_moving(&mut self, moving: bool) {
+            self.app.world_mut().get_mut::<LocomotionState>(self.character).unwrap().moving = moving;
+        }
+        /// Horizontal unit vector from the character to the camera.
+        fn camera_dir(&self) -> Vec3 {
+            let c = self.app.world().get::<Transform>(self.character).unwrap().translation;
+            let cam = self.app.world().get::<Transform>(self.camera).unwrap().translation;
+            let d = cam - c;
+            Vec3::new(d.x, 0.0, d.z).normalize()
+        }
+        /// 1.0 when the camera is exactly behind the character's facing, -1.0 when in front of it.
+        fn behindness(&self) -> f32 {
+            let forward = self.char_rotation() * Vec3::NEG_Z;
+            -self.camera_dir().dot(Vec3::new(forward.x, 0.0, forward.z).normalize())
+        }
+    }
+
+    #[test]
+    fn camera_starts_and_stays_behind_the_character_after_it_turns() {
+        // Turn (keys, stick) rotates the character in the fixed tick; the camera must follow.
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        assert!((r.behindness() - 1.0).abs() < EPS);
+        for step in [0.5_f32, 1.4, -3.0, 2.2] {
+            r.turn_character(step);
+            r.frame(0.016, Vec2::ZERO);
+            assert!((r.behindness() - 1.0).abs() < EPS, "after turning by {step} the camera must still be behind");
+            assert!(r.offset().abs() < EPS, "turning the character never changes the offset");
+        }
+    }
+
+    #[test]
+    fn right_drag_turns_the_character_and_leaves_the_offset() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) > 0.1, "Right-drag must rotate the character");
+        assert!(r.offset().abs() < EPS, "Right-drag must not change the offset");
+        assert!((r.behindness() - 1.0).abs() < EPS, "camera turned with the character");
+    }
+
+    #[test]
+    fn left_drag_changes_the_offset_only() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.press(MouseButton::Left);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) < EPS, "Left-drag must not turn the character");
+        assert!((r.offset() + 3.0).abs() < EPS, "offset -= delta.x * orbit_speed * dt, got {}", r.offset());
+        assert!(r.behindness() < 0.99, "the camera has left its spot behind the character");
+    }
+
+    #[test]
+    fn the_offset_survives_the_character_turning_afterwards() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.press(MouseButton::Left);
+        r.frame(0.1, Vec2::new(10.0, 0.0));
+        r.release(MouseButton::Left);
+        let off = r.offset();
+        let rel_before = r.behindness();
+        r.turn_character(1.2);
+        r.frame(0.016, Vec2::ZERO);
+        assert!((r.offset() - off).abs() < EPS);
+        assert!((r.behindness() - rel_before).abs() < EPS, "the camera keeps its angle relative to the facing");
+    }
+
+    #[test]
+    fn a_drag_on_the_rotate_button_still_pitches() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(0.0, 10.0));
+        match r.app.world().get::<ActiveCameraMode>(r.camera).unwrap() {
+            ActiveCameraMode::Orbit(o) => assert!(o.pitch < 0.5, "mouse down lowers pitch as before, got {}", o.pitch),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn split_camera_with_orbit_disabled_follows_turning() {
+        // `orbit_button: "None"`, `character_rotate_button: None`: a split-screen camera with no mouse job.
+        let mut r = rig(orbit(|o| { o.orbit_lmb = false; o.orbit_rmb = false; o.character_rotate_rmb = false; }), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        r.press(MouseButton::Left);
+        r.press(MouseButton::Right);
+        r.turn_character(-2.0);
+        r.frame(0.1, Vec2::new(40.0, 0.0));
+        assert!(r.offset().abs() < EPS, "the mouse must not move a camera with orbit disabled");
+        assert!((r.behindness() - 1.0).abs() < EPS, "it follows the character's turning instead of staying put");
+    }
+
+    #[test]
+    fn initial_yaw_is_relative_to_the_facing() {
+        let mut r = rig(orbit(|o| o.yaw_offset = std::f32::consts::PI), 1.0);
+        r.frame(0.016, Vec2::ZERO);
+        assert!((r.behindness() + 1.0).abs() < EPS, "an initial_yaw of PI puts the camera in front of the character, at any facing");
+    }
+
+    #[test]
+    fn look_keys_change_the_offset() {
+        let mut r = rig(orbit(|o| { o.look_left_key = Some(KeyCode::KeyZ); }), 0.5);
+        r.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyZ);
+        r.frame(0.1, Vec2::ZERO);
+        assert!((r.offset() - 0.2).abs() < EPS, "look_speed 2.0 * 0.1s, got {}", r.offset());
+    }
+
+    fn recentering(when: RecenterWhen) -> OrbitState {
+        orbit(move |o| {
+            o.yaw_offset = 1.0;
+            o.recenter = RecenterDef { when, delay_secs: 1.0, speed_deg: 90.0 };
+        })
+    }
+
+    #[test]
+    fn recenter_waits_for_the_delay_then_swings_back_while_moving() {
+        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        r.set_moving(true);
+        for _ in 0..9 { r.frame(0.1, Vec2::ZERO); }
+        assert!((r.offset() - 1.0).abs() < EPS, "no recentering inside the delay, got {}", r.offset());
+        for _ in 0..4 { r.frame(0.1, Vec2::ZERO); }
+        let expected = 1.0 - 90.0_f32.to_radians() * 0.4; // idle crosses 1.0 on the 10th frame: frames 10..13 recenter
+        assert!((r.offset() - expected).abs() < 0.2, "swinging back at speed_deg, got {} want about {expected}", r.offset());
+        assert!(r.offset() < 1.0);
+        for _ in 0..40 { r.frame(0.1, Vec2::ZERO); }
+        assert_eq!(r.offset(), 0.0, "ends exactly behind the character and stays there");
+        assert!((r.behindness() - 1.0).abs() < EPS);
+    }
+
+    #[test]
+    fn recenter_moving_does_not_run_while_standing_still_but_starts_when_movement_starts() {
+        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        for _ in 0..30 { r.frame(0.1, Vec2::ZERO); }
+        assert!((r.offset() - 1.0).abs() < EPS, "standing still: the camera stays where it is");
+        r.set_moving(true);
+        r.frame(0.1, Vec2::ZERO);
+        assert!(r.offset() < 1.0, "movement that starts after the delay recenters at once");
+    }
+
+    #[test]
+    fn recenter_always_ignores_movement_and_never_never() {
+        let mut always = rig(recentering(RecenterWhen::Always), 0.0);
+        for _ in 0..13 { always.frame(0.1, Vec2::ZERO); }
+        assert!(always.offset() < 1.0, "Always recenters while standing still");
+        let mut never = rig(recentering(RecenterWhen::Never), 0.0);
+        never.set_moving(true);
+        for _ in 0..50 { never.frame(0.1, Vec2::ZERO); }
+        assert!((never.offset() - 1.0).abs() < EPS, "Never leaves the camera alone");
+    }
+
+    #[test]
+    fn a_drag_suppresses_recentering_and_restarts_the_delay() {
+        // orbit_speed 0: the drag itself must not move the offset, so the test sees only recentering.
+        let mut r = rig(orbit(|o| {
+            o.yaw_offset = 1.0;
+            o.orbit_speed = 0.0;
+            o.recenter = RecenterDef { when: RecenterWhen::Moving, delay_secs: 1.0, speed_deg: 90.0 };
+        }), 0.0);
+        r.set_moving(true);
+        for _ in 0..8 { r.frame(0.1, Vec2::ZERO); }
+        r.press(MouseButton::Left);
+        r.frame(0.1, Vec2::new(1.0, 0.0)); // a held button with the mouse moving is look input
+        let held = r.offset();
+        assert_eq!(r.idle(), 0.0);
+        for _ in 0..30 { r.frame(0.1, Vec2::new(1.0, 0.0)); }
+        assert!((r.offset() - held).abs() < EPS, "while the look button is dragged nothing recenters");
+        r.release(MouseButton::Left);
+        for _ in 0..9 { r.frame(0.1, Vec2::ZERO); }
+        assert!((r.offset() - held).abs() < EPS, "a fresh delay starts at the release");
+        for _ in 0..5 { r.frame(0.1, Vec2::ZERO); }
+        assert!(r.offset() < held);
+    }
+
+    #[test]
+    fn any_held_mouse_drag_pauses_recenter_including_steering() {
+        // Frozen decision (Frank, option A): right-drag steering (and its pitch) is a look input too.
+        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        r.set_moving(true);
+        r.press(MouseButton::Right);
+        for _ in 0..13 { r.frame(0.1, Vec2::new(1.0, 0.0)); }
+        assert!((r.offset() - 1.0).abs() < EPS, "steering with the mouse keeps the camera where it is, got {}", r.offset());
+        assert_eq!(r.idle(), 0.0);
+        // A button held with the mouse still is not a drag: the delay runs and the camera swings back.
+        for _ in 0..13 { r.frame(0.1, Vec2::ZERO); }
+        assert!(r.offset() < 1.0, "held but not moving does not pause recenter");
+    }
+
+    #[test]
+    fn pad_stick_x_alone_does_not_reset_the_recenter_timer() {
+        // Stick X is `Turn` (the character), never camera look: nothing in this system reads it, so idle keeps counting.
+        let mut r = rig(recentering(RecenterWhen::Moving), 0.0);
+        r.set_moving(true);
+        r.turn_character(0.5); // what a Turn does
+        for _ in 0..13 { r.frame(0.1, Vec2::ZERO); }
+        assert!(r.offset() < 1.0 && r.idle() > 1.0);
+    }
+
+    #[test]
+    fn with_both_buttons_held_the_rotate_button_wins_and_the_offset_is_untouched() {
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.press(MouseButton::Left);
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) > 0.1, "the character turns");
+        assert!(r.offset().abs() < EPS, "and the camera does not also orbit (it would turn at twice the rate), got {}", r.offset());
+        assert!((r.behindness() - 1.0).abs() < EPS);
+    }
+
+    #[test]
+    fn right_drag_does_not_turn_the_character_while_the_sim_is_held() {
+        use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
+        let mut r = rig(orbit(|_| {}), 0.0);
+        r.frame(0.016, Vec2::ZERO);
+        let before = r.char_rotation();
+        r.app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+        r.press(MouseButton::Right);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) < EPS, "paused: no mouse steering");
+        r.app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+        r.frame(0.1, Vec2::new(30.0, 0.0));
+        assert!(r.char_rotation().angle_between(before) > 0.1, "resumed: steering works again");
+    }
+
+    #[test]
+    fn a_tilted_character_root_still_gives_its_heading() {
+        use ironhold_core::capabilities::camera::character_yaw;
+        let q = Quat::from_rotation_y(1.1) * Quat::from_rotation_x(0.2);
+        assert!((character_yaw(q) - 1.1).abs() < 0.05);
+    }
 }

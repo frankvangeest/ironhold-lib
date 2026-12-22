@@ -354,7 +354,7 @@ fn every_pipeline_message_or_queue_system_is_in_a_gameplay_set() {
     );
 }
 
-/// The only accepted unordered conflicts on pipeline resources: first-person and flycam look read `SimClock` and run in
+/// The only accepted unordered conflicts on pipeline resources: first-person and flycam look, and the orbit camera's steer gate, read `SimClock` and run in
 /// the camera chain, which is not yet ordered against the clock's writers (D-g; the deferred `CameraChainSet` follow-up
 /// orders it after `GameplaySet::Execute` and removes both entries).
 const ACCEPTED_CAMERA_CONFLICTS: &[(&str, &str)] = &[
@@ -362,6 +362,9 @@ const ACCEPTED_CAMERA_CONFLICTS: &[(&str, &str)] = &[
     ("spawn_scene_v2", "fly_camera_system"),
     ("action_executor_system", "first_person_camera_system"),
     ("action_executor_system", "fly_camera_system"),
+    // The orbit camera's right-drag steer (the one presentation-side character write) is gated on the held clock like first-person look.
+    ("spawn_scene_v2", "camera_orbit_system"),
+    ("action_executor_system", "camera_orbit_system"),
 ];
 
 /// Resources and components whose same-frame order is part of the declared pipeline (the message buffers, the action
@@ -437,7 +440,7 @@ fn every_simclock_reader_is_ordered_against_the_clocks_writers() {
     // or of PostExecute. Carve-outs: the writers themselves, and the two camera systems on the accepted-conflict list.
     let r = report();
     let writers_and_apply = ["spawn_scene_v2", "action_executor_system", "apply_sim_clock_system"];
-    let camera_allowlist = ["first_person_camera_system", "fly_camera_system"];
+    let camera_allowlist = ["first_person_camera_system", "fly_camera_system", "camera_orbit_system"];
     let bad: Vec<String> = r
         .systems
         .iter()

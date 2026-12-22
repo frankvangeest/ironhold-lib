@@ -1,0 +1,15 @@
+(
+    schema_version: 2,
+    name: "main",
+    screen_layout: Shared(zoom_margin: 6.0),
+    camera_modes: {
+        "orbit_back": Orbit((recenter: (when: Always))),
+    },
+    entities: [
+        (
+            id: "player_01",
+            prefab: "test_player",
+            transform: (translation: (0.0, 0.0, 0.0)),
+        ),
+    ],
+)

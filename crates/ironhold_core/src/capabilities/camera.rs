@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use bevy::camera::Viewport;
 use bevy::input::gamepad::{Gamepad, GamepadAxis};
+use crate::capabilities::animation_resolver::LocomotionState;
 use crate::capabilities::player::{BoundGamepad, CharacterController};
-use crate::schema::player::InputMap;
+use crate::schema::player::{InputMap, RecenterDef, RecenterWhen};
 use crate::runtime::scene_manager::LevelEntity;
 
 /// One `MouseScrollUnit::Pixel` unit of delta this many pixels count as a single
@@ -156,7 +157,12 @@ pub struct OrbitState {
     pub min_radius: f32,
     pub max_radius: f32,
     pub pitch: f32,
-    pub yaw: f32,
+    /// The camera's angle around the character in radians, **relative to the character's facing**
+    /// (0 = directly behind it). The world yaw of the camera is `character_yaw + yaw_offset`, so a
+    /// character that turns (keys, stick, right-drag) takes the camera along. Only an orbit drag
+    /// (a button in `orbit_button` that is not `character_rotate_button`), the camera look keys
+    /// and `recenter` change it. Sourced from `CameraConfig.initial_yaw`.
+    pub yaw_offset: f32,
     pub look_at_offset: Vec3,
     /// Minimum pitch in radians. Sourced from `CameraConfig.min_pitch`.
     pub min_pitch: f32,
@@ -182,6 +188,41 @@ pub struct OrbitState {
     /// Analog stick deadzone for camera pitch, pre-resolved at spawn from the player's own
     /// `InputMap.gamepad_deadzone`.
     pub gamepad_deadzone: f32,
+    /// Recenter tuning, from `CameraConfig.recenter`.
+    pub recenter: RecenterDef,
+    /// Seconds since the last look input (orbit drag, camera look keys, right stick Y); drives
+    /// the recenter delay. Presentation-only state, starts at 0.
+    pub idle_secs: f32,
+}
+
+/// Wraps an angle to `[-PI, PI)`.
+fn wrap_angle(a: f32) -> f32 {
+    (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+}
+
+/// One frame of recentering: moves `offset` (radians, camera yaw relative to the character) toward
+/// 0 along the shortest arc at `speed` rad/s. Never overshoots 0; an offset of more than half a
+/// turn is first wrapped, so 350 degrees recenters by 10 degrees the short way.
+pub fn recenter_step(offset: f32, dt: f32, speed: f32) -> f32 {
+    let wrapped = wrap_angle(offset);
+    let step = (speed * dt).max(0.0);
+    if wrapped.abs() <= step { 0.0 } else { wrapped - wrapped.signum() * step }
+}
+
+/// The yaw (rotation around +Y, radians) of a character's `Transform.rotation`. Bevy's forward is
+/// -Z, so yaw 0 faces -Z and a camera at +Z is behind it.
+pub fn character_yaw(rotation: Quat) -> f32 {
+    // The flattened forward vector, so a root with a little pitch or roll still gives its heading.
+    let forward = rotation * Vec3::NEG_Z;
+    (-forward.x).atan2(-forward.z)
+}
+
+/// Where the orbit camera sits: `target_pos` plus the radius along the camera's back direction,
+/// built from the character's yaw composed with `yaw_offset`.
+pub fn orbit_camera_position(target_pos: Vec3, character_yaw: f32, yaw_offset: f32, pitch: f32, radius: f32) -> Vec3 {
+    let rot = Quat::from_axis_angle(Vec3::Y, character_yaw + yaw_offset)
+        * Quat::from_axis_angle(Vec3::X, -pitch);
+    target_pos + rot * Vec3::Z * radius
 }
 
 pub fn camera_orbit_system(
@@ -194,6 +235,9 @@ pub fn camera_orbit_system(
     bound_q: Query<&BoundGamepad>,
     mut camera_query: Query<(&mut Transform, &mut ActiveCameraMode, &CameraTargets), (With<OrbitCameraMode>, Without<CharacterController>)>,
     mut character_query: Query<&mut Transform, (With<CharacterController>, Without<OrbitCameraMode>)>,
+    // Written by `player_movement_system` in FixedUpdate; read here in Update (one tick stale at most).
+    locomotion_query: Query<&LocomotionState>,
+    sim: Res<crate::runtime::sim_clock::SimClock>,
     #[cfg(feature = "inspector")]
     inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
@@ -224,8 +268,21 @@ pub fn camera_orbit_system(
             orbit.radius = orbit.radius.clamp(orbit.min_radius, orbit.max_radius);
         }
 
+        // The rotate button turns the character (below) and the camera follows through the
+        // character's yaw, so it must not also change the offset; any other orbit button orbits
+        // the camera only. Pitch follows every orbit button.
+        // With both buttons held the rotate button wins: otherwise the camera would turn at twice the
+        // character's rate (the character's own turn already carries it).
+        let char_rotate = (orbit.character_rotate_rmb && rmb) || (orbit.character_rotate_lmb && lmb);
+        let offset_drag = !char_rotate
+            && ((orbit.orbit_lmb && lmb && !orbit.character_rotate_lmb)
+                || (orbit.orbit_rmb && rmb && !orbit.character_rotate_rmb));
+        // Any held mouse drag (orbit or steer, with the mouse moving) is look input for `recenter`.
+        let mut look_input = (orbit_active || char_rotate) && mouse_delta != Vec2::ZERO;
         if orbit_active {
-            orbit.yaw -= mouse_delta.x * orbit.orbit_speed * time.delta_secs();
+            if offset_drag {
+                orbit.yaw_offset -= mouse_delta.x * orbit.orbit_speed * time.delta_secs();
+            }
             orbit.pitch -= mouse_delta.y * orbit.orbit_speed * time.delta_secs();
             orbit.pitch = orbit.pitch.clamp(orbit.min_pitch, orbit.max_pitch);
         }
@@ -238,16 +295,20 @@ pub fn camera_orbit_system(
         // "up = sky" reading) — see `planning/features/done/per_player_camera_look_controls.md`.
         let dt = time.delta_secs();
         if orbit.look_left_key.is_some_and(|k| keyboard_input.pressed(k)) {
-            orbit.yaw += orbit.look_speed * dt;
+            orbit.yaw_offset += orbit.look_speed * dt;
+            look_input = true;
         }
         if orbit.look_right_key.is_some_and(|k| keyboard_input.pressed(k)) {
-            orbit.yaw -= orbit.look_speed * dt;
+            orbit.yaw_offset -= orbit.look_speed * dt;
+            look_input = true;
         }
         if orbit.look_up_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.pitch = (orbit.pitch + orbit.look_speed * dt).min(orbit.max_pitch);
+            look_input = true;
         }
         if orbit.look_down_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.pitch = (orbit.pitch - orbit.look_speed * dt).max(orbit.min_pitch);
+            look_input = true;
         }
 
         // Gamepad camera pitch via right-stick-Y — independent of the mouse-orbit gate above,
@@ -272,12 +333,28 @@ pub fn camera_orbit_system(
             if stick_y.abs() > orbit.gamepad_deadzone {
                 orbit.pitch = (orbit.pitch + stick_y * orbit.look_speed * dt)
                     .clamp(orbit.min_pitch, orbit.max_pitch);
+                // Stick Y is camera look; stick X is `Turn` (the character), not look input.
+                look_input = true;
             }
         }
 
-        let char_rotate = (orbit.character_rotate_rmb && rmb)
-            || (orbit.character_rotate_lmb && lmb);
-        if char_rotate {
+        // Recenter (`CameraConfig.recenter`): after `delay_secs` without look input the offset
+        // decays to 0. `Moving` is evaluated every frame, so movement that starts during the
+        // delay recenters once the delay has passed. Presentation only: writes `yaw_offset`.
+        if look_input {
+            orbit.idle_secs = 0.0;
+        } else {
+            orbit.idle_secs += dt;
+        }
+        if orbit.recenter.when != RecenterWhen::Never && orbit.idle_secs >= orbit.recenter.delay_secs {
+            let moving = locomotion_query.get(target).is_ok_and(|l| l.moving);
+            if orbit.recenter.when == RecenterWhen::Always || moving {
+                orbit.yaw_offset = recenter_step(orbit.yaw_offset, dt, orbit.recenter.speed_deg.to_radians());
+            }
+        }
+
+        // Not while the sim is held (pause): this write is not frame-time scaled, like first-person yaw.
+        if char_rotate && sim.is_running() {
             if let Ok(mut char_transform) = character_query.get_mut(target) {
                 char_transform.rotate_y(-mouse_delta.x * orbit.orbit_speed * time.delta_secs());
             }
@@ -285,10 +362,9 @@ pub fn camera_orbit_system(
 
         if let Ok(char_transform) = character_query.get(target) {
             let target_pos = char_transform.translation + orbit.look_at_offset;
-            let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
-                * Quat::from_axis_angle(Vec3::X, -orbit.pitch);
-            let offset = rot * Vec3::Z * orbit.radius;
-            cam_transform.translation = target_pos + offset;
+            cam_transform.translation = orbit_camera_position(
+                target_pos, character_yaw(char_transform.rotation), orbit.yaw_offset, orbit.pitch, orbit.radius,
+            );
             cam_transform.look_at(target_pos, Vec3::Y);
         }
     }
@@ -1325,5 +1401,88 @@ pub fn camera_blend_system(
         if blend.remaining <= 0.0 {
             commands.entity(entity).remove::<CameraBlendState>();
         }
+    }
+}
+
+#[cfg(test)]
+mod orbit_yaw_tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+    const EPS: f32 = 1e-4;
+
+    #[test]
+    fn recenter_step_moves_toward_zero_from_both_sides() {
+        assert!((recenter_step(1.0, 0.1, 2.0) - 0.8).abs() < EPS);
+        assert!((recenter_step(-1.0, 0.1, 2.0) + 0.8).abs() < EPS);
+    }
+
+    #[test]
+    fn recenter_step_never_overshoots_zero() {
+        assert_eq!(recenter_step(0.05, 0.1, 2.0), 0.0);
+        assert_eq!(recenter_step(-0.05, 0.1, 2.0), 0.0);
+        assert_eq!(recenter_step(0.0, 0.1, 2.0), 0.0);
+        // A huge frame (hitch) still lands exactly on 0, not past it.
+        assert_eq!(recenter_step(3.0, 10.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn recenter_step_takes_the_shortest_arc_across_the_wraparound() {
+        // 350 degrees is 10 degrees short of a full turn: swing +10 degrees, not -350.
+        let off = 350.0_f32.to_radians();
+        let next = recenter_step(off, 1.0, 5.0_f32.to_radians());
+        assert!((next - (-5.0_f32).to_radians()).abs() < EPS, "got {next}");
+        // More than one full turn of accumulated offset wraps first.
+        let next = recenter_step(TAU + 0.5, 0.1, 1.0);
+        assert!((next - 0.4).abs() < EPS, "got {next}");
+        // Exactly opposite: either way round is the same length, it must still converge.
+        let mut o = PI;
+        for _ in 0..100 { o = recenter_step(o, 0.1, 1.0); }
+        assert_eq!(o, 0.0);
+    }
+
+    #[test]
+    fn character_yaw_reads_the_rotation_around_y() {
+        for y in [0.0_f32, 0.7, FRAC_PI_2, -FRAC_PI_2, 2.5, -2.5] {
+            assert!((character_yaw(Quat::from_rotation_y(y)) - y).abs() < EPS, "yaw {y}");
+        }
+    }
+
+    /// With offset 0 the camera sits straight behind the character whatever the character's yaw
+    /// (Bevy forward is -Z, the default camera offset is +Z).
+    #[test]
+    fn camera_is_behind_the_character_at_several_yaws() {
+        let target = Vec3::new(3.0, 1.0, -2.0);
+        for yaw in [0.0_f32, 0.9, FRAC_PI_2, PI - 0.1, -FRAC_PI_2, -2.0] {
+            let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+            let cam = orbit_camera_position(target, character_yaw(Quat::from_rotation_y(yaw)), 0.0, 0.0, 10.0);
+            let back = (cam - target).normalize();
+            assert!((back + forward).length() < EPS, "yaw {yaw}: camera must be opposite the facing, got {back} vs facing {forward}");
+        }
+    }
+
+    #[test]
+    fn yaw_offset_turns_the_camera_around_the_character() {
+        let target = Vec3::ZERO;
+        let yaw = 0.8_f32;
+        let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+        // A quarter turn offset puts the camera at the character's side, a half turn in front of it.
+        let side = orbit_camera_position(target, yaw, FRAC_PI_2, 0.0, 10.0).normalize();
+        assert!(side.dot(forward).abs() < EPS);
+        let front = orbit_camera_position(target, yaw, PI, 0.0, 10.0).normalize();
+        assert!((front - forward).length() < EPS);
+        // The offset is measured from the facing: the same offset at another yaw is the same relative angle.
+        let other = Quat::from_rotation_y(-1.3) * Vec3::NEG_Z;
+        let front2 = orbit_camera_position(target, -1.3, PI, 0.0, 10.0).normalize();
+        assert!((front2 - other).length() < EPS);
+    }
+
+    #[test]
+    fn pitch_lifts_the_camera_without_changing_its_heading() {
+        let flat = orbit_camera_position(Vec3::ZERO, 0.6, 0.0, 0.0, 10.0);
+        let high = orbit_camera_position(Vec3::ZERO, 0.6, 0.0, 0.5, 10.0);
+        assert!(high.y > 4.0 && flat.y.abs() < EPS);
+        let (fh, hh) = (Vec2::new(flat.x, flat.z).normalize(), Vec2::new(high.x, high.z).normalize());
+        assert!((fh - hh).length() < EPS);
     }
 }

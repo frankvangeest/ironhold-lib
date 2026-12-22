@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: Ready (revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
+_Status: In Progress (Phase A Done 2026-12-22, C and B Queued; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -9,7 +9,7 @@ Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisio
 
 | Phase | What | Status | Completed |
 |---|---|---|---|
-| A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | Queued | — |
+| A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | Done | 46ad48a (2026-12-22) |
 | C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | Queued | — |
 | B | Camera reset input (pad R3 default) | Queued | — |
 
@@ -39,6 +39,8 @@ Earlier (2026-12-17): `recenter` is off unless authored; lock-on stays its own i
 3. **A:** rename `look_left/right/up/down` to `camera_left/right/up/down` in Phase C (one breaking migration).
 4. **A:** migrate `3rd_person_game_demo` `orbit_button` from `"Right"` to `"Either"` in Phase C so left-drag orbit exists there.
 
+2026-12-21, Phase A step-4 review (Frank: "accept recommendations"): **A:** any held mouse drag (including right-drag steering and its pitch) pauses recenter. Also folded in by agreement: click vs drag measured as cursor position at press and release in logical pixels (5 px), gesture blocked when the clock is held at press and re-checked at release, the rotate button wins over the offset when both buttons are held, the character `rotate_y` write gated on the held clock, shared `RecenterDef::problems()` plus a one-time spawn warning. Follow-ups logged in the backlog.
+
 Agreed by both reviewers and folded in without a decision: `when: Moving` reads `LocomotionState.moving` (not Rapier velocity); `CameraConfig` gets per-field default fns plus a hand-written `Default` (no struct-level `#[serde(default)]` mixed with per-field attributes); the recenter speed carries its unit (`speed_deg`); `p2` to `p4` in `local_coop_demo` get `turn_*` on their current keys and strafe left unbound; FirstPerson also gets Q/E turn; phase order A, C, B.
 
 ## Phase A: camera behind the character, `CameraConfig` defaults, recenter
@@ -56,7 +58,7 @@ Agreed by both reviewers and folded in without a decision: `when: Moving` reads 
 ```ron
 camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 ```
-- `when: Never | Moving | Always`, default `Never`. `delay_secs`: seconds since the last look input (orbit drag or camera keys, plus the pad right stick Y; stick X is `Turn`, not camera look, so it does not reset the timer). `speed_deg`: degrees per second at which `yaw_offset` decays to 0 along the shortest arc (never overshoots). `Moving`: recenters only while `LocomotionState.moving` is true, evaluated every frame, so movement that starts during the delay recenters once the delay has passed. `Always`: recenters after the delay whatever the character does.
+- `when: Never | Moving | Always`, default `Never`. `delay_secs`: seconds since the last look input (any held mouse drag, including right-drag steering and its pitch (Frank, 2026-12-21, step-4 decision), camera keys, plus the pad right stick Y; stick X is `Turn`, not camera look, so it does not reset the timer). `speed_deg`: degrees per second at which `yaw_offset` decays to 0 along the shortest arc (never overshoots). `Moving`: recenters only while `LocomotionState.moving` is true, evaluated every frame, so movement that starts during the delay recenters once the delay has passed. `Always`: recenters after the delay whatever the character does.
 - Pure `recenter_step(offset, dt, speed) -> offset` called in `camera_orbit_system`; idle timer lives in `OrbitState`. Drag input pauses it. The look-input test for the stick uses the same `gamepad_deadzone` as move/turn/pitch.
 - Read path: `orbit_state_from_config` (`entity_spawner.rs:1390-1421`) is the one builder; verify `apply_camera_mode` (`action_executor.rs` ~1121-1240) goes through it. `resolve_orbit_config_for_multiplayer` returns the whole `CameraConfig`, so split cameras get `recenter` for free. Party/Shared and FirstPerson ignore it: validate warns when set there. Validate errors: `delay_secs < 0`, `speed_deg <= 0`.
 - No `DIGEST_FORMAT_VERSION` bump, no golden-hash change (confirm with `sim_digest_tests`, `two_app_determinism_tests`).
@@ -95,6 +97,7 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 ## Phase B: camera reset (outline)
 
 - New seat fields `camera_reset` (key, layered `Option<Option<String>>`, default unbound) and `gamepad_camera_reset` (String, default `RightThumb`) in `SeatInputsDef`, `InputMap`, `defaults_for`, `resolve`, `gamepad_button`, `input_map_key_fields`, `seat_inputs.rs`, `query.rs`. Keyboard key resolved at spawn into `OrbitState` like the camera keys; the pad button read through `BoundGamepad` like the stick Y axis, `just_pressed` in `Update`.
+- The reset input (and the Phase C `camera_*` keys) count as look input for the recenter idle timer; reset clears `idle_secs` (alignment review, Phase A).
 - Reset sets `yaw_offset` to 0 and pitch to `initial_pitch`; zoom unchanged. Presentation only, not captured in replay (documented camera policy). With the offset model R3 is useful immediately (it undoes a left-drag orbit), even though pad stick X turns the character.
 - `primitive_world` writes a reset key: a letter checked against the scene's bindings in the phase plan (not `Home`, missing on many laptops).
 - Tests: resolve defaults, camera reset test. Docs: seat table, `gamepad-routing.md`.

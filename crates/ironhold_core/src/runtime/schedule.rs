@@ -54,7 +54,7 @@
 //! - `keep_messages_flowing_while_held` stays in `Last`, outside every gameplay set: it must run after every `Update`
 //!   reader and before `First`'s message update, touches only `MessageRegistry` and is not a writer. Since Phase 4c it is redundant next to the
 //!   control tick (the signal is idempotent: one swap per frame), and it stays in `Last`.
-//! - Accepted, unordered: first-person and flycam look (`first_person_camera_system`, `fly_camera_system`) read `SimClock`
+//! - Accepted, unordered: first-person and flycam look (`first_person_camera_system`, `fly_camera_system`) and the orbit camera's right-drag steer gate (`camera_orbit_system`) read `SimClock`
 //!   inside the camera chain, which is not ordered against the clock's writers (`spawn_scene_v2`, `action_executor_system`);
 //!   the deferred `CameraChainSet` follow-up orders that chain after `GameplaySet::Execute` and removes the allowlist.
 //! - **The pause clock** (`SimClock`) is written by `spawn_scene_v2` (`EmitSet::Scene`, `Update`, the Replace-load auto-resume) and

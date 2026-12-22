@@ -3528,3 +3528,64 @@ fn the_newtype_double_paren_trap_reports_the_real_parse_error() {
     assert!(stdout.contains("scenes/main.scene.ron") && stdout.contains("line 4, col "), "{stdout}");
     assert!(stdout.contains("Expected identifier"), "the actual parse text for `Split((orientation: Grid))`:\n{stdout}");
 }
+
+// ── CameraConfig.recenter (third_person_camera_controls, Phase A) ──────────────
+
+/// `delay_secs < 0` and `speed_deg <= 0` are hard errors (the camera would never settle or swing the wrong way).
+#[test]
+fn recenter_out_of_range_is_an_error() {
+    let (code, stdout) = validate("bad_recenter_range");
+    assert_eq!(code, 1, "expected exit 1, got {code}:\n{stdout}");
+    assert!(stdout.contains("recenter.delay_secs -1"), "expected the delay_secs error:\n{stdout}");
+    assert!(stdout.contains("recenter.speed_deg 0"), "expected the speed_deg error:\n{stdout}");
+}
+
+/// A valid recenter block on an Orbit player prefab is clean even under `--strict`.
+#[test]
+fn valid_recenter_passes_strict() {
+    let (code, stdout) = validate_strict("clean_recenter");
+    assert_eq!(code, 0, "expected exit 0, got {code}:\n{stdout}");
+}
+
+/// A first-person camera ignores `camera:`, so a recenter block there is a `--strict` warning, not an error.
+#[test]
+fn recenter_on_a_first_person_prefab_warns_in_strict() {
+    let (code, stdout) = validate_strict("strict_recenter_first_person");
+    assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
+    assert!(stdout.contains("recenter_ignored") || stdout.contains("camera.recenter is set"), "expected the recenter warning:\n{stdout}");
+    let (plain, out) = validate("strict_recenter_first_person");
+    assert_eq!(plain, 0, "the plain run must stay clean, got {plain}:\n{out}");
+}
+
+/// The one shared party camera of a `Shared` layout has no yaw offset, so recenter there is a `--strict` warning.
+#[test]
+fn recenter_in_a_shared_layout_scene_warns_in_strict() {
+    let (code, stdout) = validate_strict("strict_recenter_shared");
+    assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
+    assert!(stdout.contains("Shared") && stdout.contains("recenter"), "expected the Shared/recenter warning:\n{stdout}");
+    let (plain, out) = validate("strict_recenter_shared");
+    assert_eq!(plain, 0, "the plain run must stay clean, got {plain}:\n{out}");
+}
+
+/// A Fixed (or Follow) camera also ignores a `camera:` block, so recenter next to it is a `--strict` warning.
+#[test]
+fn recenter_on_a_fixed_camera_prefab_warns_in_strict() {
+    let (code, stdout) = validate_strict("strict_recenter_fixed");
+    assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
+    assert!(stdout.contains("camera_mode is Fixed(...)") && stdout.contains("recenter"), "expected the Fixed/recenter warning:\n{stdout}");
+}
+
+/// An Orbit preset with recenter in a `Shared` scene's `camera_modes:` registry is named in the warning, with the fix.
+#[test]
+fn recenter_in_a_shared_scene_preset_names_the_preset_and_the_fix() {
+    let (code, stdout) = validate_strict("strict_recenter_shared_preset");
+    assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
+    assert!(stdout.contains("orbit_back") && stdout.contains("use a Split or Single layout"), "expected the preset name and the fix:\n{stdout}");
+}
+
+/// The Shared-layout warning names the scene and the prefab and gives the fix.
+#[test]
+fn recenter_shared_warning_names_scene_prefab_and_fix() {
+    let (_, stdout) = validate_strict("strict_recenter_shared");
+    assert!(stdout.contains("test_player") && stdout.contains("main.scene.ron") && stdout.contains("use a Split or Single layout"), "{stdout}");
+}

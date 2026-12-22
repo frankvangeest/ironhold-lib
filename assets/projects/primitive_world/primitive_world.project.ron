@@ -22,6 +22,10 @@
         "Escape": "toggle_pause",
     },
 
+    // Start on a controller pauses and resumes too. A pad a player owns never fires the "unclaimed" map, so
+    // this is the claimed-pad one (same as local_coop_demo). Start is not one of a player's own gamepad buttons.
+    global_claimed_gamepad_bindings: { "Start": "toggle_pause" },
+
     // Warm neutral fallback colour for any primitive with no explicit colour set.
     primitive_default_color: (0.70, 0.68, 0.65),
 

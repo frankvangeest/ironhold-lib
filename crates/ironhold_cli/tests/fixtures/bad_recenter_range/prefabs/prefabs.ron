@@ -1,0 +1,13 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "test_player": (
+            kind: Primitive,
+            shape: Capsule3d,
+            components: (
+                tags: ["player"],
+                camera: (recenter: (when: Moving, delay_secs: -1.0, speed_deg: 0.0)),
+            ),
+        ),
+    },
+)
