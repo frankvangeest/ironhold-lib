@@ -26,6 +26,13 @@
     // this is the claimed-pad one (same as local_coop_demo). Start is not one of a player's own gamepad buttons.
     global_claimed_gamepad_bindings: { "Start": "toggle_pause" },
 
+    // Seat p1's keys: only what differs from the defaults. V resets the camera behind the character (offset 0, pitch back to the start
+    // pitch; zoom stays). R3 (the right stick click) does the same by default (`gamepad_camera_reset`); write
+    // `gamepad_camera_reset: None` to free that button.
+    seat_inputs: [
+        (seat: "p1", camera_reset: "KeyV"),
+    ],
+
     // Warm neutral fallback colour for any primitive with no explicit colour set.
     primitive_default_color: (0.70, 0.68, 0.65),
 

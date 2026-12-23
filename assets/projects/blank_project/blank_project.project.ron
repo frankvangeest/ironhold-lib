@@ -26,6 +26,8 @@
     //      forward: "ArrowUp", backward: "ArrowDown",
     //      turn_left: "ArrowLeft", turn_right: "ArrowRight",    // the arrows turn this seat ...
     //      strafe_left: None, strafe_right: None,                // ... and it does not strafe
-    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM"),    // controller 2 by default; `gamepad: None` = keyboard only
+    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM",    // controller 2 by default; `gamepad: None` = keyboard only
+    //      camera_reset: "KeyN",              // a key that snaps this seat's Orbit camera behind the character (unbound by default)
+    //      gamepad_camera_reset: None),       // R3 does that by default; `None` frees the button (every pad button can be `None`)
     // ],
 )

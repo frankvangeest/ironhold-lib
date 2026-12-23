@@ -640,6 +640,12 @@
       position: (16.0, 294.0),
       size: (700.0, 32.0),
     )),
+    Label((
+      id: "camera_hint_4",
+      text: "V or R3: reset camera",
+      position: (16.0, 328.0),
+      size: (700.0, 32.0),
+    )),
     // Active buff/debuff display — updated by shrine interaction and modifier expiry events.
     Label((
       id: "buff_label",
