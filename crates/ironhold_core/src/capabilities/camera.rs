@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::camera::Viewport;
-use bevy::input::gamepad::{Gamepad, GamepadAxis};
+use bevy::input::gamepad::{Gamepad, GamepadAxis, GamepadButton};
 use crate::capabilities::animation_resolver::LocomotionState;
 use crate::capabilities::player::{BoundGamepad, CharacterController};
 use crate::schema::player::{InputMap, RecenterDef, RecenterWhen};
@@ -182,6 +182,13 @@ pub struct OrbitState {
     pub camera_right_key: Option<KeyCode>,
     pub camera_up_key: Option<KeyCode>,
     pub camera_down_key: Option<KeyCode>,
+    /// Key that resets this camera behind the character, resolved at spawn from `InputMap.camera_reset`. `None` = unbound.
+    pub camera_reset_key: Option<KeyCode>,
+    /// Pad button that resets this camera, resolved at spawn from `InputMap.gamepad_camera_reset` (default R3) and read through the
+    /// target's `BoundGamepad`. `None` = unbound.
+    pub camera_reset_button: Option<GamepadButton>,
+    /// `CameraConfig.initial_pitch`: the pitch a reset returns to.
+    pub initial_pitch: f32,
     /// Angular rate (rad/sec) for keyboard-held camera look. Sourced from
     /// `CameraConfig.look_speed`.
     pub look_speed: f32,
@@ -334,6 +341,20 @@ pub fn camera_orbit_system(
                 orbit.pitch = (orbit.pitch + stick_y * orbit.look_speed * dt)
                     .clamp(orbit.min_pitch, orbit.max_pitch);
                 // Stick Y is camera look; stick X is `Turn` (the character), not look input.
+                look_input = true;
+            }
+        }
+
+        // Reset (`camera_reset` key / `gamepad_camera_reset` button, default R3): Orbit only (this system), snaps the offset to 0 and the
+        // pitch back to `initial_pitch`, leaves the radius alone. Gated on the sim clock EXPLICITLY: the other orbit inputs freeze in a
+        // pause only because they scale by `Res<Time>` (`Time<Virtual>`), and a snap is not time-scaled. Counts as look input, so the
+        // recenter delay starts over. Presentation only: not captured in replay.
+        if sim.is_running() {
+            let by_key = orbit.camera_reset_key.is_some_and(|k| keyboard_input.just_pressed(k));
+            let by_pad = orbit.camera_reset_button.zip(gamepad).is_some_and(|(b, gp)| gp.just_pressed(b));
+            if by_key || by_pad {
+                orbit.yaw_offset = 0.0;
+                orbit.pitch = orbit.initial_pitch;
                 look_input = true;
             }
         }

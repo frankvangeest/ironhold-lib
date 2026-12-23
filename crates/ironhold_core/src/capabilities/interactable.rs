@@ -71,7 +71,7 @@ pub fn interactable_system(
             .map(|k| input.key_just_pressed(k))
             .unwrap_or(false);
         let pad = bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok());
-        let gamepad_interact = controller.inputs.gamepad_button("interact");
+        let gamepad_interact = controller.inputs.pad_button(crate::schema::player::PadRole::Interact);
         let gamepad_pressed = pad.zip(gamepad_interact)
             .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
