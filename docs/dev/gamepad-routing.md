@@ -63,9 +63,8 @@ Button/axis mapping is fully RON-configurable via `InputMap` — `gamepad_jump`/
 mirroring `parse_key`'s validation seam — an unrecognized name `warn!`s and no-ops rather than
 crashing) and `gamepad_deadzone: f32`, all defaulting to the same values every scene had hardcoded
 before this field existed (`South`/`East`/`West`/`North`/`0.15`). Left stick moves/strafes, right
-stick X turns, right stick Y drives camera pitch — independent of the keyboard's
-`strafe_mouse_button` toggle (that only exists to disambiguate A/D on one keyboard; a gamepad
-already has separate sticks). `gamepad_interact`/`gamepad_target_next` fold into
+stick X turns, right stick Y drives camera pitch — independent of the keyboard keys
+(A/D strafe and Q/E turn; a gamepad has separate sticks for move and turn). `gamepad_interact`/`gamepad_target_next` fold into
 `interactable_system`'s/`tab_targeting_system`'s existing per-player `keyboard || gamepad`
 boolean, so both work in local co-op, not just single-player — no gamepad path exists for camera
 *yaw* (right-stick-X already drives character turning), a permanent, deliberate keyboard/gamepad
