@@ -13,4 +13,6 @@ Hazards raised:
 - Right stick X turns the character (not camera yaw), so R3 reset mostly helps pitch/LMB-orbit until camera-relative pad movement ships.
 - The plan has no playtest table; primitive_world is the natural demo of all three phases.
 
+Phases A and C shipped (7aed85d); Taunt moved to KeyR. Phase B plan-review (2026-12-23): `camera_reset` (key, unbound) + `gamepad_camera_reset` (R3). Recommended: typed PadRole, snap, make pad roles unbindable (`None`), R3 default (it is also the Souls lock-on convention: a future lock-on can be "lock if a target, else reset"), primitive_world `KeyV` (matches entity_logic_demo's "V: reset camera").
+
 **How to apply:** at the Phase C plan-review, check the "changed meaning" docs row for `left`/`right`, the removed-field hint texts, the local_coop p2-p4 strafe decision and the 3rd_person Taunt key move. Related: [[player-seat-redesign-s1-plan-review]], [[gamepad-input-system]].

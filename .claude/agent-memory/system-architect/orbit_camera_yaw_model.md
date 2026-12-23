@@ -16,4 +16,8 @@ Verified at `f986a13` (2026-12-21) reviewing `planning/features/third_person_cam
 - My recommendation (2026-12-21, plan-review): store the Orbit yaw as an offset from the character's facing; recenter = decay offset to 0; reset = 0.
 - `LocomotionState.moving` is the sim's own input-driven moving flag: better than Rapier `Velocity` for a `when: Moving` recenter (no recenter while falling/pushed).
 
+- Shipped (Phase A/C, `7aed85d`): `yaw_offset` model, `KeyRole` typed keys, `camera_*` keys. Orbit input is not pause-gated explicitly, but every
+  input except the character write is scaled by `Res<Time>` (= Virtual in Update), so it freezes while paused; an instant (non-dt) action such as a
+  reset must be gated on the clock explicitly. Pad buttons were still `gamepad_button(&str)` at Phase B planning.
+
 Related: [[camera-architecture]], [[camera-pose-writer-taxonomy]], [[inputmap-layering-and-fps-facts]]
