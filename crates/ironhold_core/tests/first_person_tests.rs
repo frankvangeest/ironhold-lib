@@ -119,7 +119,7 @@ fn look_keys() -> InputMap {
 // ── keyboard look ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn keyboard_look_left_turns_the_player_left_and_right_turns_it_back() {
+fn keyboard_camera_left_turns_the_player_left_and_right_turns_it_back() {
     let (mut app, player, _camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyZ, 8);
     let left = yaw(&app, player);
@@ -129,7 +129,7 @@ fn keyboard_look_left_turns_the_player_left_and_right_turns_it_back() {
 }
 
 #[test]
-fn keyboard_look_up_raises_pitch_and_look_down_lowers_it() {
+fn keyboard_camera_up_raises_pitch_and_look_down_lowers_it() {
     let (mut app, _player, camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyC, 8);
     let up = pitch(&app, camera);

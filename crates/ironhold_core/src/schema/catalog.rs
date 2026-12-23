@@ -1393,8 +1393,9 @@ pub struct PrefabComponents {
     /// component and a dynamic physics body to the spawned entity.
     #[serde(default)]
     pub npc: Option<NpcDef>,
-    /// The player's control scheme: `ThirdPerson` (default) or `FirstPerson`. It decides how a seat's keys are used (a seat's `left`/`right` turn a
-    /// third-person character and strafe a first-person one); the keys and the controller themselves are the seat's, in the project's `seat_inputs:`.
+    /// The player's control scheme: `ThirdPerson` (default) or `FirstPerson`. Only the `run_mode` default differs (toggle vs hold-to-sprint), and who
+    /// owns the right stick is decided by the live camera; the keys are the same in both schemes (A/D strafe, Q/E turn). The keys and the controller
+    /// themselves are the seat's, in the project's `seat_inputs:`.
     /// Only read for prefabs with `tags: ["player"]`.
     #[serde(default)]
     pub controls: ControlScheme,

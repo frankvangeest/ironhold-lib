@@ -7032,7 +7032,7 @@ fn test_player_stat_widget_duplicates_ranks_when_scene_is_split_screen() {
 use ironhold_core::capabilities::camera::camera_orbit_system;
 
 #[test]
-fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
+fn test_keyboard_camera_left_rotates_only_the_bound_camera_not_a_sibling() {
     let mut app = setup_test_app();
     app.update();
 
@@ -7078,7 +7078,7 @@ fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
 }
 
 #[test]
-fn test_keyboard_look_right_decreases_yaw() {
+fn test_keyboard_camera_right_decreases_yaw() {
     let mut app = setup_test_app();
     app.update();
 
@@ -7101,7 +7101,7 @@ fn test_keyboard_look_right_decreases_yaw() {
 }
 
 #[test]
-fn test_keyboard_look_up_increases_pitch_toward_max_and_clamps() {
+fn test_keyboard_camera_up_increases_pitch_toward_max_and_clamps() {
     let mut app = setup_test_app();
     app.update();
 
@@ -7132,7 +7132,7 @@ fn test_keyboard_look_up_increases_pitch_toward_max_and_clamps() {
 }
 
 #[test]
-fn test_keyboard_look_down_decreases_pitch_toward_min_and_clamps() {
+fn test_keyboard_camera_down_decreases_pitch_toward_min_and_clamps() {
     let mut app = setup_test_app();
     app.update();
 
@@ -7157,8 +7157,8 @@ fn test_keyboard_look_down_decreases_pitch_toward_min_and_clamps() {
 }
 
 #[test]
-fn test_no_look_keys_bound_is_unaffected_by_keyboard_input_regression() {
-    // Regression: an OrbitCamera with every look_*_key at None (today's default for every
+fn test_no_camera_keys_bound_is_unaffected_by_keyboard_input_regression() {
+    // Regression: an OrbitCamera with every camera_*_key at None (today's default for every
     // existing scene) must not react to ANY keyboard input at all, matching pre-feature behavior
     // exactly — this is the byte-for-byte backward-compatibility guarantee the plan requires.
     let mut app = setup_test_app();

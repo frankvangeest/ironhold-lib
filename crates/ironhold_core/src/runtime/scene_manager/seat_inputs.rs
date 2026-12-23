@@ -94,23 +94,15 @@ pub fn seat_entry_warnings(entry: &SeatInputsDef) -> Vec<String> {
             ));
         }
     }
-    let keys = [
-        ("forward", &entry.forward), ("backward", &entry.backward), ("strafe_left", &entry.strafe_left), ("strafe_right", &entry.strafe_right),
-        ("turn_left", &entry.turn_left), ("turn_right", &entry.turn_right), ("jump", &entry.jump), ("run", &entry.run),
-        ("interact", &entry.interact), ("target_next", &entry.target_next),
-    ];
-    for (field, value) in keys {
-        if let Some(Some(name)) = value {
-            if InputMap::parse_key(name).is_none() {
-                out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that action will never fire"));
-            }
-        }
-    }
-    for (field, value) in [("camera_left", &entry.camera_left), ("camera_right", &entry.camera_right), ("camera_up", &entry.camera_up), ("camera_down", &entry.camera_down)] {
-        if let Some(name) = value {
+    // Every key role, from `KeyRole::ALL`: a role cannot be missed. An empty camera key is left to `validate --strict` (`empty_key_binding`).
+    for role in crate::schema::player::KeyRole::ALL {
+        let (field, Some(name)) = (role.field(), entry.written_key(role)) else { continue };
+        if role.is_camera() {
             if !name.is_empty() && InputMap::parse_key(name).is_none() {
                 out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that camera key will never fire"));
             }
+        } else if InputMap::parse_key(name).is_none() {
+            out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that action will never fire"));
         }
     }
     if !(0.0..1.0).contains(&entry.gamepad_deadzone) {

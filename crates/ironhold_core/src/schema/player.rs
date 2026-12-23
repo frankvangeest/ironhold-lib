@@ -476,6 +476,8 @@ pub enum KeyRole {
     Jump,
     Run,
     Interact,
+    /// Cycles targets. Note `tab_targeting_system` (targeting.rs) reads `InputMap.target_next` directly with a `Tab` fallback for an
+    /// unrecognised name (and writing `None` turns keyboard cycling off), not through `InputMap::key`.
     TargetNext,
     CameraLeft,
     CameraRight,
@@ -490,6 +492,11 @@ impl KeyRole {
         KeyRole::Jump, KeyRole::Run, KeyRole::Interact, KeyRole::TargetNext,
         KeyRole::CameraLeft, KeyRole::CameraRight, KeyRole::CameraUp, KeyRole::CameraDown,
     ];
+
+    /// Whether this is one of the four `camera_*` keys (plain `Option<String>` in `SeatInputsDef`, not three-state).
+    pub fn is_camera(self) -> bool {
+        matches!(self, KeyRole::CameraLeft | KeyRole::CameraRight | KeyRole::CameraUp | KeyRole::CameraDown)
+    }
 
     /// The RON field name of the role (`seat_inputs:` entry, `query bindings`).
     pub fn field(self) -> &'static str {
@@ -690,6 +697,30 @@ pub struct SeatInputsDef {
 }
 
 impl SeatInputsDef {
+    /// The key name this entry writes for `role` (`Some("")` for an empty string); `None` when the field is left out or written `None`.
+    /// The one exhaustive match for the entry: the seat-entry checks walk `KeyRole::ALL` through it.
+    pub fn written_key(&self, role: KeyRole) -> Option<&str> {
+        fn three_state(v: &Option<Option<String>>) -> Option<&str> {
+            v.as_ref().and_then(|v| v.as_deref())
+        }
+        match role {
+            KeyRole::Forward => three_state(&self.forward),
+            KeyRole::Backward => three_state(&self.backward),
+            KeyRole::StrafeLeft => three_state(&self.strafe_left),
+            KeyRole::StrafeRight => three_state(&self.strafe_right),
+            KeyRole::TurnLeft => three_state(&self.turn_left),
+            KeyRole::TurnRight => three_state(&self.turn_right),
+            KeyRole::Jump => three_state(&self.jump),
+            KeyRole::Run => three_state(&self.run),
+            KeyRole::Interact => three_state(&self.interact),
+            KeyRole::TargetNext => three_state(&self.target_next),
+            KeyRole::CameraLeft => self.camera_left.as_deref(),
+            KeyRole::CameraRight => self.camera_right.as_deref(),
+            KeyRole::CameraUp => self.camera_up.as_deref(),
+            KeyRole::CameraDown => self.camera_down.as_deref(),
+        }
+    }
+
     /// An entry that writes nothing for `seat`: every key is the scheme's or the engine's default. (Hand-written: a derived `Default` would give the
     /// gamepad button fields empty strings.)
     pub fn defaults_for(seat: crate::schema::seat::SeatRef) -> Self {
@@ -875,7 +906,13 @@ impl InputMap {
 
     /// The parsed key of one role. An exhaustive match on [`KeyRole`]: a role added without a field here does not compile.
     pub fn key(&self, role: KeyRole) -> Option<KeyCode> {
-        let s = match role {
+        self.field(role).as_deref().and_then(Self::parse_key)
+    }
+
+    /// The raw (unparsed) binding of one role. The one exhaustive match on [`KeyRole`]: validate, `query bindings` and the seat-entry checks
+    /// walk `KeyRole::ALL` through it, so a new role cannot be missed by any of them.
+    pub fn field(&self, role: KeyRole) -> &Option<String> {
+        match role {
             KeyRole::Forward => &self.forward,
             KeyRole::Backward => &self.backward,
             KeyRole::StrafeLeft => &self.strafe_left,
@@ -890,8 +927,7 @@ impl InputMap {
             KeyRole::CameraRight => &self.camera_right,
             KeyRole::CameraUp => &self.camera_up,
             KeyRole::CameraDown => &self.camera_down,
-        };
-        s.as_deref().and_then(Self::parse_key)
+        }
     }
 
     /// Looks up a gamepad button field by name (`"jump"`, `"run"`, `"interact"`,
@@ -1250,6 +1286,44 @@ mod seat_inputs_tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), KeyRole::ALL.len(), "field names are unique");
+    }
+
+    /// `KeyRole::ALL` lists every variant exactly once, in index order: the exhaustive `index` match forces a new variant to be
+    /// added here, and the length check fails until it is also in `ALL`.
+    #[test]
+    fn key_role_all_is_complete() {
+        fn index(role: KeyRole) -> usize {
+            match role {
+                KeyRole::Forward => 0, KeyRole::Backward => 1, KeyRole::StrafeLeft => 2, KeyRole::StrafeRight => 3,
+                KeyRole::TurnLeft => 4, KeyRole::TurnRight => 5, KeyRole::Jump => 6, KeyRole::Run => 7,
+                KeyRole::Interact => 8, KeyRole::TargetNext => 9,
+                KeyRole::CameraLeft => 10, KeyRole::CameraRight => 11, KeyRole::CameraUp => 12, KeyRole::CameraDown => 13,
+            }
+        }
+        const LAST: KeyRole = KeyRole::CameraDown; // keep this the variant with the highest index
+        for (i, role) in KeyRole::ALL.iter().enumerate() {
+            assert_eq!(index(*role), i, "{role:?} is out of place in KeyRole::ALL");
+        }
+        assert_eq!(KeyRole::ALL.len(), index(LAST) + 1, "a role is missing from KeyRole::ALL");
+    }
+
+    /// The seat entry and the resolved map agree for every role (both are driven from `KeyRole::ALL` by validate and query).
+    #[test]
+    fn written_key_and_field_agree_for_every_role() {
+        let e = entry(r#"(seat: "p1", forward: "KeyI", backward: None, jump: "", camera_up: "KeyC", camera_down: "")"#);
+        let m = InputMap::resolve(Some(&e), ControlScheme::ThirdPerson, 0);
+        assert_eq!(e.written_key(KeyRole::Forward), Some("KeyI"));
+        assert_eq!(e.written_key(KeyRole::Backward), None, "a written None is not a written key");
+        assert_eq!(e.written_key(KeyRole::Run), None, "left out");
+        assert_eq!(e.written_key(KeyRole::Jump), Some(""));
+        assert_eq!(e.written_key(KeyRole::CameraUp), Some("KeyC"));
+        assert_eq!(e.written_key(KeyRole::CameraDown), Some(""));
+        for role in KeyRole::ALL {
+            if let Some(w) = e.written_key(role) {
+                assert_eq!(m.field(role).as_deref(), Some(w), "{role:?}");
+            }
+        }
+        assert!(KeyRole::CameraLeft.is_camera() && !KeyRole::TurnLeft.is_camera());
     }
 
     #[test]
