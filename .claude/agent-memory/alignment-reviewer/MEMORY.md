@@ -71,6 +71,7 @@
 - [Load-failure screen (S1b-0)](load_failure_screen_pattern.md) — LoadFailed + hardcoded panel accepted; HINTS table; footer-dir-from-first-entry + any-file rules hint traps; new catalog = new `files` row
 - [Scene screen_layout (S1b-2)](screen_layout_scene_field_pattern.md) — co-op layout is a scene enum; shared removed_field_hint; "validate lists every prefab" is false (parse stops at 1st error)
 - [Seat identity (S1b-1a)](seat_identity_s1b1a_pattern.md) — seat: wiring map, outer-keyed hints, project-wide Spawn pooling traps in missing_seat/seat_gap
+- [Role fields + KeyRole (3P camera C)](role_fields_keyrole_pattern.md) — strafe/turn/camera_* fields; KeyRole doesn't protect 4 hand-written key lists in CLI/seat_inputs
 - [Camera yaw_offset + recenter (3P camera A)](camera_yaw_offset_recenter_pattern.md) — offset model, CameraConfig serde defaults, click-on-release 5px; no runtime recenter warn
 - [Demo prefab rename/merge (S1b-1d)](demo_prefab_rename_merge_pattern.md) — per-room inert-gain audit recipe; what still couples to a prefab key
 - [Open seats (S1b-1c)](open_seats_s1b1c_pattern.md) — seats:/OpenSeats/JoinPlayerBySeat; Spawn-into-open-seat gets full-window camera; joiner id unaddressable
