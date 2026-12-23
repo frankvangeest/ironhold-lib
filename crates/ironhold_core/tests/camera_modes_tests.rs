@@ -26,12 +26,12 @@ use support::setup_test_app;
 fn test_input_map() -> InputMap {
     InputMap {
         forward: Some("KeyW".to_string()), backward: Some("KeyS".to_string()),
-        left: Some("KeyA".to_string()), right: Some("KeyD".to_string()),
+        turn_left: Some("KeyA".to_string()), turn_right: Some("KeyD".to_string()),
         strafe_left: None, strafe_right: None,
         jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
-        interact: Some("KeyF".to_string()), strafe_mouse_button: None,
+        interact: Some("KeyF".to_string()), 
         target_next: Some("Tab".to_string()),
-        gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+        gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
         gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
         gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
         gamepad_deadzone: 0.15, ..InputMap::default()
@@ -1329,10 +1329,10 @@ mod orbit_offset {
             orbit_rmb: true,
             character_rotate_lmb: false,
             character_rotate_rmb: true,
-            look_left_key: None,
-            look_right_key: None,
-            look_up_key: None,
-            look_down_key: None,
+            camera_left_key: None,
+            camera_right_key: None,
+            camera_up_key: None,
+            camera_down_key: None,
             look_speed: 2.0,
             gamepad_deadzone: 0.15,
             recenter: RecenterDef::default(),
@@ -1491,7 +1491,7 @@ mod orbit_offset {
 
     #[test]
     fn look_keys_change_the_offset() {
-        let mut r = rig(orbit(|o| { o.look_left_key = Some(KeyCode::KeyZ); }), 0.5);
+        let mut r = rig(orbit(|o| { o.camera_left_key = Some(KeyCode::KeyZ); }), 0.5);
         r.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyZ);
         r.frame(0.1, Vec2::ZERO);
         assert!((r.offset() - 0.2).abs() < EPS, "look_speed 2.0 * 0.1s, got {}", r.offset());
