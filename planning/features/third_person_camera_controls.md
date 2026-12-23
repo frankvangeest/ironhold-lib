@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: In Progress (Phases A and C Done, B Queued; A Done 2026-12-22, C Done 2026-12-23; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
+_Status: In Progress (Phases A and C Done, B plan-reviewed Ready 2026-12-23, queued to ship; A Done 2026-12-22, C Done 2026-12-23; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -111,13 +111,35 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
   - `first_person_starter.project.ron:37` comment rewrite (old Q/E-strafe remap).
 - Redesign candidates (own backlog items, not Phase C): retire `components.controls` (only `run_mode` default differs afterwards); flycam keys get their own seat-style config; per-seat control hints generated from `seat_inputs`; gamepad orbit around the character plus camera-relative movement (after P3a-2).
 
-## Phase B: camera reset (outline)
+## Phase B: camera reset (detail draft 2026-12-23, for plan-review; planned at `7aed85d`)
 
-- New seat fields `camera_reset` (key, layered `Option<Option<String>>`, default unbound) and `gamepad_camera_reset` (String, default `RightThumb`) in `SeatInputsDef`, `InputMap`, `defaults_for`, `resolve`, `gamepad_button`, `input_map_key_fields`, `seat_inputs.rs`, `query.rs`. Keyboard key resolved at spawn into `OrbitState` like the camera keys; the pad button read through `BoundGamepad` like the stick Y axis, `just_pressed` in `Update`.
-- The reset input (and the Phase C `camera_*` keys) count as look input for the recenter idle timer; reset clears `idle_secs` (alignment review, Phase A).
-- Reset sets `yaw_offset` to 0 and pitch to `initial_pitch`; zoom unchanged. Presentation only, not captured in replay (documented camera policy). With the offset model R3 is useful immediately (it undoes a left-drag orbit), even though pad stick X turns the character.
-- `primitive_world` writes a reset key: a letter checked against the scene's bindings in the phase plan (not `Home`, missing on many laptops).
-- Tests: resolve defaults, camera reset test. Docs: seat table, `gamepad-routing.md`.
+Facts checked at `7aed85d`: pad buttons are string fields (`gamepad_jump/run/interact/target_next`, defaults South/East/West/North) read through `InputMap::gamepad_button(&str)` (3 callers: `input.rs`, `interactable.rs`, `targeting.rs`) and four hand-written `(field, name)` lists (`validate.rs` ~4662 collision list, `seat_inputs.rs:85`, plus the typed `parse_gamepad_button`); nothing under `assets/` uses `RightThumb`; `camera_*` keys are plain `Option<String>` (None = unbound) and `KeyRole` has 14 variants with `is_camera()`; `camera_orbit_system` (`Update`) already resolves the bound pad live via `BoundGamepad` (stick Y) and gates the character write on `sim.is_running()`; `primitive_world` has no `seat_inputs:` and its taken keys are W/A/S/D/Q/E/Space/Shift/Tab/F, M, C, Esc, 1-3.
+
+Proposed design (decisions D1-D6 below are open):
+- **Keyboard:** new `KeyRole::CameraReset` (15 roles, `is_camera()` true), field `camera_reset: Option<String>` on `SeatInputsDef` and `InputMap`, default unbound, same shape as `camera_left` etc. (so `KeyRole::ALL` already feeds validate, seat-entry warnings and `query bindings`). Resolved at spawn into `OrbitState.camera_reset_key`.
+- **Pad:** `gamepad_camera_reset: String`, default `"RightThumb"` (R3), on `SeatInputsDef`/`InputMap`, resolved at spawn into `OrbitState.camera_reset_button: Option<GamepadButton>`; read in `camera_orbit_system` through `BoundGamepad` (`Gamepad::just_pressed`, fine in `Update`; the rule against polled edges applies to `FixedUpdate` only).
+- **Effect (Orbit mode only):** `yaw_offset = 0`, `pitch = initial_pitch`, `idle_secs = 0`; zoom (radius) unchanged; ignored while the sim clock is held (pause); First-person, Flycam, Fixed ignore the fields. Presentation only: no digest change, not captured in replay (documented camera policy).
+- **Recenter timer:** reset and the `camera_*` keys count as look input (reset clears `idle_secs`).
+- **Validate / query:** `gamepad_camera_reset` joins the claimed-gamepad collision list and the seat-entry button-name check; `query bindings` shows the new rows; a `camera_reset` key equal to another seat key or an action-bar slot key is caught through `KeyRole::ALL`.
+- **Demo:** `primitive_world` gets `seat_inputs: [(seat: "p1", camera_reset: "KeyV")]` in its project file and the controls label gains "V or R3: reset camera" (V is free there). Other projects get R3 by default, no key.
+- **Tests:** resolve defaults and sources; `KeyRole::ALL` includes the new role; reset by key and by pad (offset and pitch restored, radius kept, `idle_secs` cleared); no reset while the clock is held; no effect on a first-person camera; validate fixtures (pad collision with `global_claimed_gamepad_bindings`, duplicate key). Docs: `docs/20` seat table and camera section, `gamepad-routing.md`, `schema/CLAUDE.md`, `capabilities/CLAUDE.md`, STATUS.
+
+Plan-review round (architect + UX, 2026-12-23, no divergence so no cross-read; verdict Ready once D1 and D3 are answered). Folded in by agreement (no decision involved):
+- The snap must be gated on `sim.is_running()` explicitly: the other orbit inputs freeze in a pause only because they scale by `Res<Time>` (`Time<Virtual>`), and a snap is not time-scaled. Say so in the code comment.
+- Each Orbit camera resolves its own target's `BoundGamepad`, so seat p2's R3 resets only p2's camera; the key lives on each camera's `OrbitState`, so two seats sharing a key reset both (`seats_share_key` already reports it through `KeyRole::ALL`). Shared, Party, First-person, Flycam and Fixed cameras ignore the reset (document it). A reset during a drag snaps and the drag continues from 0; no special case.
+- Checks: `seat_entry_warnings` and the claimed-gamepad collision include `gamepad_camera_reset`; an action-bar slot `gamepad_key: "RightThumb"` on the same seat is flagged like jump/run/interact/target_next (verify the seat's own buttons are in that comparison).
+- Docs: reset paragraph in the docs/20 camera section (what it resets, Orbit only, ignored while paused, how to free R3), seat table rows, `gamepad-routing.md`, `schema/CLAUDE.md` PadRole rule. `primitive_world` label "V or R3: reset camera" as a fourth line at 34 px spacing: check it does not overlap the HUD at 1280x720; it matches `entity_logic_demo`'s existing "V: reset camera" label.
+- Playtest additions: paused V/R3 does nothing; after a reset recenter waits its full delay; `local_coop_demo` room3 with two pads: each R3 resets only its own camera; `3rd_person_game_demo` R3 works unconfigured; `first_person_starter` R3 does nothing; scratch fixture: slot `gamepad_key: "RightThumb"` reports the collision and `gamepad_camera_reset: None` frees R3.
+- Tests: `PadRole::ALL` completeness guard (same pattern as `KeyRole`); a seat with `gamepad_camera_reset: None` has no reset.
+- Redesign candidates (own backlog items): one `RoleBinding` model for keys and pad buttons (shared three-state layering and sources); eased reset option (`reset_speed_deg`); R3 reset versus lock-on when the lock-on plan is detailed (reset as the no-target fallback); first-person "center view" on the same input.
+
+Decisions for the plan-review (answered 2026-12-23: all recommendations accepted, see Open questions):
+- **D1 pad-button typing:** typed `PadRole` enum (Jump, Run, Interact, TargetNext, CameraReset; `ALL`, `field()`, `InputMap::pad_button(PadRole)`, replacing `gamepad_button(&str)` and the hand-written lists) versus one more string arm. Recommended: typed, for the same reason `KeyRole` exists (a new role cannot be missed by validate, seat warnings, query).
+- **D2 reset motion:** instant snap versus an eased sweep at the recenter speed. Recommended: instant (predictable, matches the key's intent; recenter already provides the gentle behaviour).
+- **D3 unbinding the pad reset:** `gamepad_camera_reset` stays a plain button name (like the other four, no "None"), versus a layered optional that can be unbound. Recommended: decide with the reviewers; a designer who needs R3 free (for example a game using R3 for sprint) needs a way off.
+- **D4 default pad button:** `RightThumb` (R3) versus unbound by default. Recommended: R3 (nothing in `assets/` uses it, it is the common convention, and the pad otherwise has no reset).
+- **D5 default key:** unbound (as `camera_*`) versus a default letter. Recommended: unbound; designers choose, `primitive_world` shows how.
+- **D6 `primitive_world` key:** `KeyV` (proposed) versus another letter.
 
 ## Playtest mapping (verified by grep at phase time, per workflow step 8)
 
@@ -141,7 +163,7 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 - Phase A: confirm sign conventions and that `LocomotionState.moving` is readable from `camera_orbit_system`'s ordering without a new system dependency.
 - Phase A: exact click-vs-drag threshold and whether selection moves to release.
 - Phase C: ~~which free key the Taunt slot moves to~~ answered 2026-12-23: `KeyR`.
-- Phase B: which letter `primitive_world` uses for reset.
+- Phase B, answered 2026-12-23 (Frank: "I accept the recommendations"): D1 typed `PadRole` enum; D2 instant snap; D3 every pad button becomes `Option<String>` with `None` = unbound (three-state, no RON migration); D4 `gamepad_camera_reset` defaults to `RightThumb` (R3); D5 `camera_reset` key unbound by default; D6 `primitive_world` uses `KeyV`, label "V or R3: reset camera".
 
 ## Acceptance criteria
 
