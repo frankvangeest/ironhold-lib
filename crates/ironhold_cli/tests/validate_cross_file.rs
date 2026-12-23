@@ -3626,3 +3626,49 @@ fn a_middle_button_slot_does_not_collide_with_an_either_steer_button() {
     let (code, stdout) = validate_strict("mouse_slot_middle_with_either_steer");
     assert_eq!(code, 0, "{stdout}");
 }
+
+// ── Phase B: camera reset (R3 by default, optional key) ───────────────────────────────────
+
+/// Two seats writing the same `camera_reset` key reset both cameras: `seats_share_key` (an error) through `KeyRole::ALL`.
+#[test]
+fn two_seats_on_one_camera_reset_key_is_a_seats_share_key_error() {
+    let (code, stdout) = validate("seats_share_camera_reset");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("seats p1 and p2 both use KeyN for camera_reset in scene \"main\" (both write it)"), "{stdout}");
+}
+
+/// An action-bar slot `gamepad_key` on a seat's own pad button (the default camera reset, R3) is one press that does both.
+#[test]
+fn a_slot_gamepad_key_on_the_seats_camera_reset_button_is_a_strict_warning_and_none_frees_it() {
+    let (code, stdout) = validate_strict("strict_pad_slot_collision");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("gamepad_camera_reset \"RightThumb\" is also ActionBar \"hud_bar\" slot \"KeyV\" gamepad_key -- one button press does both"),
+        "{stdout}"
+    );
+    let (code, stdout) = validate_strict("pad_reset_freed_for_a_slot");
+    assert_eq!(code, 0, "gamepad_camera_reset: None frees R3:\n{stdout}");
+}
+
+/// `global_claimed_gamepad_bindings` on R3 collides with the seat's default camera reset; `None` frees it.
+#[test]
+fn a_claimed_gamepad_binding_on_the_camera_reset_button_is_flagged_and_none_frees_it() {
+    let (code, stdout) = validate_strict("strict_claimed_pad_collision_with_reset");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("collides with seat p1 gamepad_camera_reset"), "{stdout}");
+    let (code, stdout) = validate_strict("claimed_pad_reset_freed");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+/// `query bindings` lists every pad role (including the new one) and every key role (including `camera_reset`).
+#[test]
+fn query_bindings_shows_the_pad_buttons_and_the_camera_reset() {
+    let (code, stdout) = query_bindings("pad_reset_freed_for_a_slot", false);
+    assert_eq!(code, 0, "{stdout}");
+    let line = |field: &str| stdout.lines().find(|l| l.trim_start().starts_with(field)).unwrap_or_else(|| panic!("no {field} row:\n{stdout}")).to_string();
+    assert!(line("gamepad_jump").contains("South") && line("gamepad_jump").contains("default"), "{}", line("gamepad_jump"));
+    assert!(line("gamepad_camera_reset").contains("(unbound)") && line("gamepad_camera_reset").contains("seat_inputs"), "{}", line("gamepad_camera_reset"));
+    assert!(line("camera_reset").contains("(unbound)"), "{}", line("camera_reset"));
+    let (_, stdout) = query_bindings("strict_pad_slot_collision", false);
+    assert!(stdout.lines().any(|l| l.trim_start().starts_with("gamepad_camera_reset") && l.contains("RightThumb") && l.contains("default")), "{stdout}");
+}

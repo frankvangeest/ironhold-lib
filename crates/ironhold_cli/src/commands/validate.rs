@@ -14,7 +14,7 @@ use ironhold_core::schema::catalog::{
 use ironhold_core::schema::backend::BackendConfig;
 use ironhold_core::schema::items::ItemCatalog;
 use ironhold_core::schema::scene_v2::{ui_layout_diagnostics, walk_ui_nodes, GameSceneV2, UiDiagnosticSeverity, UiNodeDef};
-use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, RecenterWhen, ScreenLayoutDef, SplitOrientation};
+use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, PadRole, RecenterWhen, ScreenLayoutDef, SplitOrientation};
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
@@ -2056,7 +2056,11 @@ fn seat_input_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
                             continue;
                         }
                         seen.push((lo.slot, hi.slot, key_lo.clone()));
-                        let written = |u: &SeatUse, role: &str| matches!(u.inputs.sources.get(role), Some(ironhold_core::schema::player::BindingSource::Authored));
+                        // The `camera_*` keys have no default and record no source: a camera key that is set was written.
+                        let written = |u: &SeatUse, role: &str| match u.inputs.sources.get(role) {
+                            Some(src) => matches!(src, ironhold_core::schema::player::BindingSource::Authored),
+                            None => true,
+                        };
                         let (a_seat, b_seat) = (seat_text(lo.slot), seat_text(hi.slot));
                         let what = if role_lo == role_hi { format!("for {role_lo}") } else { format!("({a_seat} {role_lo}, {b_seat} {role_hi})") };
                         let why = if role_lo != role_hi {
@@ -4659,14 +4663,10 @@ fn pause_checks(project: LoadedProject) -> Vec<StrictWarning> {
                 seat_buttons.push(("seat p1".to_string(), InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0)));
             }
             for (who, inputs) in &seat_buttons {
-                for (field, name) in [
-                    ("gamepad_jump", &inputs.gamepad_jump),
-                    ("gamepad_run", &inputs.gamepad_run),
-                    ("gamepad_interact", &inputs.gamepad_interact),
-                    ("gamepad_target_next", &inputs.gamepad_target_next),
-                ] {
-                    if let Some(btn) = InputMap::parse_gamepad_button(name) {
-                        used.push((format!("{who} {field}"), btn));
+                // Every pad role, from `PadRole::ALL` (a button written `None` is unbound and skipped).
+                for role in PadRole::ALL {
+                    if let Some(btn) = inputs.pad_button(role) {
+                        used.push((format!("{who} {}", role.field()), btn));
                     }
                 }
             }
@@ -5016,6 +5016,36 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                             ),
                             kind: "movement_key_slot_collision",
                         });
+                    }
+                }
+            }
+        }
+    }
+
+    // `pad_button_slot_collision`: a seat's gamepad button (jump, run, interact, target_next or the camera reset, all of `PadRole::ALL`) is also the
+    // `gamepad_key` of a slot of an `ActionBar` owned by that same seat (an omitted `seat:` is p1): one press does both. A button written `None` is
+    // unbound and skipped (that is how to free R3 for a slot).
+    if let Some(catalog) = prefab_catalog {
+        let spawns = player_spawns(actions, catalog);
+        for (scene_path, scene) in scenes {
+            let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
+            for node in walk_ui_nodes(&scene.ui) {
+                let UiNodeDef::ActionBar(bar) = node else { continue };
+                let bar_seat = bar.seat.map_or(0, |s| s.index());
+                for slot in &bar.slots {
+                    let Some(btn) = slot.gamepad_key.as_deref().and_then(InputMap::parse_gamepad_button) else { continue };
+                    for u in uses.iter().filter(|u| u.kind != SeatUseKind::Spawned && u.slot == bar_seat) {
+                        for role in PadRole::ALL {
+                            if u.inputs.pad_button(role) != Some(btn) { continue }
+                            warnings.push(StrictWarning {
+                                source_file: scene_path.clone(),
+                                message: format!(
+                                    "seat {} ({}): {} {:?} is also ActionBar {:?} slot {:?} gamepad_key -- one button press does both. Rebind one of them, or set the seat's button to `None`",
+                                    seat_text(u.slot), u.who, role.field(), u.inputs.pad_field(role).as_deref().unwrap_or(""), bar.id, slot.key
+                                ),
+                                kind: "pad_button_slot_collision",
+                            });
+                        }
                     }
                 }
             }

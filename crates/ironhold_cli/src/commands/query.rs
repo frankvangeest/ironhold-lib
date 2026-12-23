@@ -140,6 +140,11 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
         let (field, v) = (role.field(), inputs.field(role));
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
+    // The pad buttons, from `PadRole::ALL` (an unbound button shows as "(unbound)").
+    for role in ironhold_core::schema::player::PadRole::ALL {
+        let (field, v) = (role.field(), inputs.pad_field(role));
+        rows.push((field, key(v), source_text(field, v.is_some())));
+    }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));
     // The silent "my stick does nothing" mistake: a seat that writes `gamepad: None` ignores every controller.
     rows.push((
