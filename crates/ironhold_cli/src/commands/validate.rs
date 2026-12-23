@@ -2056,11 +2056,7 @@ fn seat_input_errors(project: LoadedProject, errors: &mut Vec<CrossFileError>) {
                             continue;
                         }
                         seen.push((lo.slot, hi.slot, key_lo.clone()));
-                        // The `camera_*` keys have no default and record no source: a camera key that is set was written.
-                        let written = |u: &SeatUse, role: &str| match u.inputs.sources.get(role) {
-                            Some(src) => matches!(src, ironhold_core::schema::player::BindingSource::Authored),
-                            None => true,
-                        };
+                        let written = |u: &SeatUse, role: &str| matches!(u.inputs.sources.get(role), Some(ironhold_core::schema::player::BindingSource::Authored));
                         let (a_seat, b_seat) = (seat_text(lo.slot), seat_text(hi.slot));
                         let what = if role_lo == role_hi { format!("for {role_lo}") } else { format!("({a_seat} {role_lo}, {b_seat} {role_hi})") };
                         let why = if role_lo != role_hi {
@@ -4647,24 +4643,28 @@ fn pause_checks(project: LoadedProject) -> Vec<StrictWarning> {
             // (description of the colliding control, effective button)
             let mut used = Vec::new();
             // Every seat the project uses: its resolved controller buttons (a seat without an entry has the defaults; p1 is always counted).
-            let mut seat_buttons: Vec<(String, InputMap)> = Vec::new();
+            // (seat text, resolved inputs, the seat's prefab key when known: its camera decides whether the camera reset applies)
+            let mut seat_buttons: Vec<(String, InputMap, Option<String>)> = Vec::new();
             if let Some(catalog) = prefab_catalog {
                 let spawns = player_spawns(actions, catalog);
-                let mut by_slot: std::collections::BTreeMap<u32, InputMap> = std::collections::BTreeMap::new();
+                let mut by_slot: std::collections::BTreeMap<u32, (InputMap, Option<String>)> = std::collections::BTreeMap::new();
                 for (_, scene) in scenes {
                     for u in scene_seat_uses(scene, catalog, &spawns, project_config) {
-                        by_slot.entry(u.slot).or_insert(u.inputs);
+                        by_slot.entry(u.slot).or_insert((u.inputs, Some(u.prefab_key)));
                     }
                 }
-                by_slot.entry(0).or_insert_with(|| InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0));
-                seat_buttons = by_slot.into_iter().map(|(slot, inputs)| (format!("seat {}", seat_text(slot)), inputs)).collect();
+                by_slot.entry(0).or_insert_with(|| (InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0), None));
+                seat_buttons = by_slot.into_iter().map(|(slot, (inputs, prefab))| (format!("seat {}", seat_text(slot)), inputs, prefab)).collect();
             }
             if seat_buttons.is_empty() {
-                seat_buttons.push(("seat p1".to_string(), InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0)));
+                seat_buttons.push(("seat p1".to_string(), InputMap::resolve(seat_inputs_entry(project_config, 0), ControlScheme::ThirdPerson, 0), None));
             }
-            for (who, inputs) in &seat_buttons {
-                // Every pad role, from `PadRole::ALL` (a button written `None` is unbound and skipped).
+            for (who, inputs, prefab) in &seat_buttons {
+                let camera_mode = prefab.as_deref().and_then(|k| prefab_catalog.and_then(|c| c.prefabs.get(k))).and_then(|p| p.components.camera_mode.as_ref());
+                // Every pad role, from `PadRole::ALL` (a button written `None` is unbound and skipped; a role that does nothing for this seat's
+                // camera, the camera reset on a first-person seat, is skipped too).
                 for role in PadRole::ALL {
+                    if !role.applies_to(camera_mode) { continue }
                     if let Some(btn) = inputs.pad_button(role) {
                         used.push((format!("{who} {}", role.field()), btn));
                     }
@@ -4686,12 +4686,13 @@ fn pause_checks(project: LoadedProject) -> Vec<StrictWarning> {
             }
             for (button_name, trigger) in &config.global_claimed_gamepad_bindings {
                 let Some(btn) = InputMap::parse_gamepad_button(button_name) else { continue };
+                let label = InputMap::gamepad_button_label(button_name);
                 for (what, used_btn) in &used {
                     if *used_btn == btn {
                         warnings.push(StrictWarning {
                             source_file: project_ron.clone(),
                             message: format!(
-                                "global_claimed_gamepad_bindings[{button_name:?}] (-> {trigger:?}) collides with {what} - a joined player pressing it triggers both; pick a different button (note a gamepad-only player still cannot click Quit/Mute buttons)"
+                                "global_claimed_gamepad_bindings[{label}] (-> {trigger:?}) collides with {what} - a joined player pressing it triggers both; pick a different button (note a gamepad-only player still cannot click Quit/Mute buttons)"
                             ),
                             kind: "claimed_gamepad_collision",
                         });
@@ -5022,26 +5023,65 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
         }
     }
 
-    // `pad_button_slot_collision`: a seat's gamepad button (jump, run, interact, target_next or the camera reset, all of `PadRole::ALL`) is also the
-    // `gamepad_key` of a slot of an `ActionBar` owned by that same seat (an omitted `seat:` is p1): one press does both. A button written `None` is
-    // unbound and skipped (that is how to free R3 for a slot).
+    // Pad-button checks per scene, over `PadRole::ALL` (a button written `None` is unbound and skipped; a role that does nothing for the seat's
+    // camera, the camera reset on a first-person/fixed/follow seat, is skipped too: `PadRole::applies_to`):
+    //  * `duplicate_pad_button`: two of a seat's pad roles resolve to the same button (one press triggers both), like `duplicate_input_key`.
+    //  * `pad_button_slot_collision`: a seat's pad button is also the `gamepad_key` of a slot of an `ActionBar` owned by that same seat (an omitted
+    //    `seat:` is p1): one press does both. `gamepad_camera_reset: None` frees R3. A seat created only by an `Action::Spawn` (not placed in the
+    //    scene) is checked too, but a Spawn counts only for a seat the scene itself does not use (a Spawn is project-wide, so counting it everywhere
+    //    would flag every scene).
     if let Some(catalog) = prefab_catalog {
         let spawns = player_spawns(actions, catalog);
+        let project_file = project_file_name(project_dir);
+        let mut slot_reported: Vec<(String, String, String, &'static str)> = Vec::new();
+        let mut dup_reported: Vec<(u32, &'static str, &'static str)> = Vec::new();
         for (scene_path, scene) in scenes {
             let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
+            let camera_of = |u: &SeatUse| catalog.prefabs.get(&u.prefab_key).and_then(|p| p.components.camera_mode.as_ref());
+            for u in &uses {
+                let mut seen: Vec<PadRole> = Vec::new();
+                for role in PadRole::ALL {
+                    if !role.applies_to(camera_of(u)) { continue }
+                    let Some(btn) = u.inputs.pad_button(role) else { continue };
+                    if let Some(first) = seen.iter().find(|r| u.inputs.pad_button(**r) == Some(btn)) {
+                        if !dup_reported.contains(&(u.slot, first.field(), role.field())) {
+                            dup_reported.push((u.slot, first.field(), role.field()));
+                            warnings.push(StrictWarning {
+                                source_file: project_file.clone(),
+                                message: format!(
+                                    "seat {}: {} and {} are both bound to {} -- one button press triggers both actions. Give one of them another button, or write `None`",
+                                    seat_text(u.slot), first.field(), role.field(),
+                                    InputMap::gamepad_button_label(u.inputs.pad_field(role).as_deref().unwrap_or(""))
+                                ),
+                                kind: "duplicate_pad_button",
+                            });
+                        }
+                    } else {
+                        seen.push(role);
+                    }
+                }
+            }
             for node in walk_ui_nodes(&scene.ui) {
                 let UiNodeDef::ActionBar(bar) = node else { continue };
                 let bar_seat = bar.seat.map_or(0, |s| s.index());
+                let mut bar_uses: Vec<&SeatUse> = uses.iter().filter(|u| u.kind != SeatUseKind::Spawned && u.slot == bar_seat).collect();
+                if bar_uses.is_empty() {
+                    bar_uses = uses.iter().filter(|u| u.kind == SeatUseKind::Spawned && u.slot == bar_seat).collect();
+                }
                 for slot in &bar.slots {
                     let Some(btn) = slot.gamepad_key.as_deref().and_then(InputMap::parse_gamepad_button) else { continue };
-                    for u in uses.iter().filter(|u| u.kind != SeatUseKind::Spawned && u.slot == bar_seat) {
+                    for u in &bar_uses {
                         for role in PadRole::ALL {
-                            if u.inputs.pad_button(role) != Some(btn) { continue }
+                            if !role.applies_to(camera_of(u)) || u.inputs.pad_button(role) != Some(btn) { continue }
+                            let key = (scene_path.clone(), bar.id.clone(), slot.key.clone(), role.field());
+                            if slot_reported.contains(&key) { continue }
+                            slot_reported.push(key);
                             warnings.push(StrictWarning {
                                 source_file: scene_path.clone(),
                                 message: format!(
-                                    "seat {} ({}): {} {:?} is also ActionBar {:?} slot {:?} gamepad_key -- one button press does both. Rebind one of them, or set the seat's button to `None`",
-                                    seat_text(u.slot), u.who, role.field(), u.inputs.pad_field(role).as_deref().unwrap_or(""), bar.id, slot.key
+                                    "seat {} ({}): {} {} is also ActionBar {:?} slot {:?} gamepad_key -- one button press does both. Rebind one of them, or set the seat's button to `None`",
+                                    seat_text(u.slot), u.who, role.field(),
+                                    InputMap::gamepad_button_label(u.inputs.pad_field(role).as_deref().unwrap_or("")), bar.id, slot.key
                                 ),
                                 kind: "pad_button_slot_collision",
                             });
