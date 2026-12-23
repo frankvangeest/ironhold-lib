@@ -1232,9 +1232,11 @@ A row of skill slots, each bound to a keyboard key and, optionally, a gamepad bu
 > Pressing `L` on the keyboard **or** the right trigger (Xbox RB / PlayStation R1) on the pad bound to
 > seat p2 fires this slot; the player in seat p1 pressing the same button on a *different* pad never does.
 > Pick a button the owning seat's own `seat_inputs:` entry isn't already using — `gamepad_jump`/
-> `gamepad_run`/`gamepad_interact`/`gamepad_target_next` default to South/East/West/North, and a
-> slot sharing one of those fires the ability **and** the movement action on a single press; this
-> overlap is not currently flagged by either the scene-load warning or `ironhold validate`.
+> `gamepad_run`/`gamepad_interact`/`gamepad_target_next`/`gamepad_camera_reset` default to
+> South/East/West/North and `RightThumb` (R3), and a slot sharing one of those fires the ability **and**
+> the other action on a single press. `ironhold validate --strict` reports it (`pad_button_slot_collision`,
+> and `duplicate_pad_button` when two of the seat's own roles share a button; the camera reset only counts
+> for an Orbit camera). Write `None` for the seat's button (for example `gamepad_camera_reset: None`) to free it.
 >
 > **A keyboard-only seat cannot use a `gamepad_key`.** A `gamepad_key` on a bar whose seat writes
 > `gamepad: None` is silently inert — no crash, no console message, the slot simply never
@@ -2407,14 +2409,14 @@ See `local_coop_demo`'s `player_capsule_blue`/`player_capsule_red` prefabs (`pre
 | `gamepad_jump` | `Option<String>` | `"South"` (`None` = unbound) | Gamepad button for jump — Xbox **A** / PlayStation **Cross**. |
 | `gamepad_run` | `Option<String>` | `"East"` (`None` = unbound) | Gamepad button to run (toggle or hold, see `run_mode`) — Xbox **B** / PlayStation **Circle**. |
 | `gamepad_interact` | `Option<String>` | `"West"` (`None` = unbound) | Gamepad button to interact with the nearest `interactable` in range — Xbox **X** / PlayStation **Square**, the genre-conventional "use/interact/action" face button. Works in local co-op (each player's own gamepad button is checked independently). |
-| `gamepad_target_next` | `Option<String>` | `"North"` (`None` = unbound) | Gamepad button to cycle Tab-targeting — Xbox **Y** / PlayStation **Triangle**, the genre-conventional "cycle/secondary" face button. To rebind to a shoulder button/stick-click instead (some games' convention), use `"RightThumb"` or `"RightTrigger"` — see the valid button names below. |
+| `gamepad_target_next` | `Option<String>` | `"North"` (`None` = unbound) | Gamepad button to cycle Tab-targeting — Xbox **Y** / PlayStation **Triangle**, the genre-conventional "cycle/secondary" face button. To rebind to a shoulder button instead (some games' convention), use `"RightTrigger"` — see the valid button names below. (`"RightThumb"`, R3, is the default of `gamepad_camera_reset`: use it here only after writing `gamepad_camera_reset: None`.) |
 | `gamepad_deadzone` | `f32` | `0.15` | Analog stick input below this magnitude (movement, turn, and camera pitch) is ignored, to avoid stick drift producing tiny unintended input. |
 | `camera_left` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit left). Unbound by default. Renamed from `look_left`. See the "Keyboard camera look" note below `CameraConfig`'s `look_speed` field. |
 | `camera_right` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit right). |
 | `camera_up` | `Option<String>` | `None` | Keyboard-held camera pitch (toward overhead). |
 | `camera_down` | `Option<String>` | `None` | Keyboard-held camera pitch (toward horizontal). |
 | `camera_reset` | `Option<String>` | `None` | Key that snaps this seat's Orbit camera back behind the character (see [Resetting the camera](#resetting-the-camera)). Unbound by default; `primitive_world` writes `"KeyV"`. |
-| `gamepad_camera_reset` | `Option<String>` | `"RightThumb"` (`None` = unbound) | Gamepad button for the same reset: **R3**, the right stick click, by default. Write `None` to free the button (for example for a sprint toggle or an action-bar slot). |
+| `gamepad_camera_reset` | `Option<String>` | `"RightThumb"` (`None` = unbound) | Gamepad button for the same reset: **R3**, the right stick click, by default. Write `None` to free the button (for example for a sprint toggle or an action-bar slot); `validate --strict` flags it when another role or a slot of the seat uses the same button (`duplicate_pad_button`, `pad_button_slot_collision`; Orbit cameras only). |
 
 #### Control schemes
 
@@ -2686,7 +2688,7 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 
 #### Resetting the camera
 
-The seat's `camera_reset` key (unbound by default) and `gamepad_camera_reset` button (**R3**, the right stick click, by default) snap an `Orbit` camera back to where it started relative to the character: the angle offset goes to 0 (directly behind) and the pitch returns to `initial_pitch`. The zoom (radius) is left alone. The reset counts as look input, so a `recenter` delay starts over. It is instant, and **ignored while the game is paused**. Only `Orbit` cameras have it: first-person, flycam, fixed, shared (party) and follow cameras ignore both inputs. It resets only the camera of the seat that pressed it (each pad belongs to one seat); two seats writing the same `camera_reset` key would reset both, which `validate` reports as `seats_share_key`. To free R3 for something else write `gamepad_camera_reset: None` in the seat's entry; an action-bar slot `gamepad_key` or a `global_claimed_gamepad_bindings` button on a seat's reset button is flagged by `validate --strict` (`pad_button_slot_collision`, `claimed_gamepad_collision`). The reset is presentation only (not part of the simulation, not recorded in a replay). Demo: `primitive_world` (V or R3).
+The seat's `camera_reset` key (unbound by default) and `gamepad_camera_reset` button (**R3**, the right stick click, by default) snap an `Orbit` camera back to where it started relative to the character: the angle offset goes to 0 (directly behind) and the pitch returns to `initial_pitch`. The zoom (radius) is left alone. The reset counts as look input, so a `recenter` delay starts over. It is instant, and **ignored while the game is paused**: a press during a pause is dropped, not saved for later. Only `Orbit` cameras have it: first-person, flycam, fixed, shared (party) and follow cameras ignore both inputs. It resets only the camera of the seat that pressed it (each pad belongs to one seat); two seats writing the same `camera_reset` key would reset both, which `validate` reports as `seats_share_key`. To free R3 for something else write `gamepad_camera_reset: None` in the seat's entry; an action-bar slot `gamepad_key` or a `global_claimed_gamepad_bindings` button on a seat's reset button is flagged by `validate --strict` (`pad_button_slot_collision`, `claimed_gamepad_collision`). This reset only turns the **orbit angle** back. To restore a different camera *mode* (after a `SetCameraMode`), use `SetCameraMode(mode: "default")`. The reset is presentation only (not part of the simulation, not recorded in a replay). Demo: `primitive_world` (V or R3).
 
 `recenter` only applies to an `Orbit` camera. A `Shared` screen layout's party camera and a `FirstPerson` camera ignore it (`validate --strict` warns, `recenter_ignored`). `ironhold_cli validate` errors on a negative `delay_secs` or a `speed_deg` of 0 or less. Demo: `primitive_world`.
 

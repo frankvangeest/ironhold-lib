@@ -156,7 +156,11 @@ Decisions for the plan-review (answered 2026-12-23: all recommendations accepted
 | C | `camera_modes` flycam spectator room | Q lowers the flycam and also turns the player (accepted, commented) |
 | C | `local_coop_demo` room3 | Z/X still orbit p1's camera after the rename |
 | C | scratch project (not committed) | RON with `left:`, `strafe_mouse_button:`, `look_left:` shows each hint on the error screen; `query bindings` rows show turn/strafe/camera keys |
-| B | `primitive_world` | R3 and the reset key put the camera behind the character |
+| B | `primitive_world` | R3 and the reset key (V) put the camera behind the character; V and R3 while paused do nothing; after a reset the recenter does not kick in at once (it waits its full delay); the fourth label "V or R3: reset camera" does not overlap the HUD at 1280x720 |
+| B | `local_coop_demo` room3 (two pads) | each seat's R3 resets only its own player's camera |
+| B | `3rd_person_game_demo` | R3 works with no configuration |
+| B | `first_person_starter` | R3 does nothing |
+| B | scratch fixture (not committed) | a slot `gamepad_key: "RightThumb"` reports `pad_button_slot_collision`; `gamepad_camera_reset: None` frees it |
 
 ## Open questions (for the phase plans)
 
