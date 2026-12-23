@@ -435,7 +435,7 @@ fn default_look_speed() -> f32 { 2.0 }
 /// Any field the designer writes always wins over the scheme, and a bare `None` unbinds it.
 /// The scheme no longer changes any key: A/D strafe and Q/E turn in both. It only picks the `run_mode` default
 /// (`ThirdPerson`: `Toggle`, `FirstPerson`: `Hold`) and tells the input system who owns the right stick (a first-person
-/// camera does). See `planning/features/third_person_camera_controls.md` (Phase C).
+/// camera does). See `planning/features/done/third_person_camera_controls.md` (Phase C).
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControlScheme {
     #[default]

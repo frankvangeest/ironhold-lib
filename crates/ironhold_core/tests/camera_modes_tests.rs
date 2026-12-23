@@ -1299,7 +1299,7 @@ fn test_player_only_scene_still_gets_its_own_camera_regression() {
 }
 
 // ── Third-person camera controls, Phase A: yaw is an offset from the character's facing ─────
-// (planning/features/third_person_camera_controls.md). The camera system is run directly on a hand-built
+// (planning/features/done/third_person_camera_controls.md). The camera system is run directly on a hand-built
 // character + Orbit camera, with the mouse state and Time driven by the test.
 
 mod orbit_offset {
