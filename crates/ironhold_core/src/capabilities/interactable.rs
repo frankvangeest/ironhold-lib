@@ -67,7 +67,7 @@ pub fn interactable_system(
     // R1: each pressing player acts on the NEAREST interactable in range only (a tie goes to the id that sorts first); one hidden by `SetEntityVisible` is skipped.
     let mut pressed_players: Vec<(&Transform, Option<&SpawnId>, u32)> = Vec::new();
     for (player_transform, controller, bound, player_id, player_index) in &player_query {
-        let keyboard_pressed = controller.inputs.key("interact")
+        let keyboard_pressed = controller.inputs.key(crate::schema::player::KeyRole::Interact)
             .map(|k| input.key_just_pressed(k))
             .unwrap_or(false);
         let pad = bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok());

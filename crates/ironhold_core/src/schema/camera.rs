@@ -205,7 +205,7 @@ pub struct FirstPersonCameraDef {
     #[serde(default = "default_first_person_fov")]
     pub fov: f32,
     /// Stick and keyboard look speed in radians per second (the right stick and the player's
-    /// `inputs.look_left/right/up/down` keys). Mouse look uses `sensitivity` instead. Default: 2.5.
+    /// `inputs.camera_left/right/up/down` keys). Mouse look uses `sensitivity` instead. Default: 2.5.
     #[serde(default = "default_first_person_look_speed")]
     pub look_speed: f32,
     /// Flip the vertical look direction for mouse, stick and keyboard. Default: `false`.

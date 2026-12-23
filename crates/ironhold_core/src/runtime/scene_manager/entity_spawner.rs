@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ProjectRoot;
 use crate::schema::*;
 use crate::schema::catalog::ColliderShapeKind;
-use crate::schema::player::{PlayerConfig, PlayerModelSource, AnimationPolicy, CameraConfig, InputMap};
+use crate::schema::player::{PlayerConfig, PlayerModelSource, AnimationPolicy, CameraConfig, InputMap, KeyRole};
 use crate::runtime::model_spawner::ModelSpawner;
 use crate::runtime::material_factory::PendingMaterialOverride;
 use crate::capabilities::player::CharacterController;
@@ -1413,10 +1413,10 @@ fn orbit_state_from_config(cam: &CameraConfig, inputs: Option<&InputMap>) -> Orb
         orbit_rmb,
         character_rotate_lmb: char_rot_lmb,
         character_rotate_rmb: char_rot_rmb,
-        look_left_key: inputs.and_then(|i| i.look_left.as_deref().and_then(InputMap::parse_key)),
-        look_right_key: inputs.and_then(|i| i.look_right.as_deref().and_then(InputMap::parse_key)),
-        look_up_key: inputs.and_then(|i| i.look_up.as_deref().and_then(InputMap::parse_key)),
-        look_down_key: inputs.and_then(|i| i.look_down.as_deref().and_then(InputMap::parse_key)),
+        camera_left_key: inputs.and_then(|i| i.key(KeyRole::CameraLeft)),
+        camera_right_key: inputs.and_then(|i| i.key(KeyRole::CameraRight)),
+        camera_up_key: inputs.and_then(|i| i.key(KeyRole::CameraUp)),
+        camera_down_key: inputs.and_then(|i| i.key(KeyRole::CameraDown)),
         look_speed: cam.look_speed,
         gamepad_deadzone: inputs.map_or(0.15, |i| i.gamepad_deadzone),
         recenter: cam.recenter,

@@ -7,7 +7,7 @@ use crate::runtime::scene_manager::{
 };
 use crate::capabilities::player::{BoundGamepad, CharacterController, PlayerSlot};
 use crate::schema::AppState;
-use crate::schema::player::InputMap;
+use crate::schema::player::{InputMap, KeyRole};
 
 /// How long a stuck gamepad-binding situation (a bound player's pad has disappeared, or a pending
 /// player's seed keeps resolving to a pad another player already holds) must persist before
@@ -321,7 +321,6 @@ pub fn gamepad_bind_system(
 
 pub fn input_translator_system(
     keyboard_input: Res<ButtonInput<KeyCode>>,
-    mouse_input: Res<ButtonInput<MouseButton>>,
     query: Query<(Entity, &CharacterController, Option<&BoundGamepad>)>,
     gamepad_query: Query<&Gamepad>,
     first_person_cameras: Query<
@@ -352,48 +351,30 @@ pub fn input_translator_system(
         let gamepad = pad_entity.and_then(|e| gamepad_query.get(e).ok());
         let deadzone = controller.inputs.gamepad_deadzone;
 
-        let strafe_mode = controller.inputs.strafe_mouse_button
-            .as_deref()
-            .and_then(InputMap::parse_mouse_button)
-            .map(|btn| mouse_input.pressed(btn))
-            .unwrap_or(false);
         let mut move_vec = Vec2::ZERO;
         let mut turn = 0.0;
 
-        if let Some(key) = controller.inputs.key("forward") {
+        if let Some(key) = controller.inputs.key(KeyRole::Forward) {
             if keyboard_input.pressed(key) { move_vec.y += 1.0; }
         }
-        if let Some(key) = controller.inputs.key("backward") {
+        if let Some(key) = controller.inputs.key(KeyRole::Backward) {
             if keyboard_input.pressed(key) { move_vec.y -= 1.0; }
         }
-        // Dedicated strafe keys (unbound by default), additive with the rest below.
-        if let Some(key) = controller.inputs.key("strafe_right") {
+        // Strafe keys always move sideways and turn keys always turn, whatever mouse button is held.
+        if let Some(key) = controller.inputs.key(KeyRole::StrafeRight) {
             if keyboard_input.pressed(key) { move_vec.x += 1.0; }
         }
-        if let Some(key) = controller.inputs.key("strafe_left") {
+        if let Some(key) = controller.inputs.key(KeyRole::StrafeLeft) {
             if keyboard_input.pressed(key) { move_vec.x -= 1.0; }
         }
-
-        // A/D strafe only when left mouse is held; otherwise A/D rotates instead.
-        if strafe_mode {
-            if let Some(key) = controller.inputs.key("right") {
-                if keyboard_input.pressed(key) { move_vec.x += 1.0; }
-            }
-            if let Some(key) = controller.inputs.key("left") {
-                if keyboard_input.pressed(key) { move_vec.x -= 1.0; }
-            }
-        } else {
-            if let Some(key) = controller.inputs.key("left") {
-                if keyboard_input.pressed(key) { turn += 1.0; }
-            }
-            if let Some(key) = controller.inputs.key("right") {
-                if keyboard_input.pressed(key) { turn -= 1.0; }
-            }
+        if let Some(key) = controller.inputs.key(KeyRole::TurnLeft) {
+            if keyboard_input.pressed(key) { turn += 1.0; }
+        }
+        if let Some(key) = controller.inputs.key(KeyRole::TurnRight) {
+            if keyboard_input.pressed(key) { turn -= 1.0; }
         }
 
-        // Gamepad, when bound: left stick strafes/moves, right stick turns — independent of
-        // the keyboard's strafe_mode (that toggle only exists to disambiguate A/D on a
-        // keyboard; a gamepad already has separate sticks for move and turn).
+        // Gamepad, when bound: left stick strafes/moves, right stick turns (a gamepad has separate sticks for move and turn).
         if let Some(gp) = gamepad {
             let lx = gp.get(GamepadAxis::LeftStickX).unwrap_or(0.0);
             let ly = gp.get(GamepadAxis::LeftStickY).unwrap_or(0.0);
@@ -427,7 +408,7 @@ pub fn input_translator_system(
         }
 
         let gamepad_jump = controller.inputs.gamepad_button("jump");
-        let jump_pressed = controller.inputs.key("jump")
+        let jump_pressed = controller.inputs.key(KeyRole::Jump)
             .map(|k| sim_input.key_just_pressed(k))
             .unwrap_or(false)
             || pad_entity.zip(gamepad_jump).map(|(pad, btn)| sim_input.gamepad_just_pressed(pad, btn)).unwrap_or(false);
@@ -442,7 +423,7 @@ pub fn input_translator_system(
         if controller.inputs.run_mode == crate::schema::player::RunMode::Hold {
             // Hold: report the held state every tick so releasing the key stops the run;
             // `player_movement_system` sets `is_running` from it instead of toggling.
-            let held = controller.inputs.key("run")
+            let held = controller.inputs.key(KeyRole::Run)
                 .map(|k| keyboard_input.pressed(k))
                 .unwrap_or(false)
                 || gamepad.zip(gamepad_run).map(|(gp, btn)| gp.pressed(btn)).unwrap_or(false);
@@ -451,7 +432,7 @@ pub fn input_translator_system(
                 action: InputAction::Run(held),
             });
         } else {
-            let run_pressed = controller.inputs.key("run")
+            let run_pressed = controller.inputs.key(KeyRole::Run)
                 .map(|k| sim_input.key_just_pressed(k))
                 .unwrap_or(false)
                 || pad_entity.zip(gamepad_run).map(|(pad, btn)| sim_input.gamepad_just_pressed(pad, btn)).unwrap_or(false);
