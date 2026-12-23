@@ -10,7 +10,7 @@ Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisio
 | Phase | What | Status | Completed |
 |---|---|---|---|
 | A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | Done | 46ad48a (2026-12-22) |
-| C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | Queued | — |
+| C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | In Progress | — |
 | B | Camera reset input (pad R3 default) | Queued | — |
 
 Order A, C, B (Frank, 2026-12-21). Each phase ships on its own branch and can be reverted alone. A changes how every Orbit camera follows turning (presentation only). C is the only phase that breaks RON. B follows C so the seat-input code and tests are touched once. A and C each get their own `/plan-review` pass for detail before code (C especially).
