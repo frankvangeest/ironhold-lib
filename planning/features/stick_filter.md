@@ -1,13 +1,13 @@
 # Feature: Stick filter and dead zones (scaled radial, separate move and look zones)
 
-_Status: Draft (2026-12-24; plan-review done 2026-12-24: Ready once Frank answers D1 and D2; Frank's decisions of 2026-12-17 and his Xbox 360 measurement of 2026-12-24 folded in)_
+_Status: Ready (2026-12-24; plan-review done 2026-12-24, Frank answered D1 and D2 the same day; Frank's decisions of 2026-12-17 and his Xbox 360 measurement of 2026-12-24 folded in)_
 _Planned at: `10d24cc` (2026-12-24)_
 
 Sources: `planning/investigations/gamepad_stick_drift.md` (research 2026-12-16, decisions 2026-12-17, measurement 2026-12-24). Code facts below were re-checked against `integration` at `10d24cc` (the investigation's line numbers pre-date camera controls A/B/C). Backlog item: "Stick filter and dead zones".
 
 ## What
 
-Gamepad sticks stop drifting. The engine today has one scalar `gamepad_deadzone` (0.15) applied **per axis**, with no rescale: a stick resting at (0.16, 0.03) leaks X, a stick leaving the zone jumps from 0 to 0.15, and the camera integrates any residual into a steady rotation. This feature adds one pure **scaled radial** filter used at every stick read, and splits the field into `move_deadzone` (left stick) and `look_deadzone` (right stick, camera look and character turn). Designers get two RON fields in `seat_inputs:`; players get a stick that goes quiet when released and ramps smoothly from the edge of the zone.
+Gamepad sticks stop drifting. The engine today has one scalar `gamepad_deadzone` (0.15) applied **per axis**, with no rescale: a stick resting at (0.16, 0.03) leaks X, a stick leaving the zone jumps from 0 to 0.15, and the camera integrates any residual into a steady rotation. This feature adds one pure **scaled radial** filter used at every stick read, and splits the field into `left_stick_deadzone` (left stick) and `right_stick_deadzone` (right stick, camera look and character turn). Designers get two RON fields in `seat_inputs:`; players get a stick that goes quiet when released and ramps smoothly from the edge of the zone.
 
 ## Why
 
@@ -34,36 +34,36 @@ One pure module `runtime/stick.rs` (core, no platform code, unit-tested without 
 pub fn stick_filter(raw: Vec2, deadzone: f32) -> Vec2
 pub fn move_stick(raw: Vec2, deadzone: f32) -> Vec2   // stick_filter, nothing else
 pub fn look_stick(raw: Vec2, deadzone: f32) -> Vec2   // stick_filter, then the look response curve: magnitude m -> m * m.sqrt() (an exact 1.5 power: sqrt is IEEE-exact, powf/libm is not bit-identical native vs wasm32; changing the curve means changing this formula)
-pub const DEFAULT_MOVE_DEADZONE: f32 = 0.15;  // exported so a reader with no seat (gamepad UI navigation) shares the default
-pub const DEFAULT_LOOK_DEADZONE: f32 = 0.22;
+pub const DEFAULT_LEFT_STICK_DEADZONE: f32 = 0.15;  // exported so a reader with no seat (gamepad UI navigation) shares the default
+pub const DEFAULT_RIGHT_STICK_DEADZONE: f32 = 0.22;
 pub const STICK_OUTER: f32 = 0.95;   // magnitude at or above this reads as 1.0 (a worn stick can still reach full tilt)
 // look curve power 1.5: an engine constant, not RON (Frank 2026-12-17), fixed by the sqrt form above
 ```
 
 Call sites (each reads **both** axes of its stick and filters the vector; the unused component is discarded):
-- `input_translator_system`: left stick -> `move_stick(.., inputs.move_deadzone)` into `move_vec`; right stick -> `look_stick(.., inputs.look_deadzone).x` into `Turn` (unless a first-person camera owns the stick).
-- `camera_orbit_system`: right stick -> `look_stick(.., orbit.look_deadzone).y` to pitch (X discarded; it is `Turn`).
-- `first_person_camera_system`: right stick -> `look_stick(.., inputs.look_deadzone)` both axes.
+- `input_translator_system`: left stick -> `move_stick(.., inputs.left_stick_deadzone)` into `move_vec`; right stick -> `stick_filter(.., inputs.right_stick_deadzone).x` into `Turn` (zone only, no curve: D2; unless a first-person camera owns the stick).
+- `camera_orbit_system`: right stick -> `look_stick(.., orbit.right_stick_deadzone).y` to pitch (X discarded; it is `Turn`).
+- `first_person_camera_system`: right stick -> `look_stick(.., inputs.right_stick_deadzone)` both axes.
 
 RON surface (`seat_inputs:` entry, and `InputMap`, same names and defaults):
 ```ron
-move_deadzone: 0.15,   // left stick (movement), scaled radial, 0..1
-look_deadzone: 0.22,   // right stick (camera look and character turn), scaled radial, 0..1
+left_stick_deadzone: 0.15,   // left stick (movement), scaled radial, 0..1
+right_stick_deadzone: 0.22,   // right stick (camera look and character turn), scaled radial, 0..1
 ```
-`gamepad_deadzone` is **removed** (0.x, one user; no alias): `SeatInputsDef` keeps `deny_unknown_fields`, so a leftover `gamepad_deadzone` is a **parse error** (the project does not load; the error screen and `validate` show the hint) with a `SEAT_HINTS` row `(found "gamepad_deadzone", outer "SeatInputsDef")` (the mechanism Phase C used for `left`/`right`; it covers `seat_inputs:` entries). Hint text: `removed: split into <left stick field> (default 0.15) and <right stick field> (default 0.22); write your old value into both to keep the old behaviour, or raise the right stick one if the camera keeps turning after you let go`. `OrbitState.gamepad_deadzone` becomes `look_deadzone`; stays spawn-resolved (the stale "resolved live" comment is corrected, not the design changed; redesign candidate below).
+`gamepad_deadzone` is **removed** (0.x, one user; no alias): `SeatInputsDef` keeps `deny_unknown_fields`, so a leftover `gamepad_deadzone` is a **parse error** (the project does not load; the error screen and `validate` show the hint) with a `SEAT_HINTS` row `(found "gamepad_deadzone", outer "SeatInputsDef")` (the mechanism Phase C used for `left`/`right`; it covers `seat_inputs:` entries). Hint text: `removed: split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22); write your old value into both to keep the old behaviour, or raise the right stick one if the camera keeps turning after you let go`. `OrbitState.gamepad_deadzone` becomes `right_stick_deadzone`; stays spawn-resolved (the stale "resolved live" comment is corrected, not the design changed; redesign candidate below).
 
-Defaults: `move_deadzone` 0.15 (today's value, now scaled), `look_deadzone` 0.22 (decision rule: measured resting 0.10-0.15 + 0.05 margin = 0.20, rounded to 0.22; one 3-decimal reading of Frank's pad can still adjust it before merge).
+Defaults: `left_stick_deadzone` 0.15 (today's value, now scaled), `right_stick_deadzone` 0.22 (decision rule: measured resting 0.10-0.15 + 0.05 margin = 0.20, rounded to 0.22; one 3-decimal reading of Frank's pad can still adjust it before merge).
 
 ## Tasks
 
-- [ ] `runtime/stick.rs`: `stick_filter`, `move_stick`, `look_stick`, constants; unit tests (table in the investigation: zero, inside zone, exactly at zone, along an axis, diagonal keeps angle, (1,0) -> (1,0), (1,1) clamps to length 1, outer saturation, symmetric negatives, NaN/inf, dz 0 and dz near 1, monotonic loop, curve cases, the diagonal residual the old per-axis code leaked, a resting offset like (0.14, 0.05) with `look_deadzone` 0.22 -> exactly zero).
-- [ ] Schema: replace `gamepad_deadzone` with the two zone fields (names: Decision D1) on `InputMap` and `SeatInputsDef` (serde defaults from `DEFAULT_*`), `resolve`, range validation in `seat_entry_warnings` (each in `0..1`), the `SEAT_HINTS` row (parse error + hint).
-- [ ] Wire the three read sites; `OrbitState.look_deadzone` rename and comment fix.
+- [ ] `runtime/stick.rs`: `stick_filter`, `move_stick`, `look_stick`, constants; unit tests (table in the investigation: zero, inside zone, exactly at zone, along an axis, diagonal keeps angle, (1,0) -> (1,0), (1,1) clamps to length 1, outer saturation, symmetric negatives, NaN/inf, dz 0 and dz near 1, monotonic loop, curve cases, the diagonal residual the old per-axis code leaked, a resting offset like (0.14, 0.05) with `right_stick_deadzone` 0.22 -> exactly zero).
+- [ ] Schema: replace `gamepad_deadzone` with the two zone fields (names per D1, answered) on `InputMap` and `SeatInputsDef` (serde defaults from `DEFAULT_*`), `resolve`, range validation in `seat_entry_warnings` (each in `0..1`), the `SEAT_HINTS` row (parse error + hint).
+- [ ] Wire the three read sites; `OrbitState.right_stick_deadzone` rename and comment fix.
 - [ ] Migrate: the 13 test files' `gamepad_deadzone: 0.15` fixtures (`InputMap { .., ..InputMap::default() }` where possible), `entity_logic_demo` sample comment, docs.
 - [ ] Tests: extend `first_person_tests.rs` (`right_stick_inside_the_deadzone_does_nothing`, add a diagonal residual that leaks under the old per-axis cut), an orbit-pitch residual test (`camera_modes_tests.rs` pattern), a translator test for right-stick `Turn` and left-stick `Move` with a resting offset, seat-entry validation test, a `ron_validation` fixture for the removed-field hint.
 - [ ] CLI: `cargo check -p ironhold_cli`, `cargo test -p ironhold_cli`; `query bindings` rows: it lists the `PadRole`s only, add the two zones so a designer sees the effective values; validate all projects; a CLI fixture for the removed-field hint.
 - [ ] A test that pins the raw-read fact: a raw value through `Gamepad::get` equals the injected value (so a future Bevy change of `analog` is caught).
-- [ ] Docs: `docs/20_data_formats.md` (seat table: two rows, replace the old; a short "Stick dead zones" paragraph with the scaled-radial behaviour and how to raise `look_deadzone` for a worn pad), `docs/15_authoring_tools.md` (a row for the removed-field hint), `docs/dev/gamepad-routing.md`, `capabilities/CLAUDE.md` (pitch line). docs/20 wording: the zone is **radial** (measured from the stick's centre, not per axis; today's row says "below this magnitude" for a per-axis cut), values are in raw stick units ("your stick rests at 0.12: set the zone above that"), a symptom recipe ("the camera or character keeps turning after you let go: raise the right stick zone in 0.05 steps; a character that creeps: raise the left one"), and, depending on Decision D2, a sentence next to `rot_speed` about pad turn speed at half tilt, `runtime/CLAUDE.md` or `schema/CLAUDE.md` (one rule: every stick read goes through `runtime/stick.rs`; never a per-axis `abs() >` cut), `docs/STATUS.md`.
+- [ ] Docs: `docs/20_data_formats.md` (seat table: two rows, replace the old; a short "Stick dead zones" paragraph with the scaled-radial behaviour and how to raise `right_stick_deadzone` for a worn pad), `docs/15_authoring_tools.md` (a row for the removed-field hint), `docs/dev/gamepad-routing.md`, `capabilities/CLAUDE.md` (pitch line). docs/20 wording: the zone is **radial** (measured from the stick's centre, not per axis; today's row says "below this magnitude" for a per-axis cut), values are in raw stick units ("your stick rests at 0.12: set the zone above that"), a symptom recipe ("the camera or character keeps turning after you let go: raise the right stick zone in 0.05 steps; a character that creeps: raise the left one"), (no `rot_speed` note needed: the turn is zone only), `runtime/CLAUDE.md` or `schema/CLAUDE.md` (one rule: every stick read goes through `runtime/stick.rs`; never a per-axis `abs() >` cut), `docs/STATUS.md`.
 
 ## Plan-review 2026-12-24 (architect + UX, one cross-read round)
 
@@ -75,11 +75,11 @@ Answered by the reviewers, no decision needed:
 - Q4 hint lives in `SEAT_HINTS` (`("gamepad_deadzone", "SeatInputsDef")`): agreed.
 - Q5 public surface fits future readers; UI navigation later adds a digital "direction pressed" helper with hysteresis on top of `stick_filter` (not reshaping these functions).
 
-### Decisions for Frank (pending; answer by number)
+### Decisions for Frank (answered 2026-12-24: "i agree with recommendations" -> D1 (c), D2 (a))
 
-**D1. Field names.** (a) `move_deadzone` / `look_deadzone` (the draft). (b) `gamepad_move_deadzone` / `gamepad_look_deadzone`. (c) `left_stick_deadzone` / `right_stick_deadzone`. Pros/cons: (a) short, but it names a role, and the "look" zone also governs the third-person character turn; (b) groups with the other `gamepad_*` fields, same role problem; (c) names the physical stick that drifts ("my right stick drifts"), stays correct for the turn and for a later southpaw swap, slightly longer. Reviewers: UX recommends (c); the architect agrees. **Recommendation: (c).** Impact: names only; the migration is the same either way.
+**D1. Field names. ANSWERED: (c) `left_stick_deadzone` / `right_stick_deadzone`.** (a) `move_deadzone` / `look_deadzone` (the draft). (b) `gamepad_move_deadzone` / `gamepad_look_deadzone`. (c) `left_stick_deadzone` / `right_stick_deadzone`. Pros/cons: (a) short, but it names a role, and the "look" zone also governs the third-person character turn; (b) groups with the other `gamepad_*` fields, same role problem; (c) names the physical stick that drifts ("my right stick drifts"), stays correct for the turn and for a later southpaw swap, slightly longer. Reviewers: UX recommends (c); the architect agrees. **Recommendation: (c).** Impact: names only; the migration is the same either way.
 
-**D2. Right stick X (character turn in third person): zone only, or zone plus the look curve?** The reviewers **crossed**: each adopted the other's first position in the cross-read.
+**D2. Right stick X (character turn in third person): zone only, or zone plus the look curve? ANSWERED: (a) zone only for the turn; zone plus curve for pitch and first-person look; `primitive_world` half-tilt turn is a playtest gate, switching to (b) is a one-line change.** The reviewers **crossed**: each adopted the other's first position in the cross-read.
 - (a) Zone only for the turn; zone plus curve for pitch and first-person look. Pros: steering stays responsive (with zone plus curve, half tilt turns at about 0.24 x 3 rad/s = 0.7 rad/s, 40 deg/s); keeps every non-trivial math out of the fixed tick; the camera follows the turn (Phase A), so a sluggish turn reads as a sluggish camera. Cons: X and Y respond differently on one stick (their top speeds already differ); a second change of feel when camera-relative pad movement makes X a real camera orbit and gives it the curve.
 - (b) Zone plus curve on the whole right stick. Pros: one feel for the stick now, no later change; per-prefab `rot_speed` can compensate. Cons: mid-tilt turning drags; raising `rot_speed` also raises full-tilt speed; the curve runs in the tick (fine with the exact `m * m.sqrt()` form).
 - Reviewers now: the architect wants (a) (zone only), UX wants (b) (curve), each with a playtest gate in `primitive_world` (half-tilt turning must not feel sluggish; if it does, fall back to (a) and record it).
@@ -88,7 +88,7 @@ Answered by the reviewers, no decision needed:
 ## Redesign candidates (not in this feature)
 
 - First-person look writes the player `Transform` from `Update` with render `dt` (frame-rate dependent, not replay-deterministic): becomes a fixed-tick look input.
-- Orbit `look_deadzone` resolved live through the target's `InputMap` like the pad (today spawn-frozen on `OrbitState`).
+- Orbit `right_stick_deadzone` resolved live through the target's `InputMap` like the pad (today spawn-frozen on `OrbitState`).
 - Player-facing stick settings (dead zone and sensitivity per seat, from an options screen): the UX reviewer raised the priority to soon after this feature, since the RON value is only a designer-time default and a player with a worn pad in a web build has no other fix. `look_sensitivity` and `look_curve` as RON fields later.
 - A stick readout in the inspector (raw and filtered vector) so a designer can measure a pad's resting offset instead of guessing.
 - Latch stick levels into `SimInput` in the capture layer (filtered and quantised) so replay captures pad play: the P3a direction (architect).
