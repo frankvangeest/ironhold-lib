@@ -39,7 +39,8 @@
   // all keep working), but gets no camera of its own. Note both entities share the same default
   // WASD keys (the player's own `movement`/`inputs` component, and the flycam's default fly
   // controls) — each reads raw input independently, so WASD drives both at once; this is expected,
-  // not a bug, since neither system is aware the other exists. A flycam has no
+  // not a bug, since neither system is aware the other exists. The same goes for Q: it is the flycam's
+  // `down` key and (since the Q/E turn keys) also turns the player left. Accepted for this test room. A flycam has no
   // CharacterController/collider, so "Back to Main" is a UI button here instead of a walkable pad,
   // same as flycam_test.
   ui: [
