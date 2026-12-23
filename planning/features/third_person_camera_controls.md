@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: In Progress (Phase A Done 2026-12-22, C and B Queued; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
+_Status: In Progress (Phase A Done 2026-12-22; Phase C plan-reviewed Ready 2026-12-23, queued to ship; B Queued; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -41,6 +41,11 @@ Earlier (2026-12-17): `recenter` is off unless authored; lock-on stays its own i
 
 2026-12-21, Phase A step-4 review (Frank: "accept recommendations"): **A:** any held mouse drag (including right-drag steering and its pitch) pauses recenter. Also folded in by agreement: click vs drag measured as cursor position at press and release in logical pixels (5 px), gesture blocked when the clock is held at press and re-checked at release, the rotate button wins over the offset when both buttons are held, the character `rotate_y` write gated on the held clock, shared `RecenterDef::problems()` plus a one-time spawn warning. Follow-ups logged in the backlog.
 
+2026-12-23, Phase C plan-review (architect + UX, one cross-read round; both Ready; Frank: "accept recommendations"):
+1. **C:** replace the string lookup `InputMap::key(&str)` with a typed `KeyRole` enum (exhaustive match; a forgotten role is a compile error, not silent dead keys).
+2. **C:** keep the name `CameraConfig.look_speed`; document it as "speed of the `camera_*` keys and the right stick, in rad/s" (no extra breaking rename).
+Folded in by agreement (see the Phase C section): corrected `left`/`right` hint, Taunt slot to `KeyR`, inventory additions, mouse-slot collision with `character_rotate_button`, flycam Q overlap accepted with a comment, label/doc updates.
+
 Agreed by both reviewers and folded in without a decision: `when: Moving` reads `LocomotionState.moving` (not Rapier velocity); `CameraConfig` gets per-field default fns plus a hand-written `Default` (no struct-level `#[serde(default)]` mixed with per-field attributes); the recenter speed carries its unit (`speed_deg`); `p2` to `p4` in `local_coop_demo` get `turn_*` on their current keys and strafe left unbound; FirstPerson also gets Q/E turn; phase order A, C, B.
 
 ## Phase A: camera behind the character, `CameraConfig` defaults, recenter
@@ -79,7 +84,7 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 
 - `schema/player.rs`: `InputMap`/`SeatInputsDef` fields: `forward`, `backward`, `strafe_left`/`strafe_right` (defaults `KeyA`/`KeyD`), new `turn_left`/`turn_right` (defaults `KeyQ`/`KeyE`; three-state keys, `defaults_for`, `resolve`). Removed with hints: `left`, `right`, `strafe_mouse_button`, and the old `look_*` names (renamed `camera_left/right/up/down`). The FirstPerson remap in `resolve` and its "write both" rule disappear; the schemes differ only in `run_mode` and stick ownership.
 - Hint texts (`load_failure.rs` `SEAT_HINTS`, keyed by (found, outer)):
-  - `left`/`right`: "removed: left/right were the turn keys. Write turn_left/turn_right (Q/E by default) to turn, or strafe_left/strafe_right (A/D by default) to move sideways".
+  - `left`/`right`: "removed: write turn_left/turn_right (Q/E by default) for keys that turn the character, or strafe_left/strafe_right (A/D by default) for keys that move it sideways" (neutral wording: in FirstPerson seats `left`/`right` meant sideways). Hints fire only for `SeatInputsDef` in the project file (`InputMap` is not `Deserialize`, prefab `inputs:` is gone); say so once in docs/15 and add the three rows to docs/15 and the docs/20 "Removed" table.
   - `strafe_mouse_button`: "removed: strafe_left/strafe_right (A/D) always strafe; hold the right mouse button to turn the character with the camera, or the left button to orbit the camera only".
   - `look_left` ... `look_down`: "renamed to camera_left, camera_right, camera_up, camera_down".
 - `runtime/input.rs:355-392`: `strafe_*` always `Move.x`, `turn_*` always `Turn`; sim input structs unchanged (`Move`, `Turn`), no digest row.
@@ -92,7 +97,19 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
   - CLI fixtures that put `KeyQ`/`KeyE` ActionBar slots on a default p1 may fire `movement_key_slot_collision`: find by `cargo test -p ironhold_cli`, fix fixture slots.
 - Tests to rewrite: `first_person_tests.rs:331-357`, `ron_validation.rs:4389-4500`, `validate_cross_file.rs` ~2746, 2960-2990, 3022, `schema/player.rs` unit tests ~1070-1124, `local_coop_tests.rs` mouse tests (pin RMB turns character+camera, LMB orbits only, A/D never turn).
 - Docs: docs/20 (331-354, 2379-2429, 2549) with a "Changed" row, docs/15, STATUS, `docs/dev/gamepad-routing.md`, `docs/dev/action-bar-input-routing.md`, `schema/CLAUDE.md`, `capabilities/CLAUDE.md`, supersede note on S1b-1b Decisions 4 and 6 in `planning/features/done/player_seat_s1b1b.md`.
-- Keys are physical `KeyCode`s, so Q/E sit next to the movement keys on AZERTY too (labels differ).
+- Keys are physical `KeyCode`s, so Q/E sit next to the movement keys on AZERTY too (labels differ); say so in one docs sentence.
+- **Review additions (2026-12-23, agreed):**
+  - Typed `KeyRole` enum replaces `InputMap::key(&str)` (schema/player.rs ~876-890; 11 callers in `input.rs`, 1 in `interactable.rs`).
+  - Rename also: `first_person_camera_system` look-key reads (`capabilities/camera.rs` ~744-747), `OrbitState.look_*_key` (~178-184, 297-310) to `camera_*_key`, doc text `schema/camera.rs:208`; delete the dead `Parse InputMap.strafe_mouse_button` parser (~1317); `seat_inputs.rs` (~99, 109, 116-118, tests 141-149); `query.rs` 141-147.
+  - `CameraConfig.look_speed` keeps its name; doc: "speed of the `camera_*` keys and the right stick, in rad/s".
+  - Extra tests to check/update: `gamepad_binding_tests`, `entity_logic_tests`, `local_coop_tests` (press KeyA/KeyD), `same_frame_order_tests` (scene key binding, probably unaffected).
+  - `mouse_button_shared_binding`: keep and extend (orbit case exists, ~validate.rs 4960): a `mouse_button: "Right"` (or matching) ActionBar slot also collides with `character_rotate_button`. Message: `slot "Q" uses the right mouse button, which also steers the character (character_rotate_button); one click both steers and fires. Use mouse_button: "Middle", or set character_rotate_button: None`.
+  - `controls_camera_mismatch`: recheck wording ("leaves nothing to turn the character" is false once Q/E turn) or drop it; docs/20 control-scheme table shrinks to `run_mode` plus the stick note ("the scheme only picks run toggle vs hold, and who owns the right stick").
+  - Taunt slot in `3rd_person_game_demo` moves `KeyE` to **`KeyR`** (free: taken are 1-8, i, T, P, Esc, F, WASD, Space, Shift, now Q/E); re-run `movement_key_slot_collision`.
+  - Flycam: `KeyQ` (flycam `down`) now also turns the player in `camera_modes` flycam spectator room; accept, update the comment in `flycam_spectator_test.scene.ron` (~line 40).
+  - Labels: `first_person_starter` hint add "Q/E turn"; `blank_project` p2 example as `turn_left`/`turn_right` arrows + `strafe_left`/`strafe_right: None`, drop `strafe_mouse_button` lines; `primitive_world` "A/D strafe, Q/E turn. Left-drag: look around. Right-drag: steer."; `3rd_person_game_demo` `options.scene.ron` add "Turn: Q/E" and fix the wrong "Sprint: Shift / Left Trigger" line (pad run default is East/B); local_coop p2 to p4 comment notes p1 strafes+turns, the others turn only.
+  - `first_person_starter.project.ron:37` comment rewrite (old Q/E-strafe remap).
+- Redesign candidates (own backlog items, not Phase C): retire `components.controls` (only `run_mode` default differs afterwards); flycam keys get their own seat-style config; per-seat control hints generated from `seat_inputs`; gamepad orbit around the character plus camera-relative movement (after P3a-2).
 
 ## Phase B: camera reset (outline)
 
@@ -113,13 +130,17 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 | C | `first_person_starter` | Q/E turn with the mouse captured |
 | C | `local_coop_demo` room3, room6 | per-seat turn keys, strafe unbound |
 | C | `blank_project` | defaults and the commented seat example |
+| C | `primitive_world` | label reads right; A/D strafe, Q/E turn, left/right-drag as in Phase A |
+| C | `camera_modes` flycam spectator room | Q lowers the flycam and also turns the player (accepted, commented) |
+| C | `local_coop_demo` room3 | Z/X still orbit p1's camera after the rename |
+| C | scratch project (not committed) | RON with `left:`, `strafe_mouse_button:`, `look_left:` shows each hint on the error screen; `query bindings` rows show turn/strafe/camera keys |
 | B | `primitive_world` | R3 and the reset key put the camera behind the character |
 
 ## Open questions (for the phase plans)
 
 - Phase A: confirm sign conventions and that `LocomotionState.moving` is readable from `camera_orbit_system`'s ordering without a new system dependency.
 - Phase A: exact click-vs-drag threshold and whether selection moves to release.
-- Phase C: which free key the `3rd_person_game_demo` Taunt slot moves to.
+- Phase C: ~~which free key the Taunt slot moves to~~ answered 2026-12-23: `KeyR`.
 - Phase B: which letter `primitive_world` uses for reset.
 
 ## Acceptance criteria
