@@ -123,9 +123,9 @@ fn keyboard_look_left_turns_the_player_left_and_right_turns_it_back() {
     let (mut app, player, _camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyZ, 8);
     let left = yaw(&app, player);
-    assert!(left > 0.0, "look_left must turn the player left (positive yaw), got {left}");
+    assert!(left > 0.0, "camera_left must turn the player left (positive yaw), got {left}");
     hold(&mut app, KeyCode::KeyX, 8);
-    assert!(yaw(&app, player) < left, "look_right must turn the player back to the right");
+    assert!(yaw(&app, player) < left, "camera_right must turn the player back to the right");
 }
 
 #[test]
@@ -133,16 +133,16 @@ fn keyboard_look_up_raises_pitch_and_look_down_lowers_it() {
     let (mut app, _player, camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyC, 8);
     let up = pitch(&app, camera);
-    assert!(up > 0.0, "look_up must raise pitch, got {up}");
+    assert!(up > 0.0, "camera_up must raise pitch, got {up}");
     hold(&mut app, KeyCode::KeyV, 8);
-    assert!(pitch(&app, camera) < up, "look_down must lower pitch");
+    assert!(pitch(&app, camera) < up, "camera_down must lower pitch");
 }
 
 #[test]
 fn invert_y_flips_keyboard_pitch() {
     let (mut app, _player, camera) = first_person_app(look_keys(), true, None);
     hold(&mut app, KeyCode::KeyC, 8);
-    assert!(pitch(&app, camera) < 0.0, "with invert_y, look_up must lower pitch");
+    assert!(pitch(&app, camera) < 0.0, "with invert_y, camera_up must lower pitch");
 }
 
 #[test]

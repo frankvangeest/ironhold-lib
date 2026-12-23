@@ -279,13 +279,18 @@ fn test_strafe_left_key_moves_left() {
     );
 }
 
-/// `InputMap::default()` leaves the strafe keys unbound, so Q/E do nothing in any project that
-/// never authored them (the behaviour-neutral default this feature depends on).
+/// `InputMap::default()`: A/D strafe and Q/E turn (Phase C of the camera controls plan).
 #[test]
-fn test_default_inputs_ignore_q_and_e() {
-    assert!(InputMap::default().strafe_left.is_none() && InputMap::default().strafe_right.is_none());
-    let actions = translate_keys(InputMap::default(), &[KeyCode::KeyQ, KeyCode::KeyE]);
-    assert!(actions.is_empty(), "Q and E must do nothing by default, got {actions:?}");
+fn test_default_inputs_strafe_on_a_and_d_and_turn_on_q_and_e() {
+    let d = InputMap::default();
+    assert_eq!((d.strafe_left.as_deref(), d.strafe_right.as_deref(), d.turn_left.as_deref(), d.turn_right.as_deref()),
+        (Some("KeyA"), Some("KeyD"), Some("KeyQ"), Some("KeyE")));
+    let a = translate_keys(InputMap::default(), &[KeyCode::KeyA]);
+    assert!(a.iter().any(|x| matches!(x, InputAction::Move(v) if v.x < 0.0)) && !a.iter().any(|x| matches!(x, InputAction::Turn(_))), "A strafes left, got {a:?}");
+    let q = translate_keys(InputMap::default(), &[KeyCode::KeyQ]);
+    assert!(q.iter().any(|x| matches!(x, InputAction::Turn(v) if *v > 0.0)) && !q.iter().any(|x| matches!(x, InputAction::Move(_))), "Q turns left, got {q:?}");
+    let e = translate_keys(InputMap::default(), &[KeyCode::KeyE]);
+    assert!(e.iter().any(|x| matches!(x, InputAction::Turn(v) if *v < 0.0)), "E turns right, got {e:?}");
 }
 
 /// `None` unbinds: a key field written as `None` no longer triggers its action.
