@@ -1,6 +1,7 @@
 # Memory Index — system-architect
 
 - [PlayerIndex identity facts](player_index_identity_facts.md) — hot-join rules; S1 rounds; S1a review; S1b-1 plan; S1b-1a code review (validate Spawn has no scene attribution)
+- [Gamepad stick filter facts](gamepad_stick_filter_facts.md) — Bevy per-axis 0.05 zone + rescale under ours; powf not bit-exact, use m*sqrt(m)
 - [Orbit camera yaw model](orbit_camera_yaw_model.md) — orbit yaw is world-space; Turn leaves the camera behind; RMB steer works by double-apply
 - [local_coop prefab collapse facts](local_coop_prefab_collapse_facts.md) — wheel-only radius clamp; max_radius 9 vs 15 is behavioural; Shared ignores non-first camera blocks
 - [Open seats S1b-1c facts](open_seats_s1b1c_facts.md) — drain has no GameEvent writer; deferred insert stale in spawn_scene_v2; viewport order vs per-seat join

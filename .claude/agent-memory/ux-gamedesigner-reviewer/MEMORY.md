@@ -12,6 +12,7 @@
 - [local_coop_demo room conventions](project_local_coop_demo_room_conventions.md) — portal chain; 82-char label ceiling
 - [owner_player/player_index wiring](project_player_index_owner_player.md) — HISTORICAL (replaced by seat:)
 - [Split-switch prefab duplication](project_split_switch_prefab_duplication.md) — why demo prefabs were cloned
+- [Stick filter plan review](project_stick_filter_plan_review.md) — gamepad_deadzone split; look zone also = 3P turn; XInput 0.24/0.265
 - [Gamepad input system](project_gamepad_input_system.md) — additive; bind-once seed; unclaimed-pad footgun
 - [Per-player targeting gating](project_per_player_targeting_gating.md) — Tab default breaks in WASM
 - [ActionBar single-player assumptions](project_action_bar_single_player_assumptions.md) — face-button collision footgun
