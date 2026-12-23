@@ -175,13 +175,13 @@ pub struct OrbitState {
     /// Whether RMB also rotates the character. Sourced from `CameraConfig.character_rotate_button`.
     pub character_rotate_rmb: bool,
     pub character_rotate_lmb: bool,
-    /// Keyboard camera-look bindings, pre-resolved once at spawn from `InputMap.look_left`/
-    /// `look_right`/`look_up`/`look_down` (mirrors how `orbit_lmb`/`orbit_rmb` are pre-resolved
+    /// Keyboard camera bindings, pre-resolved once at spawn from `InputMap.camera_left`/
+    /// `camera_right`/`camera_up`/`camera_down` (mirrors how `orbit_lmb`/`orbit_rmb` are pre-resolved
     /// from RON strings rather than re-parsed every frame). `None` = that axis unbound.
-    pub look_left_key: Option<KeyCode>,
-    pub look_right_key: Option<KeyCode>,
-    pub look_up_key: Option<KeyCode>,
-    pub look_down_key: Option<KeyCode>,
+    pub camera_left_key: Option<KeyCode>,
+    pub camera_right_key: Option<KeyCode>,
+    pub camera_up_key: Option<KeyCode>,
+    pub camera_down_key: Option<KeyCode>,
     /// Angular rate (rad/sec) for keyboard-held camera look. Sourced from
     /// `CameraConfig.look_speed`.
     pub look_speed: f32,
@@ -290,23 +290,23 @@ pub fn camera_orbit_system(
         // Keyboard camera look — independent of the mouse-orbit gate above (split-screen scenes
         // disable mouse-orbit per camera via `orbit_button: "None"`, since one shared mouse can't
         // drive 2+ independently-active cameras; this is the per-player alternative). Pitch
-        // direction mirrors the mouse convention above (`look_up` increases `pitch` toward
+        // direction mirrors the mouse convention above (`camera_up` increases `pitch` toward
         // `max_pitch`, matching "mouse down" in this codebase's pitch convention, not a literal
         // "up = sky" reading) — see `planning/features/done/per_player_camera_look_controls.md`.
         let dt = time.delta_secs();
-        if orbit.look_left_key.is_some_and(|k| keyboard_input.pressed(k)) {
+        if orbit.camera_left_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.yaw_offset += orbit.look_speed * dt;
             look_input = true;
         }
-        if orbit.look_right_key.is_some_and(|k| keyboard_input.pressed(k)) {
+        if orbit.camera_right_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.yaw_offset -= orbit.look_speed * dt;
             look_input = true;
         }
-        if orbit.look_up_key.is_some_and(|k| keyboard_input.pressed(k)) {
+        if orbit.camera_up_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.pitch = (orbit.pitch + orbit.look_speed * dt).min(orbit.max_pitch);
             look_input = true;
         }
-        if orbit.look_down_key.is_some_and(|k| keyboard_input.pressed(k)) {
+        if orbit.camera_down_key.is_some_and(|k| keyboard_input.pressed(k)) {
             orbit.pitch = (orbit.pitch - orbit.look_speed * dt).max(orbit.min_pitch);
             look_input = true;
         }
@@ -318,7 +318,7 @@ pub fn camera_orbit_system(
         // (positive GamepadAxis::RightStickY, confirmed by this codebase's existing LeftStickY
         // usage in input_translator_system, where a forward/up push produces move_vec.y > 0
         // matching the keyboard "forward" key) increases pitch toward max_pitch, exactly like
-        // the keyboard look_up key above — direction pinned by a regression test, not asserted
+        // the keyboard camera_up key above — direction pinned by a regression test, not asserted
         // from hardware feel.
         // Resolved live via the owning player's `BoundGamepad` (through `CameraTargets`) instead
         // of a value pre-resolved onto this component at spawn time — a spawn-frozen copy would
@@ -683,7 +683,7 @@ impl FirstPersonState {
 /// rotates the character directly (so the body faces where the camera looks, standard FPS
 /// convention); pitch is camera-only. Look comes from the mouse (pixels, not frame-scaled), the
 /// owning player's right stick (X yaw, Y pitch) and the keyboard look keys
-/// (`inputs.look_left/right/up/down`), the latter two at `look_speed` rad/s. This system is the
+/// (`inputs.camera_left/right/up/down`), the latter two at `look_speed` rad/s. This system is the
 /// **only** owner of right-stick look for these players: `input_translator_system` skips the
 /// right-stick `Turn` while a `FirstPersonCameraMode` camera targets the player, so the stick
 /// never turns the character twice.
@@ -741,10 +741,10 @@ pub fn first_person_camera_system(
                     .and_then(InputMap::parse_key)
                     .is_some_and(|k| keyboard_input.pressed(k))
             };
-            if key_down(&inputs.look_left) { yaw_rate += 1.0; }
-            if key_down(&inputs.look_right) { yaw_rate -= 1.0; }
-            if key_down(&inputs.look_up) { pitch_rate += 1.0; }
-            if key_down(&inputs.look_down) { pitch_rate -= 1.0; }
+            if key_down(&inputs.camera_left) { yaw_rate += 1.0; }
+            if key_down(&inputs.camera_right) { yaw_rate -= 1.0; }
+            if key_down(&inputs.camera_up) { pitch_rate += 1.0; }
+            if key_down(&inputs.camera_down) { pitch_rate -= 1.0; }
             let gamepad = bound
                 .and_then(|b| b.0)
                 .and_then(|e| gamepad_query.get(e).ok());
@@ -1312,11 +1312,6 @@ pub fn parse_orbit_button(s: &str) -> (bool, bool) {
             (true, true)
         }
     }
-}
-
-/// Parse `InputMap.strafe_mouse_button` to a `MouseButton`.
-pub fn parse_strafe_button(s: &str) -> Option<MouseButton> {
-    InputMap::parse_mouse_button(s)
 }
 
 /// Applies and decays a procedural camera shake after `camera_orbit_system`/

@@ -124,6 +124,12 @@ pub enum HintCase {
     SeatTargetRangeMovedToPrefab,
     /// `join_prefab_keys:` on a scene (moved to `seats:`, one entry per open seat).
     JoinPrefabKeysMovedToSeats,
+    /// `left:` / `right:` inside a `seat_inputs:` entry (removed: `turn_left`/`turn_right` or `strafe_left`/`strafe_right`).
+    SeatLeftRightRemoved,
+    /// `strafe_mouse_button:` inside a `seat_inputs:` entry (removed: A/D always strafe).
+    SeatStrafeMouseButtonRemoved,
+    /// `look_left` ... `look_down` inside a `seat_inputs:` entry (renamed `camera_*`).
+    SeatLookRenamedToCamera,
 }
 
 pub struct Hint {
@@ -197,6 +203,21 @@ pub const HINTS: &[Hint] = &[
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {
+        case: HintCase::SeatLeftRightRemoved,
+        text: "removed: write turn_left/turn_right (Q/E by default) for keys that turn the character, or strafe_left/strafe_right (A/D by default) for keys that move it sideways",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::SeatStrafeMouseButtonRemoved,
+        text: "removed: strafe_left/strafe_right (A/D) always strafe; hold the right mouse button to turn the character with the camera, or the left button to orbit the camera only",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
+        case: HintCase::SeatLookRenamedToCamera,
+        text: "renamed to camera_left, camera_right, camera_up, camera_down",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
         case: HintCase::JoinPrefabKeysMovedToSeats,
         text: "join_prefab_keys moved to seats:. The list position counts from 0 and the seat from 1 (position 2 is seat p3): write one entry per Some slot, e.g. seats: [(seat: \"p3\", prefab: \"my_player_prefab\")], and drop the None entries",
         docs: "docs/20_data_formats.md, Players and seats",
@@ -252,6 +273,13 @@ pub const SEAT_HINTS: &[(&str, &str, HintCase)] = &[
     ("controls", "SeatInputsDef", HintCase::SeatControlsBelongsToPrefab),
     ("gamepad_index", "SeatInputsDef", HintCase::SeatGamepadIndexRenamed),
     ("target_range", "SeatInputsDef", HintCase::SeatTargetRangeMovedToPrefab),
+    ("left", "SeatInputsDef", HintCase::SeatLeftRightRemoved),
+    ("right", "SeatInputsDef", HintCase::SeatLeftRightRemoved),
+    ("strafe_mouse_button", "SeatInputsDef", HintCase::SeatStrafeMouseButtonRemoved),
+    ("look_left", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
+    ("look_right", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
+    ("look_up", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
+    ("look_down", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
     ("join_prefab_keys", "GameSceneV2", HintCase::JoinPrefabKeysMovedToSeats),
 ];
 
@@ -761,6 +789,9 @@ mod tests {
             HintCase::SeatGamepadIndexRenamed,
             HintCase::SeatTargetRangeMovedToPrefab,
             HintCase::JoinPrefabKeysMovedToSeats,
+            HintCase::SeatLeftRightRemoved,
+            HintCase::SeatStrafeMouseButtonRemoved,
+            HintCase::SeatLookRenamedToCamera,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -860,12 +891,22 @@ mod tests {
             let (f3, o3) = p("gamepad_index: 0");
             let (f4, o4) = p("target_range: 20.0");
             let (f5, o5) = no_such_field::<crate::schema::GameSceneV2>("(schema_version: 2, join_prefab_keys: [None, \"hero\"])");
+            let (f6, o6) = p("left: \"KeyA\"");
+            let (f7, o7) = p("right: \"KeyD\"");
+            let (f8, o8) = p("strafe_mouse_button: None");
+            let (f9, o9) = p("look_left: \"KeyZ\"");
+            let (f10, o10) = p("look_down: \"KeyV\"");
             vec![
                 (f1, o1, "keys and controller now live in the project's seat_inputs"),
                 (f2, o2, "write components.controls on the prefab"),
                 (f3, o3, "renamed gamepad:, counted from 1"),
                 (f4, o4, "components.target_range"),
                 (f5, o5, "join_prefab_keys moved to seats:"),
+                (f6, o6, "turn_left/turn_right (Q/E by default)"),
+                (f7, o7, "turn_left/turn_right (Q/E by default)"),
+                (f8, o8, "A/D) always strafe"),
+                (f9, o9, "renamed to camera_left, camera_right"),
+                (f10, o10, "renamed to camera_left, camera_right"),
             ]
         };
         for (found, outer, text) in cases {

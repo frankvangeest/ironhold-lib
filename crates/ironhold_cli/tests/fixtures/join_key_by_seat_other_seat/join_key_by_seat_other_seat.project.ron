@@ -5,9 +5,9 @@
     prefab_catalog: "prefabs/prefabs.ron",
     state_machine_path: "logic/state_machine.ron",
     seat_inputs: [
-        (seat: "p1", target_next: "KeyT", strafe_mouse_button: None, gamepad: None),
-        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", look_left: "Comma", look_right: "Period", strafe_mouse_button: None, gamepad: None),
-        (seat: "p3", forward: "KeyI", backward: "KeyK", left: "KeyN", right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon", strafe_mouse_button: None),
-        (seat: "p4", forward: "Numpad5", backward: "Numpad2", left: "KeyJ", right: "Numpad3", jump: "Numpad0", run: "Numpad4", target_next: "Numpad6", strafe_mouse_button: None),
+        (seat: "p1", target_next: "KeyT", gamepad: None),
+        (seat: "p2", strafe_left: None, strafe_right: None, forward: "ArrowUp", backward: "ArrowDown", turn_left: "ArrowLeft", turn_right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", camera_left: "Comma", camera_right: "Period", gamepad: None),
+        (seat: "p3", strafe_left: None, strafe_right: None, forward: "KeyI", backward: "KeyK", turn_left: "KeyN", turn_right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon"),
+        (seat: "p4", strafe_left: None, strafe_right: None, forward: "Numpad5", backward: "Numpad2", turn_left: "KeyJ", turn_right: "Numpad3", jump: "Numpad0", run: "Numpad4", target_next: "Numpad6"),
     ],
 )

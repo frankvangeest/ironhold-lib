@@ -37,6 +37,8 @@ After 1a a seat is a name, but who controls it (keys, pad) is still baked into e
 
 Already decided (master plan, Frank): 2 resolved `InputMap.gamepad_index` stays 0-based on the runtime type; 12 the project field is `seat_inputs:`; 13 `gamepad:` is 1-based, defaults to the seat number, `None` opts out; 15 each seat gets its own `target_next` key, `interact` stays shared; 16 no per-scene input override; 20 `controls:` moves to `components.controls`; 22 a joiner binds only the pad that pressed join (S1b-1 Decision 9 pulls this into 1b).
 
+> **Superseded in part (2026-12-23, `planning/features/third_person_camera_controls.md` Phase C):** Decisions 4 and 6 (the role remap: a `FirstPerson` seat's `left`/`right` became its strafe keys, with the "write both" turn-key rule) no longer apply. `left`/`right` and `strafe_mouse_button` were removed; A/D (`strafe_*`) strafe and Q/E (`turn_*`) turn in both schemes, and the scheme only picks `run_mode`. `look_*` was renamed `camera_*`.
+
 ### Decisions answered (Frank, 2026-12-13: accepted both recommendations)
 
 **Decision 1: a seat with no `seat_inputs:` entry (p2 to p4).**

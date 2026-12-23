@@ -167,8 +167,8 @@ pub struct CameraConfig {
     /// behind it). Default: 0.0.
     #[serde(default)]
     pub initial_yaw: f32,
-    /// Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/
-    /// `look_right`/`look_up`/`look_down`). Deliberately NOT the same field as `orbit_speed`,
+    /// Speed of the `camera_*` keys (`InputMap.camera_left`/`camera_right`/`camera_up`/`camera_down`)
+    /// and the right stick, in radians/sec. Deliberately NOT the same field as `orbit_speed`,
     /// which is tuned as a mouse-pixel-delta multiplier and would be far too slow
     /// (~15s/revolution at this scene's `orbit_speed: 0.4`) if reused as a keyboard-hold rate.
     /// Default: 2.0 (~3.1s per full yaw revolution held).
@@ -433,11 +433,9 @@ fn default_look_speed() -> f32 { 2.0 }
 
 /// Which control scheme (`components.controls` on a player prefab) decides how a seat's keys are used and supplies the **defaults** for the `seat_inputs:` fields a designer left out.
 /// Any field the designer writes always wins over the scheme, and a bare `None` unbinds it.
-/// `ThirdPerson` (the default) reproduces the engine's long-standing defaults exactly.
-///
-/// `FirstPerson` defaults: `left`/`right` (turn) unbound, `strafe_left: "KeyA"`,
-/// `strafe_right: "KeyD"`, `strafe_mouse_button: None` (the left mouse button is the fire
-/// button), `run_mode: Hold`. See `planning/features/done/first_person_starter.md`.
+/// The scheme no longer changes any key: A/D strafe and Q/E turn in both. It only picks the `run_mode` default
+/// (`ThirdPerson`: `Toggle`, `FirstPerson`: `Hold`) and tells the input system who owns the right stick (a first-person
+/// camera does). See `planning/features/third_person_camera_controls.md` (Phase C).
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControlScheme {
     #[default]
@@ -465,6 +463,62 @@ pub enum BindingSource {
     Default,
 }
 
+/// One keyboard role of an [`InputMap`]: what [`InputMap::key`] looks up. A typed enum (not a field-name string) so a
+/// role without a field is a compile error and a typo cannot silently read as "unbound".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRole {
+    Forward,
+    Backward,
+    StrafeLeft,
+    StrafeRight,
+    TurnLeft,
+    TurnRight,
+    Jump,
+    Run,
+    Interact,
+    /// Cycles targets. Note `tab_targeting_system` (targeting.rs) reads `InputMap.target_next` directly with a `Tab` fallback for an
+    /// unrecognised name (and writing `None` turns keyboard cycling off), not through `InputMap::key`.
+    TargetNext,
+    CameraLeft,
+    CameraRight,
+    CameraUp,
+    CameraDown,
+}
+
+impl KeyRole {
+    /// Every role, in `InputMap` field order.
+    pub const ALL: [KeyRole; 14] = [
+        KeyRole::Forward, KeyRole::Backward, KeyRole::StrafeLeft, KeyRole::StrafeRight, KeyRole::TurnLeft, KeyRole::TurnRight,
+        KeyRole::Jump, KeyRole::Run, KeyRole::Interact, KeyRole::TargetNext,
+        KeyRole::CameraLeft, KeyRole::CameraRight, KeyRole::CameraUp, KeyRole::CameraDown,
+    ];
+
+    /// Whether this is one of the four `camera_*` keys (plain `Option<String>` in `SeatInputsDef`, not three-state).
+    pub fn is_camera(self) -> bool {
+        matches!(self, KeyRole::CameraLeft | KeyRole::CameraRight | KeyRole::CameraUp | KeyRole::CameraDown)
+    }
+
+    /// The RON field name of the role (`seat_inputs:` entry, `query bindings`).
+    pub fn field(self) -> &'static str {
+        match self {
+            KeyRole::Forward => "forward",
+            KeyRole::Backward => "backward",
+            KeyRole::StrafeLeft => "strafe_left",
+            KeyRole::StrafeRight => "strafe_right",
+            KeyRole::TurnLeft => "turn_left",
+            KeyRole::TurnRight => "turn_right",
+            KeyRole::Jump => "jump",
+            KeyRole::Run => "run",
+            KeyRole::Interact => "interact",
+            KeyRole::TargetNext => "target_next",
+            KeyRole::CameraLeft => "camera_left",
+            KeyRole::CameraRight => "camera_right",
+            KeyRole::CameraUp => "camera_up",
+            KeyRole::CameraDown => "camera_down",
+        }
+    }
+}
+
 /// A player's input bindings. **This is the resolved type**: every consumer reads it as-is. It is never
 /// written in RON: [`InputMap::resolve`] builds it from the seat's `seat_inputs:` entry (the project file), the
 /// prefab's `components.controls` scheme and the engine defaults, in that order.
@@ -479,16 +533,14 @@ pub struct InputMap {
     pub forward: Option<String>,
     /// Move backward. Default: `"KeyS"`.
     pub backward: Option<String>,
-    /// **Turn** left (rotate the character). Strafes instead while `strafe_mouse_button` is held.
-    /// Default: `"KeyA"` (`FirstPerson`: unbound).
-    pub left: Option<String>,
-    /// **Turn** right (rotate the character). Strafes instead while `strafe_mouse_button` is held.
-    /// Default: `"KeyD"` (`FirstPerson`: unbound).
-    pub right: Option<String>,
-    /// Strafe left, relative to the character's facing. Default: unbound (`FirstPerson`: `"KeyA"`).
+    /// Strafe left, relative to the character's facing. Always strafes, whatever mouse button is held. Default: `"KeyA"`.
     pub strafe_left: Option<String>,
-    /// Strafe right, relative to the character's facing. Default: unbound (`FirstPerson`: `"KeyD"`).
+    /// Strafe right, relative to the character's facing. Always strafes. Default: `"KeyD"`.
     pub strafe_right: Option<String>,
+    /// **Turn** left (rotate the character). Default: `"KeyQ"`.
+    pub turn_left: Option<String>,
+    /// **Turn** right (rotate the character). Default: `"KeyE"`.
+    pub turn_right: Option<String>,
     /// Default: `"Space"`.
     pub jump: Option<String>,
     /// Default: `"ShiftLeft"`.
@@ -497,10 +549,6 @@ pub struct InputMap {
     pub run_mode: RunMode,
     /// Default: `"KeyF"`.
     pub interact: Option<String>,
-    /// Mouse button that enables strafe-mode (A/D strafe instead of rotate).
-    /// `"Left"`, `"Right"`, or `None` to disable mouse-strafe entirely.
-    /// Default: `"Left"` (`FirstPerson`: `None`).
-    pub strafe_mouse_button: Option<String>,
     /// Key to cycle to the next nearest `targetable: true` entity (default: `"Tab"`).
     /// Hold Shift while pressing to cycle in reverse (nearest-last).
     pub target_next: Option<String>,
@@ -533,11 +581,11 @@ pub struct InputMap {
     /// (default) leaves that axis unbound; all four are optional and independent of each other.
     /// See `docs/20_data_formats.md`'s `InputMap` table for the "valid key name strings" this
     /// accepts (parsed the same way as `forward`/`jump`/etc., via `InputMap::parse_key`).
-    pub look_left: Option<String>,
-    pub look_right: Option<String>,
-    pub look_up: Option<String>,
-    pub look_down: Option<String>,
-    /// Where each layered binding (`forward` ... `target_next`, `strafe_mouse_button`, `run_mode`)
+    pub camera_left: Option<String>,
+    pub camera_right: Option<String>,
+    pub camera_up: Option<String>,
+    pub camera_down: Option<String>,
+    /// Where each layered binding (`forward` ... `target_next`, `run_mode`)
     /// came from, keyed by RON field name. For `ironhold inspect`/`query`; never read at runtime.
     pub sources: std::collections::BTreeMap<&'static str, BindingSource>,
 }
@@ -608,13 +656,13 @@ pub struct SeatInputsDef {
     #[serde(default, deserialize_with = "written")]
     pub backward: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
-    pub left: Option<Option<String>>,
-    #[serde(default, deserialize_with = "written")]
-    pub right: Option<Option<String>>,
-    #[serde(default, deserialize_with = "written")]
     pub strafe_left: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
     pub strafe_right: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub turn_left: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub turn_right: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
     pub jump: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
@@ -623,8 +671,6 @@ pub struct SeatInputsDef {
     pub run_mode: Option<RunMode>,
     #[serde(default, deserialize_with = "written")]
     pub interact: Option<Option<String>>,
-    #[serde(default, deserialize_with = "written")]
-    pub strafe_mouse_button: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
     pub target_next: Option<Option<String>>,
     /// 1-based controller number. Left out (`None` here): the seat's own number. `Some(None)`: written `None`, keyboard only.
@@ -641,16 +687,40 @@ pub struct SeatInputsDef {
     #[serde(default = "default_gamepad_deadzone")]
     pub gamepad_deadzone: f32,
     #[serde(default)]
-    pub look_left: Option<String>,
+    pub camera_left: Option<String>,
     #[serde(default)]
-    pub look_right: Option<String>,
+    pub camera_right: Option<String>,
     #[serde(default)]
-    pub look_up: Option<String>,
+    pub camera_up: Option<String>,
     #[serde(default)]
-    pub look_down: Option<String>,
+    pub camera_down: Option<String>,
 }
 
 impl SeatInputsDef {
+    /// The key name this entry writes for `role` (`Some("")` for an empty string); `None` when the field is left out or written `None`.
+    /// The one exhaustive match for the entry: the seat-entry checks walk `KeyRole::ALL` through it.
+    pub fn written_key(&self, role: KeyRole) -> Option<&str> {
+        fn three_state(v: &Option<Option<String>>) -> Option<&str> {
+            v.as_ref().and_then(|v| v.as_deref())
+        }
+        match role {
+            KeyRole::Forward => three_state(&self.forward),
+            KeyRole::Backward => three_state(&self.backward),
+            KeyRole::StrafeLeft => three_state(&self.strafe_left),
+            KeyRole::StrafeRight => three_state(&self.strafe_right),
+            KeyRole::TurnLeft => three_state(&self.turn_left),
+            KeyRole::TurnRight => three_state(&self.turn_right),
+            KeyRole::Jump => three_state(&self.jump),
+            KeyRole::Run => three_state(&self.run),
+            KeyRole::Interact => three_state(&self.interact),
+            KeyRole::TargetNext => three_state(&self.target_next),
+            KeyRole::CameraLeft => self.camera_left.as_deref(),
+            KeyRole::CameraRight => self.camera_right.as_deref(),
+            KeyRole::CameraUp => self.camera_up.as_deref(),
+            KeyRole::CameraDown => self.camera_down.as_deref(),
+        }
+    }
+
     /// An entry that writes nothing for `seat`: every key is the scheme's or the engine's default. (Hand-written: a derived `Default` would give the
     /// gamepad button fields empty strings.)
     pub fn defaults_for(seat: crate::schema::seat::SeatRef) -> Self {
@@ -658,15 +728,14 @@ impl SeatInputsDef {
             seat,
             forward: None,
             backward: None,
-            left: None,
-            right: None,
             strafe_left: None,
             strafe_right: None,
+            turn_left: None,
+            turn_right: None,
             jump: None,
             run: None,
             run_mode: None,
             interact: None,
-            strafe_mouse_button: None,
             target_next: None,
             gamepad: None,
             gamepad_jump: default_gamepad_jump(),
@@ -674,10 +743,10 @@ impl SeatInputsDef {
             gamepad_interact: default_gamepad_interact(),
             gamepad_target_next: default_gamepad_target_next(),
             gamepad_deadzone: default_gamepad_deadzone(),
-            look_left: None,
-            look_right: None,
-            look_up: None,
-            look_down: None,
+            camera_left: None,
+            camera_right: None,
+            camera_up: None,
+            camera_down: None,
         }
     }
 }
@@ -709,10 +778,8 @@ impl Default for InputMap {
 /// One layered key: written by the seat > the scheme's key > the engine default, recording which one won.
 fn layer(
     sources: &mut std::collections::BTreeMap<&'static str, BindingSource>,
-    controls: ControlScheme,
     field: &'static str,
     authored: &Option<Option<String>>,
-    scheme: Option<Option<String>>,
     engine: Option<String>,
 ) -> Option<String> {
     match authored {
@@ -720,16 +787,10 @@ fn layer(
             sources.insert(field, BindingSource::Authored);
             v.clone()
         }
-        None => match scheme {
-            Some(v) => {
-                sources.insert(field, BindingSource::Scheme(controls));
-                v
-            }
-            None => {
-                sources.insert(field, BindingSource::Default);
-                engine
-            }
-        },
+        None => {
+            sources.insert(field, BindingSource::Default);
+            engine
+        }
     }
 }
 
@@ -738,11 +799,7 @@ impl InputMap {
     /// `controls` scheme, then the engine default. `seat_index` is the 0-based seat (`p1` is `0`); it only matters for the controller seed: a seat that
     /// does not write `gamepad:` reads the controller with its own number.
     ///
-    /// **Role remap** (S1b-1b Decisions 4 and 6): a seat's `left`/`right` are its *sideways* keys. A `ThirdPerson` prefab turns with them. A `FirstPerson`
-    /// prefab strafes with them: `strafe_left` = the written `strafe_left`, else the seat's written `left`, else `KeyA` (the same on the right). Under
-    /// `FirstPerson` a *turn* key exists on one side only when the seat writes **both** `left` and `strafe_left` (resp. `right` and `strafe_right`): then
-    /// `left` turns and `strafe_left` strafes. In every other case `left`/`right` are unbound as turn keys (a first-person character is turned by the
-    /// mouse and the right stick), so a seat that writes only `strafe_left` gets no turn key, not a default A.
+    /// The scheme only decides `run_mode` (see `ControlScheme`): A/D strafe and Q/E turn for every seat, whatever the scheme.
     pub fn resolve(seat: Option<&SeatInputsDef>, controls: ControlScheme, seat_index: u32) -> InputMap {
         let default_entry;
         let d = match seat {
@@ -756,42 +813,16 @@ impl InputMap {
         };
         let first_person = controls == ControlScheme::FirstPerson;
         let mut sources: std::collections::BTreeMap<&'static str, BindingSource> = std::collections::BTreeMap::new();
-        let keep_turn_left = d.strafe_left.is_some() && d.left.is_some();
-        let keep_turn_right = d.strafe_right.is_some() && d.right.is_some();
-        let forward = layer(&mut sources, controls, "forward", &d.forward, None, default_forward_key());
-        let backward = layer(&mut sources, controls, "backward", &d.backward, None, default_backward_key());
-        // FirstPerson: the seat's sideways key becomes the strafe key; the turn key survives only if the seat also wrote a strafe key.
-        let left = if first_person && !keep_turn_left {
-            sources.insert("left", BindingSource::Scheme(controls));
-            None
-        } else {
-            layer(&mut sources, controls, "left", &d.left, None, default_left_key())
-        };
-        let right = if first_person && !keep_turn_right {
-            sources.insert("right", BindingSource::Scheme(controls));
-            None
-        } else {
-            layer(&mut sources, controls, "right", &d.right, None, default_right_key())
-        };
-        let strafe_left = if first_person && d.strafe_left.is_none() {
-            let from_left = d.left.clone().unwrap_or_else(default_left_key);
-            sources.insert("strafe_left", if d.left.is_some() { BindingSource::Authored } else { BindingSource::Scheme(controls) });
-            from_left
-        } else {
-            layer(&mut sources, controls, "strafe_left", &d.strafe_left, None, None)
-        };
-        let strafe_right = if first_person && d.strafe_right.is_none() {
-            let from_right = d.right.clone().unwrap_or_else(default_right_key);
-            sources.insert("strafe_right", if d.right.is_some() { BindingSource::Authored } else { BindingSource::Scheme(controls) });
-            from_right
-        } else {
-            layer(&mut sources, controls, "strafe_right", &d.strafe_right, None, None)
-        };
-        let jump = layer(&mut sources, controls, "jump", &d.jump, None, default_jump_key());
-        let run = layer(&mut sources, controls, "run", &d.run, None, default_run_key());
-        let interact = layer(&mut sources, controls, "interact", &d.interact, None, default_interact_key());
-        let strafe_mouse_button = layer(&mut sources, controls, "strafe_mouse_button", &d.strafe_mouse_button, if first_person { Some(None) } else { None }, default_strafe_mouse_button());
-        let target_next = layer(&mut sources, controls, "target_next", &d.target_next, None, default_target_next_key());
+        let forward = layer(&mut sources, "forward", &d.forward, default_forward_key());
+        let backward = layer(&mut sources, "backward", &d.backward, default_backward_key());
+        let strafe_left = layer(&mut sources, "strafe_left", &d.strafe_left, default_strafe_left_key());
+        let strafe_right = layer(&mut sources, "strafe_right", &d.strafe_right, default_strafe_right_key());
+        let turn_left = layer(&mut sources, "turn_left", &d.turn_left, default_turn_left_key());
+        let turn_right = layer(&mut sources, "turn_right", &d.turn_right, default_turn_right_key());
+        let jump = layer(&mut sources, "jump", &d.jump, default_jump_key());
+        let run = layer(&mut sources, "run", &d.run, default_run_key());
+        let interact = layer(&mut sources, "interact", &d.interact, default_interact_key());
+        let target_next = layer(&mut sources, "target_next", &d.target_next, default_target_next_key());
         let run_mode = match d.run_mode {
             Some(m) => {
                 sources.insert("run_mode", BindingSource::Authored);
@@ -816,15 +847,14 @@ impl InputMap {
             controls,
             forward,
             backward,
-            left,
-            right,
             strafe_left,
             strafe_right,
+            turn_left,
+            turn_right,
             jump,
             run,
             run_mode,
             interact,
-            strafe_mouse_button,
             target_next,
             gamepad_index,
             gamepad_jump: d.gamepad_jump.clone(),
@@ -832,10 +862,10 @@ impl InputMap {
             gamepad_interact: d.gamepad_interact.clone(),
             gamepad_target_next: d.gamepad_target_next.clone(),
             gamepad_deadzone: d.gamepad_deadzone,
-            look_left: d.look_left.clone(),
-            look_right: d.look_right.clone(),
-            look_up: d.look_up.clone(),
-            look_down: d.look_down.clone(),
+            camera_left: d.camera_left.clone(),
+            camera_right: d.camera_right.clone(),
+            camera_up: d.camera_up.clone(),
+            camera_down: d.camera_down.clone(),
             sources,
         }
     }
@@ -843,8 +873,10 @@ impl InputMap {
 
 fn default_forward_key() -> Option<String> { Some("KeyW".to_string()) }
 fn default_backward_key() -> Option<String> { Some("KeyS".to_string()) }
-fn default_left_key() -> Option<String> { Some("KeyA".to_string()) }
-fn default_right_key() -> Option<String> { Some("KeyD".to_string()) }
+fn default_strafe_left_key() -> Option<String> { Some("KeyA".to_string()) }
+fn default_strafe_right_key() -> Option<String> { Some("KeyD".to_string()) }
+fn default_turn_left_key() -> Option<String> { Some("KeyQ".to_string()) }
+fn default_turn_right_key() -> Option<String> { Some("KeyE".to_string()) }
 fn default_jump_key() -> Option<String> { Some("Space".to_string()) }
 
 fn default_run_key() -> Option<String> {
@@ -855,7 +887,6 @@ fn default_interact_key() -> Option<String> {
     Some("KeyF".to_string())
 }
 
-fn default_strafe_mouse_button() -> Option<String> { Some("Left".to_string()) }
 fn default_target_next_key() -> Option<String> { Some("Tab".to_string()) }
 fn default_gamepad_jump() -> String { "South".to_string() }
 fn default_gamepad_run() -> String { "East".to_string() }
@@ -873,20 +904,30 @@ impl InputMap {
         }
     }
 
-    pub fn key(&self, name: &str) -> Option<KeyCode> {
-        let s = match name {
-            "forward" => &self.forward,
-            "backward" => &self.backward,
-            "left" => &self.left,
-            "right" => &self.right,
-            "strafe_left" => &self.strafe_left,
-            "strafe_right" => &self.strafe_right,
-            "jump" => &self.jump,
-            "run" => &self.run,
-            "interact" => &self.interact,
-            _ => return None,
-        };
-        s.as_deref().and_then(Self::parse_key)
+    /// The parsed key of one role. An exhaustive match on [`KeyRole`]: a role added without a field here does not compile.
+    pub fn key(&self, role: KeyRole) -> Option<KeyCode> {
+        self.field(role).as_deref().and_then(Self::parse_key)
+    }
+
+    /// The raw (unparsed) binding of one role. The one exhaustive match on [`KeyRole`]: validate, `query bindings` and the seat-entry checks
+    /// walk `KeyRole::ALL` through it, so a new role cannot be missed by any of them.
+    pub fn field(&self, role: KeyRole) -> &Option<String> {
+        match role {
+            KeyRole::Forward => &self.forward,
+            KeyRole::Backward => &self.backward,
+            KeyRole::StrafeLeft => &self.strafe_left,
+            KeyRole::StrafeRight => &self.strafe_right,
+            KeyRole::TurnLeft => &self.turn_left,
+            KeyRole::TurnRight => &self.turn_right,
+            KeyRole::Jump => &self.jump,
+            KeyRole::Run => &self.run,
+            KeyRole::Interact => &self.interact,
+            KeyRole::TargetNext => &self.target_next,
+            KeyRole::CameraLeft => &self.camera_left,
+            KeyRole::CameraRight => &self.camera_right,
+            KeyRole::CameraUp => &self.camera_up,
+            KeyRole::CameraDown => &self.camera_down,
+        }
     }
 
     /// Looks up a gamepad button field by name (`"jump"`, `"run"`, `"interact"`,
@@ -1196,46 +1237,100 @@ mod seat_inputs_tests {
         assert_eq!(InputMap::default().gamepad_index, None, "InputMap::default() is the engine keys with no controller");
     }
 
-    /// One seat entry gives the right sideways keys for both schemes (Decision 4: the scheme remaps roles, not keys).
+    /// The scheme changes no key (Phase C of the camera controls plan): A/D strafe and Q/E turn in both, whatever the entry writes.
     #[test]
-    fn the_scheme_remaps_the_sideways_roles_not_the_keys() {
-        let e = entry(r#"(seat: "p2", left: "ArrowLeft", right: "ArrowRight")"#);
-        let third = InputMap::resolve(Some(&e), ControlScheme::ThirdPerson, 1);
-        assert_eq!((third.left.as_deref(), third.right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "third person turns with them");
-        assert_eq!((third.strafe_left.as_deref(), third.strafe_right.as_deref()), (None, None));
-        let first = InputMap::resolve(Some(&e), ControlScheme::FirstPerson, 1);
-        assert_eq!((first.strafe_left.as_deref(), first.strafe_right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "first person strafes with them");
-        assert_eq!((first.left.as_deref(), first.right.as_deref()), (None, None), "and has no turn keys");
-        assert_eq!(first.run_mode, RunMode::Hold);
-        assert_eq!(first.strafe_mouse_button, None);
-        // No entry: the scheme's own defaults (what first_person_starter does today).
-        let plain = InputMap::resolve(None, ControlScheme::FirstPerson, 0);
-        assert_eq!((plain.strafe_left.as_deref(), plain.strafe_right.as_deref(), plain.left.as_deref()), (Some("KeyA"), Some("KeyD"), None));
+    fn the_scheme_changes_no_key_only_the_run_mode() {
+        for text in [r#"(seat: "p1")"#, r#"(seat: "p2", turn_left: "ArrowLeft", turn_right: "ArrowRight", strafe_left: None, strafe_right: None)"#] {
+            let e = entry(text);
+            let third = InputMap::resolve(Some(&e), ControlScheme::ThirdPerson, 0);
+            let first = InputMap::resolve(Some(&e), ControlScheme::FirstPerson, 0);
+            for role in KeyRole::ALL {
+                assert_eq!(third.key(role), first.key(role), "{role:?} must not depend on the scheme ({text})");
+            }
+            assert_eq!(third.run_mode, RunMode::Toggle);
+            assert_eq!(first.run_mode, RunMode::Hold);
+        }
     }
 
-    /// Decision 6: under `FirstPerson` a turn key exists on a side only when the seat writes BOTH `left` and `strafe_left` (resp. the right side).
-    /// Mutation check: go back to "a written strafe key keeps the default KeyA as turn key" and the first case fails.
     #[test]
-    fn first_person_turn_keys_need_both_the_turn_and_the_strafe_key_written() {
-        let resolve = |text: &str| InputMap::resolve(Some(&entry(text)), ControlScheme::FirstPerson, 0);
-        // Strafe written, left not written: no turn key (and not a default A either).
-        let only_strafe = resolve(r#"(seat: "p1", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
-        assert_eq!((only_strafe.left.as_deref(), only_strafe.right.as_deref()), (None, None), "no turn keys");
-        assert_eq!((only_strafe.strafe_left.as_deref(), only_strafe.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")));
-        // Both written: `left` turns, `strafe_left` strafes.
-        let both = resolve(r#"(seat: "p1", left: "ArrowLeft", strafe_left: "KeyQ", right: "ArrowRight", strafe_right: "KeyE")"#);
-        assert_eq!((both.left.as_deref(), both.right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")), "turn keys");
-        assert_eq!((both.strafe_left.as_deref(), both.strafe_right.as_deref()), (Some("KeyQ"), Some("KeyE")), "strafe keys");
-        // Only `left` written: it strafes, and there is no turn key.
-        let only_left = resolve(r#"(seat: "p1", left: "ArrowLeft")"#);
-        assert_eq!((only_left.strafe_left.as_deref(), only_left.left.as_deref()), (Some("ArrowLeft"), None));
-        assert_eq!((only_left.strafe_right.as_deref(), only_left.right.as_deref()), (Some("KeyD"), None), "the other side keeps the scheme default");
-        // One side only: the left pair is complete, the right pair is not.
-        let mixed = resolve(r#"(seat: "p1", left: "ArrowLeft", strafe_left: "KeyQ", strafe_right: "KeyE")"#);
-        assert_eq!((mixed.left.as_deref(), mixed.right.as_deref()), (Some("ArrowLeft"), None));
-        // ThirdPerson is unchanged: left/right turn.
-        let third = InputMap::resolve(Some(&entry(r#"(seat: "p1", left: "ArrowLeft")"#)), ControlScheme::ThirdPerson, 0);
-        assert_eq!((third.left.as_deref(), third.strafe_left.as_deref()), (Some("ArrowLeft"), None));
+    fn strafe_and_turn_have_their_own_defaults_and_layers() {
+        let d = InputMap::default();
+        assert_eq!((d.strafe_left.as_deref(), d.strafe_right.as_deref()), (Some("KeyA"), Some("KeyD")), "A/D strafe");
+        assert_eq!((d.turn_left.as_deref(), d.turn_right.as_deref()), (Some("KeyQ"), Some("KeyE")), "Q/E turn");
+        // Written keys win, a written None unbinds, a key left out keeps its own default (the layers are independent).
+        let e = InputMap::resolve(Some(&entry(r#"(seat: "p2", turn_left: "ArrowLeft", turn_right: "ArrowRight", strafe_left: None)"#)), ControlScheme::ThirdPerson, 1);
+        assert_eq!((e.turn_left.as_deref(), e.turn_right.as_deref()), (Some("ArrowLeft"), Some("ArrowRight")));
+        assert_eq!((e.strafe_left.as_deref(), e.strafe_right.as_deref()), (None, Some("KeyD")));
+        assert_eq!(e.sources.get("turn_left"), Some(&BindingSource::Authored));
+        assert_eq!(e.sources.get("strafe_right"), Some(&BindingSource::Default));
+    }
+
+    /// `InputMap::key` is an exhaustive match on `KeyRole`: every role resolves to its own field, and the field names are unique.
+    #[test]
+    fn key_role_reads_each_field_and_field_names_are_unique() {
+        let all = InputMap::resolve(Some(&entry(
+            r#"(seat: "p1", forward: "KeyI", backward: "KeyK", strafe_left: "KeyJ", strafe_right: "KeyL", turn_left: "KeyU", turn_right: "KeyO",
+                jump: "KeyN", run: "KeyM", interact: "KeyG", target_next: "KeyT",
+                camera_left: "KeyZ", camera_right: "KeyX", camera_up: "KeyC", camera_down: "KeyV")"#)), ControlScheme::ThirdPerson, 0);
+        let expect = [
+            (KeyRole::Forward, KeyCode::KeyI), (KeyRole::Backward, KeyCode::KeyK), (KeyRole::StrafeLeft, KeyCode::KeyJ), (KeyRole::StrafeRight, KeyCode::KeyL),
+            (KeyRole::TurnLeft, KeyCode::KeyU), (KeyRole::TurnRight, KeyCode::KeyO), (KeyRole::Jump, KeyCode::KeyN), (KeyRole::Run, KeyCode::KeyM),
+            (KeyRole::Interact, KeyCode::KeyG), (KeyRole::TargetNext, KeyCode::KeyT),
+            (KeyRole::CameraLeft, KeyCode::KeyZ), (KeyRole::CameraRight, KeyCode::KeyX), (KeyRole::CameraUp, KeyCode::KeyC), (KeyRole::CameraDown, KeyCode::KeyV),
+        ];
+        assert_eq!(expect.len(), KeyRole::ALL.len(), "the table covers every role");
+        for (role, key) in expect {
+            assert_eq!(all.key(role), Some(key), "{role:?}");
+        }
+        let mut names: Vec<&str> = KeyRole::ALL.iter().map(|r| r.field()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), KeyRole::ALL.len(), "field names are unique");
+    }
+
+    /// `KeyRole::ALL` lists every variant exactly once, in index order: the exhaustive `index` match forces a new variant to be
+    /// added here, and the length check fails until it is also in `ALL`.
+    #[test]
+    fn key_role_all_is_complete() {
+        fn index(role: KeyRole) -> usize {
+            match role {
+                KeyRole::Forward => 0, KeyRole::Backward => 1, KeyRole::StrafeLeft => 2, KeyRole::StrafeRight => 3,
+                KeyRole::TurnLeft => 4, KeyRole::TurnRight => 5, KeyRole::Jump => 6, KeyRole::Run => 7,
+                KeyRole::Interact => 8, KeyRole::TargetNext => 9,
+                KeyRole::CameraLeft => 10, KeyRole::CameraRight => 11, KeyRole::CameraUp => 12, KeyRole::CameraDown => 13,
+            }
+        }
+        const LAST: KeyRole = KeyRole::CameraDown; // keep this the variant with the highest index
+        for (i, role) in KeyRole::ALL.iter().enumerate() {
+            assert_eq!(index(*role), i, "{role:?} is out of place in KeyRole::ALL");
+        }
+        assert_eq!(KeyRole::ALL.len(), index(LAST) + 1, "a role is missing from KeyRole::ALL");
+    }
+
+    /// The seat entry and the resolved map agree for every role (both are driven from `KeyRole::ALL` by validate and query).
+    #[test]
+    fn written_key_and_field_agree_for_every_role() {
+        let e = entry(r#"(seat: "p1", forward: "KeyI", backward: None, jump: "", camera_up: "KeyC", camera_down: "")"#);
+        let m = InputMap::resolve(Some(&e), ControlScheme::ThirdPerson, 0);
+        assert_eq!(e.written_key(KeyRole::Forward), Some("KeyI"));
+        assert_eq!(e.written_key(KeyRole::Backward), None, "a written None is not a written key");
+        assert_eq!(e.written_key(KeyRole::Run), None, "left out");
+        assert_eq!(e.written_key(KeyRole::Jump), Some(""));
+        assert_eq!(e.written_key(KeyRole::CameraUp), Some("KeyC"));
+        assert_eq!(e.written_key(KeyRole::CameraDown), Some(""));
+        for role in KeyRole::ALL {
+            if let Some(w) = e.written_key(role) {
+                assert_eq!(m.field(role).as_deref(), Some(w), "{role:?}");
+            }
+        }
+        assert!(KeyRole::CameraLeft.is_camera() && !KeyRole::TurnLeft.is_camera());
+    }
+
+    #[test]
+    fn the_removed_seat_fields_do_not_parse() {
+        for field in [r#"left: "KeyA""#, r#"right: "KeyD""#, "strafe_mouse_button: None", r#"look_left: "KeyZ""#, r#"look_up: "KeyC""#] {
+            assert!(config(&format!(r#"(seat: "p1", {field})"#)).is_err(), "{field} was removed");
+        }
     }
 }
 

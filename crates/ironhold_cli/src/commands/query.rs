@@ -130,22 +130,14 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
             Some(BindingSource::Authored) => "seat_inputs".to_string(),
             Some(BindingSource::Scheme(scheme)) => format!("scheme:{scheme:?}"),
             Some(BindingSource::Default) => "default".to_string(),
-            // Fields the schemes never touch (the `look_*` keys) are authored when set.
+            // Fields the schemes never touch (the `camera_*` keys) are authored when set.
             None => if set { "seat_inputs".to_string() } else { "default".to_string() },
         }
     };
     let key = |v: &Option<String>| v.clone().unwrap_or_else(|| "(unbound)".to_string());
     let mut rows = Vec::new();
-    for (field, v) in [
-        ("forward", &inputs.forward), ("backward", &inputs.backward),
-        ("left", &inputs.left), ("right", &inputs.right),
-        ("strafe_left", &inputs.strafe_left), ("strafe_right", &inputs.strafe_right),
-        ("jump", &inputs.jump), ("run", &inputs.run), ("interact", &inputs.interact),
-        ("target_next", &inputs.target_next),
-        ("strafe_mouse_button", &inputs.strafe_mouse_button),
-        ("look_left", &inputs.look_left), ("look_right", &inputs.look_right),
-        ("look_up", &inputs.look_up), ("look_down", &inputs.look_down),
-    ] {
+    for role in ironhold_core::schema::player::KeyRole::ALL {
+        let (field, v) = (role.field(), inputs.field(role));
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));

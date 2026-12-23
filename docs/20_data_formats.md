@@ -328,12 +328,11 @@ A seat says **who controls** a player (keys and controller); the prefab says **w
 ```ron
 // my_game.project.ron
 seat_inputs: [
-    (seat: "p1", target_next: "KeyT", strafe_mouse_button: None),  // everything else: engine defaults (WASD, Space, ShiftLeft run), controller 1
-                                                             // strafe_mouse_button: None, or one left click strafes every seat that keeps the default
+    (seat: "p1", target_next: "KeyT"),   // everything else: engine defaults (WASD, Q/E turn, Space, ShiftLeft run), controller 1
     (seat: "p2", forward: "ArrowUp", backward: "ArrowDown",
-     left: "ArrowLeft", right: "ArrowRight", jump: "Enter",
-     run: "ShiftRight", target_next: "KeyM",
-     strafe_mouse_button: None),                             // controller 2; run and target_next are written because
+     turn_left: "ArrowLeft", turn_right: "ArrowRight",       // the arrows turn this seat ...
+     strafe_left: None, strafe_right: None,                  // ... and it does not strafe (A/D are p1's)
+     jump: "Enter", run: "ShiftRight", target_next: "KeyM"), // controller 2; run and target_next are written because
                                                              // a key left out is the SAME default key for every seat
     (seat: "p3", forward: "KeyI", /* ... */ gamepad: None),  // keyboard only
 ],
@@ -345,15 +344,27 @@ and a prefab keeps only its trait, the control scheme: `components: ( controls: 
 |---|---|
 | Seat p1 has no entry | The engine defaults, silently: a single-player project writes nothing |
 | Seat p2 to p4 has no entry | `ironhold validate` reports `seat_unconfigured` (an error), and at run time the seat gets the default keys, the same as seat p1, with a warning. Write one entry per seat you use |
-| A key left out of an entry | The engine default (or the control scheme's key), **the same default for every seat**. Give each extra seat its own `run` and `target_next` (about 7 fields for a keyboard seat), or two seats share a key (`seats_share_key`) |
+| A key left out of an entry | The engine default, **the same default for every seat**. Give each extra seat its own `run` and `target_next` (about 7 fields for a keyboard seat), or two seats share a key (`seats_share_key`). The same goes for the strafe and turn keys: write `turn_left`/`turn_right` (and `strafe_left`/`strafe_right`, or `None` to unbind them) for every extra seat |
 | `gamepad:` left out | The seat's own number, counted from 1 (p1 reads controller 1). Every project now seeds controller 1 for the player in seat p1 |
 | `gamepad: None` | Keyboard only |
 | `gamepad: 2` | Controller 2. `0` is a parse error. There is no upper limit: a number above the connected controllers is simply never filled |
 | A seat that only fills by joining | It ignores its `gamepad:` (a joiner binds the controller that pressed the join button) |
 | A hot-join scene | Keyboard seats of a scene with join slots write `gamepad: None`, or a newcomer's controller binds to them instead of joining (`ironhold validate --strict` warns: `join_scene_seat_seeds_pad`). A player that joined and is later replaced by an `Action::Spawn` into its seat is placed by seat number and does **not** keep the controller it joined with |
-| Two seats on the default strafe button | The engine default `strafe_mouse_button` is the left mouse button: write `strafe_mouse_button: None` on every seat of a co-op game, or one click puts several seats into strafe mode (`ironhold validate --strict` warns: `seats_share_strafe_mouse_button`) |
 
 The entry's fields are listed in the **`seat_inputs:` entry fields** table further down; the control scheme in [Control schemes](#control-schemes); how a controller finds its player in [How a controller gets assigned to a seat](#how-a-controller-gets-assigned-to-a-seat-). One consequence of the controller default: controller 1 now belongs to the player, so `global_unclaimed_gamepad_bindings` never fire from it. Put buttons for a player's own controller (a pause button) in `global_claimed_gamepad_bindings`.
+
+#### Changed: key roles (A/D strafe, Q/E turn) and the `camera_*` keys
+
+Phase C of the third-person camera controls made the keys the same in every control scheme. Old project files fail to load with a hint on the seat entry (they fire only for a `seat_inputs:` entry of the project file: prefab `inputs:` is gone, and `InputMap` is never written in RON):
+
+| Old | Now |
+|---|---|
+| `left`, `right` | **Removed.** They were the turn keys in `ThirdPerson` and the sideways keys in `FirstPerson`. Write `turn_left`/`turn_right` (Q/E by default) for keys that turn the character, or `strafe_left`/`strafe_right` (A/D by default) for keys that move it sideways |
+| `strafe_mouse_button` | **Removed.** `strafe_left`/`strafe_right` (A/D) always strafe. Hold the right mouse button to turn the character with the camera, or the left button to orbit the camera only |
+| `look_left`, `look_right`, `look_up`, `look_down` | **Renamed** `camera_left`, `camera_right`, `camera_up`, `camera_down` (`CameraConfig.look_speed` keeps its name) |
+| default A/D = turn, Left mouse + A/D = strafe | A/D strafe, Q/E turn, in both control schemes; no mouse button changes a key |
+
+Migrating a seat: a `left`/`right` that turned becomes `turn_left`/`turn_right`; since a key left out is the same default for every seat, write `strafe_left: None, strafe_right: None` for every seat other than the one that plays on A/D.
 
 #### Removed: `player_index` and `owner_player`
 
@@ -1356,7 +1367,7 @@ ActionBar((
     // (the corner glyph the player actually sees) are independent fields, shown together
     // here so the distinction is unambiguous.
     (
-      key: "KeyE",
+      key: "KeyG",  // not Q/E (turn), A/D (strafe), W/S (move) or F (interact): those are the default movement and interact keys
       icon_index: 2,
       label: "Dodge Roll",
       key_hint: "Dash",  // <- this is what renders in the slot's corner, not `label`
@@ -2376,22 +2387,21 @@ See `local_coop_demo`'s `player_capsule_blue`/`player_capsule_red` prefabs (`pre
 
 **`seat_inputs:` entry fields** (one entry per seat in the project file: `seat: "p2"` plus any of these; everything is optional, a field you leave out is the engine default, and **the same default for every seat**, so an extra seat writes its own `jump`, `run` and `target_next`):
 
-> **Every keyboard key field can be unbound** (the `gamepad_*` button fields cannot). A field you leave out takes its default; write a bare `None` to unbind it (`forward: None`), or a key name to rebind it (`forward: "ArrowUp"`, no `Some(...)` needed). `ironhold validate` rejects an unrecognised key name (it would be silently ignored) and, with `--strict`, warns on an empty `""` (use `None`), on one key bound to two actions in the same `seat_inputs:` entry (e.g. `left` and `strafe_left` on one key), and on a movement key that is also an action-bar slot key or a `scene_key_bindings`/`global_key_bindings` entry in a scene that uses the player.
+> **Every keyboard key field can be unbound** (the `gamepad_*` button fields cannot). A field you leave out takes its default; write a bare `None` to unbind it (`forward: None`), or a key name to rebind it (`forward: "ArrowUp"`, no `Some(...)` needed). `ironhold validate` rejects an unrecognised key name (it would be silently ignored) and, with `--strict`, warns on an empty `""` (use `None`), on one key bound to two actions in the same `seat_inputs:` entry (e.g. `turn_left` and `strafe_left` on one key), and on a movement key that is also an action-bar slot key or a `scene_key_bindings`/`global_key_bindings` entry in a scene that uses the player.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `seat` | `"p1"` to `"p4"` | required | The seat this entry configures. Two entries for one seat are a parse error. The control scheme is **not** here: it is the character's trait, `components.controls` on the prefab (see [Control schemes](#control-schemes)) |
 | `forward` | `Option<String>` | `"KeyW"` | Move forward |
 | `backward` | `Option<String>` | `"KeyS"` | Move backward |
-| `left` | `Option<String>` | `"KeyA"` | The seat's left key. A `ThirdPerson` character **turns** with it (it strafes instead while `strafe_mouse_button` is held); a `FirstPerson` character **strafes** with it, and it is also a turn key only when `strafe_left` is written too (see [Control schemes](#control-schemes)) |
-| `right` | `Option<String>` | `"KeyD"` | The seat's right key: turns a `ThirdPerson` character, strafes a `FirstPerson` one (a turn key too only when `strafe_right` is written as well) |
-| `strafe_left` | `Option<String>` | `None` (`FirstPerson`: the seat's `left`, else `"KeyA"`) | Strafe left, relative to the character's facing. Unbound by default for a `ThirdPerson` character. Works alongside `left` (bind a different key, or `left` would turn **and** strafe on one press) |
-| `strafe_right` | `Option<String>` | `None` (`FirstPerson`: the seat's `right`, else `"KeyD"`) | Strafe right, relative to the character's facing. Unbound by default. Bind a different key from `right`, or one press turns **and** strafes |
+| `strafe_left` | `Option<String>` | `"KeyA"` | Strafe left, relative to the character's facing. **Always** strafes, whatever mouse button is held, in every control scheme. |
+| `strafe_right` | `Option<String>` | `"KeyD"` | Strafe right, relative to the character's facing. Always strafes. |
+| `turn_left` | `Option<String>` | `"KeyQ"` | Turn the character left. **Always** turns, in every control scheme (a first-person character is also turned by the mouse and the right stick). |
+| `turn_right` | `Option<String>` | `"KeyE"` | Turn the character right. Always turns. |
 | `jump` | `Option<String>` | `"Space"` | Jump |
 | `run` | `Option<String>` | `"ShiftLeft"` | The run key. What it does depends on `run_mode` |
 | `run_mode` | `Toggle` \| `Hold` | `Toggle` (`FirstPerson`: `Hold`) | `Toggle`: each press switches between walking and running. `Hold`: run only while the key (or the gamepad run button) is held |
 | `interact` | `Option<String>` | `"KeyF"` | Interact with the nearest `interactable` in range |
-| `strafe_mouse_button` | `Option<String>` | `Some("Left")` (`FirstPerson`: `None`) | Mouse button that enables strafe-mode (the `left`/`right` keys strafe instead of turn): `"Left"`, `"Right"`, or `None` to disable entirely |
 | `target_next` | `Option<String>` | `"Tab"` | Key to cycle to the next nearest `targetable: true` entity (an exact tie in distance goes to the spawn `id` that sorts first; Shift reverses the whole order, ties included). Hold Shift while pressing to cycle in reverse. `None` turns keyboard cycling off (the gamepad button still works); an unrecognised name falls back to `"Tab"`. **Note:** `"Tab"` is intercepted by browsers for focus navigation in WASM builds — prefer another key such as `"KeyT"` (as `3rd_person_game_demo` does). |
 | `gamepad` | `Option<u8>` | the seat's own number | The controller this seat reads, **counted from 1** (`gamepad: 1` is the first controller). Left out: the seat's own number (p1 reads controller 1, p2 controller 2, ...). `None` makes the seat keyboard-only for good. When a controller is read, this seat's player **additionally** reads movement/camera input from it: left stick = move/strafe, right stick X = turn, right stick Y = camera pitch (through a `FirstPerson` camera the right stick instead looks: X turns the player, Y pitches the camera), jump/run/interact/target-cycle use the buttons below (all overridable), and any `ActionSlotDef.gamepad_key` on a bar for this seat resolves against this same controller. **Additive, not a replacement** — the keyboard bindings stay fully active. `0` is a parse error (`controllers count from 1: write gamepad: 1 for the first controller, or None for keyboard only`). A seat that only fills by a hot join (`JoinPlayer`, `JoinPlayerBySeat`) ignores its `gamepad:` (a joiner binds the controller that pressed the join button), and there is no upper limit: a number above the connected controllers is simply never filled. **Note:** a one-time *seed*, not a live slot — see "How a controller gets assigned to a seat" below. |
 | `gamepad_jump` | `String` | `"South"` | Gamepad button for jump — Xbox **A** / PlayStation **Cross**. |
@@ -2399,20 +2409,18 @@ See `local_coop_demo`'s `player_capsule_blue`/`player_capsule_red` prefabs (`pre
 | `gamepad_interact` | `String` | `"West"` | Gamepad button to interact with the nearest `interactable` in range — Xbox **X** / PlayStation **Square**, the genre-conventional "use/interact/action" face button. Works in local co-op (each player's own gamepad button is checked independently). |
 | `gamepad_target_next` | `String` | `"North"` | Gamepad button to cycle Tab-targeting — Xbox **Y** / PlayStation **Triangle**, the genre-conventional "cycle/secondary" face button. To rebind to a shoulder button/stick-click instead (some games' convention), use `"RightThumb"` or `"RightTrigger"` — see the valid button names below. |
 | `gamepad_deadzone` | `f32` | `0.15` | Analog stick input below this magnitude (movement, turn, and camera pitch) is ignored, to avoid stick drift producing tiny unintended input. |
-| `look_left` | `Option<String>` | `None` | Keyboard-held camera yaw turn (left). Unbound by default. See the "Keyboard camera look" note below `CameraConfig`'s `look_speed` field. |
-| `look_right` | `Option<String>` | `None` | Keyboard-held camera yaw turn (right). |
-| `look_up` | `Option<String>` | `None` | Keyboard-held camera pitch (toward overhead). |
-| `look_down` | `Option<String>` | `None` | Keyboard-held camera pitch (toward horizontal). |
+| `camera_left` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit left). Unbound by default. Renamed from `look_left`. See the "Keyboard camera look" note below `CameraConfig`'s `look_speed` field. |
+| `camera_right` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit right). |
+| `camera_up` | `Option<String>` | `None` | Keyboard-held camera pitch (toward overhead). |
+| `camera_down` | `Option<String>` | `None` | Keyboard-held camera pitch (toward horizontal). |
 
 #### Control schemes
 
-`components.controls` on the prefab picks how a seat's keys are used by this character (`ThirdPerson` by default). **Resolution order for each field: the seat's entry in `seat_inputs:`, then the prefab's scheme, then the engine default.** The scheme remaps *roles*, not keys: a seat's `left`/`right` are its sideways keys, and a `ThirdPerson` character **turns** with them while a `FirstPerson` one **strafes** with them, so one `seat_inputs:` entry is right for every prefab the seat plays. One sentence to remember: *leave a field out to get the scheme's key; write `None` to unbind it; write a key name to replace it.*
+`components.controls` on the prefab picks how a seat's keys are used by this character (`ThirdPerson` by default). **Resolution order for each field: the seat's entry in `seat_inputs:`, then the prefab's scheme, then the engine default.** The scheme changes **no key**: **A/D strafe and Q/E turn in both schemes** (so one `seat_inputs:` entry is right for every prefab the seat plays), and the mouse buttons never change what the keys do. The scheme only picks the `run_mode` default (`ThirdPerson`: `Toggle`, `FirstPerson`: `Hold`), and a first-person camera owns the right stick (see below). Keys are physical key positions (`KeyQ` is the key above `KeyA` on a QWERTY keyboard), so Q/E sit next to the movement keys on an AZERTY keyboard too; only the printed labels differ. One sentence to remember: *leave a field out to get the default; write `None` to unbind it; write a key name to replace it.*
 
 | Field | `ThirdPerson` (default) | `FirstPerson` |
 |-------|-------------------------|---------------|
-| `left` / `right` (turn) | the seat's `left` / `right` (default `"KeyA"` / `"KeyD"`) | unbound (the mouse and stick turn the character). A side keeps a turn key only when the seat writes **both** `left` and `strafe_left` (resp. `right` and `strafe_right`): then `left` turns and `strafe_left` strafes |
-| `strafe_left` / `strafe_right` | unbound | the seat's written `strafe_*`, else its `left` / `right` (default `"KeyA"` / `"KeyD"`) |
-| `strafe_mouse_button` | `"Left"` | `None` (the left mouse button is free for firing) |
+| `strafe_left` / `strafe_right`, `turn_left` / `turn_right` | the same keys in both schemes: `"KeyA"` / `"KeyD"` strafe, `"KeyQ"` / `"KeyE"` turn | the same keys |
 | `run_mode` | `Toggle` | `Hold` |
 | right stick (gamepad) | turns the character | looks: X turns, Y pitches (owned by the `FirstPerson` camera, see below) |
 | everything else | engine defaults | engine defaults |
@@ -2423,10 +2431,10 @@ components: ( tags: ["player"], controls: FirstPerson, /* ... */ ),
 
 // my_game.project.ron: the seat's keys and controller (controller 1 is the default for p1)
 seat_inputs: [(
-  seat: "p1",              // A/D strafe (the defaults of FirstPerson), mouse + right stick look, hold Shift to sprint
+  seat: "p1",              // A/D strafe, Q/E turn (the defaults), mouse + right stick look, hold Shift to sprint
   run_mode: Toggle,        // anything you write beats the scheme
-  strafe_left: "KeyQ",     // ... including the keys: Q and E strafe now, and A and D do nothing
-  strafe_right: "KeyE",    // (to turn with A and D as well, write `left: "KeyA", right: "KeyD"` too: a turn key needs both its own key and a strafe key written)
+  turn_left: None,         // ... including the keys: with no turn keys the mouse and the right stick turn the character
+  turn_right: None,
 )],
 ```
 
@@ -2449,7 +2457,7 @@ Which camera owns the right stick is decided by the **live camera**: while a `Fi
 | `aim_target` | `Option<AimTargetDef>` | `None` | Aim with the crosshair: the player's target follows what the centre of the screen points at (see "Aim targeting" below). Left out, targets are picked with the mouse cursor / the Tab key as before |
 | `transition` | `Option<CameraTransition>` | `None` | Blend when a `SetCameraMode` switches onto this mode |
 
-Look comes from the mouse, the right stick (X turns the player, Y pitches the camera) and the seat's `look_left/right/up/down` keys, all behind the pause gate. Stick and keyboard look are scaled by time; the mouse is not.
+Look comes from the mouse, the right stick (X turns the player, Y pitches the camera) and the seat's `camera_left/right/up/down` keys (Q/E turn the character too), all behind the pause gate. Stick and keyboard look are scaled by time; the mouse is not.
 
 **`capture_cursor` and pointer lock.** With `capture_cursor: true` the first click on the game grabs and hides the mouse (a browser needs that click as a gesture), mouse look only turns the player while the mouse really is captured, and the mouse is released while the game is paused (so the pause menu is clickable) and when the camera leaves first person. After a pause, one click captures it again. In a browser the lock can also be taken away without the game's say-so: pressing **Escape** while the mouse is captured releases it, and the page never sees that key press. The engine then raises the **`cursor.lock_lost`** event (a game event, so a `global_on` rule can react to it) and shows the cursor again; `first_person_starter` maps it to `PauseGame`. The event only exists on the web (the web runner, `ironhold_web`, reports the browser's real lock state; a native build knows its own grab and never loses it that way). With no rule bound to it nothing else happens: the game keeps running with the cursor visible and mouse look off until the next click captures again. The capturing click is always the **left** mouse button, and any left click while unpaused captures, including a click on an in-game HUD button.
 
@@ -2561,11 +2569,11 @@ seat_inputs: [(
 )],
 ```
 
-> **Camera pitch via right-stick-Y reuses `CameraConfig.look_speed`** (the same dial governing keyboard-held `look_up`/`look_down` — see below), so a gamepad-only player's `camera:` block referencing `look_speed` isn't a keyboard-only leftover left in by mistake. A full stick deflection reproduces the keyboard-hold rate; partial deflection scales proportionally.
+> **Camera pitch via right-stick-Y reuses `CameraConfig.look_speed`** (the same dial governing the keyboard-held `camera_up`/`camera_down` — see below), so a gamepad-only player's `camera:` block referencing `look_speed` isn't a keyboard-only leftover left in by mistake. A full stick deflection reproduces the keyboard-hold rate; partial deflection scales proportionally.
 
-> **Standing keyboard/gamepad parity gap: no gamepad camera yaw.** Right-stick-X already drives character turning; reusing it to *also* orbit the camera (full twin-stick free-look) is a deeper control-feel redesign, not attempted here. A keyboard split-screen player can freely yaw their camera (`look_left`/`look_right`); a gamepad player can only pitch. This is a permanent, deliberate limitation until a twin-stick vs. auto-face-on-move redesign is decided from real playtest feedback — not an oversight.
+> **Standing keyboard/gamepad parity gap: no gamepad camera yaw.** Right-stick-X already drives character turning; reusing it to *also* orbit the camera (full twin-stick free-look) is a deeper control-feel redesign, not attempted here. A keyboard split-screen player can freely yaw their camera (`camera_left`/`camera_right`); a gamepad player can only pitch. This is a permanent, deliberate limitation until a twin-stick vs. auto-face-on-move redesign is decided from real playtest feedback — not an oversight.
 
-> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared camera (`screen_layout: Shared(..)`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `look_up`/`look_down` already do today. Not a gamepad-specific gap — switch to `Split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
+> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared camera (`screen_layout: Shared(..)`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `camera_up`/`camera_down` already do today. Not a gamepad-specific gap — switch to `Split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
 
 > **Selection is proximity-based, not a pixel-perfect mesh hit.** Left-clicking selects the `click_selectable` entity whose on-screen position is nearest the cursor (within a fixed radius), resolved from the entity's transform — so thin or animated/skinned characters are easy to click and never "fall through" to the geometry behind them. Clicking with nothing nearby clears the current target. A left click selects and a left drag orbits the camera (under the default `orbit_button: "Either"`); the selection happens on release and only if the cursor barely moved, see [Camera behind the character and `recenter`](#camera-behind-the-character-and-recenter) ("Click versus drag").
 
@@ -2639,7 +2647,7 @@ An unrecognised key string never fires. `ironhold validate` reports it as `inval
 | `character_rotate_button` | `Option<String>` | `Some("Right")` | Mouse button that turns the **character** while held and dragged (the camera turns along with it, so the camera angle relative to the character does not change). Set to `None` to disable. Same accepted values and validation as `orbit_button` above when set. |
 | `initial_pitch` | `f32` | `0.5` | Camera pitch at scene start in radians |
 | `initial_yaw` | `f32` | `0.0` | Camera angle around the character at scene start in radians, **relative to the character's facing** (`0` = directly behind it, `3.14` = in front of it). It is an offset, not a world angle: the camera keeps this angle to the character as the character turns. |
-| `look_speed` | `f32` | `2.0` | Angular rate (radians/sec) for keyboard-held camera look (`InputMap.look_left`/`look_right`/`look_up`/`look_down`) — roughly a full turn every ~3s at the default. A **separate** dial from `orbit_speed`, which is tuned as a mouse-pixel-delta multiplier and would be far too slow if reused as a keyboard-hold rate. Authored per-player, same as every other `CameraConfig` field. |
+| `look_speed` | `f32` | `2.0` | Speed of the `camera_*` keys (`camera_left`/`camera_right`/`camera_up`/`camera_down`) and the right stick, in radians/sec — roughly a full turn every ~3s at the default. A **separate** dial from `orbit_speed`, which is tuned as a mouse-pixel-delta multiplier and would be far too slow if reused as a keyboard-hold rate. Authored per-player, same as every other `CameraConfig` field. |
 | `fov` | `f32` | `45.0` | Field of view in degrees — matches Bevy's own `PerspectiveProjection` default exactly, so omitting this field reproduces the framing every project had before this field existed. Applied once at spawn (see [Unified camera modes](#unified-camera-modes-camera_mode-) above); a `SetCameraMode` switch (v2) with a `transition:` interpolates it smoothly instead — see [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below. Note `Follow`/`Fixed`'s own `fov` default is `60.0`, not `45.0` — a different struct with its own default, not an inconsistency in this one. |
 | `recenter` | `RecenterDef` | off (`when: Never`) | Swing an orbited camera back behind the character. See [Camera behind the character and `recenter`](#camera-behind-the-character-and-recenter) below. |
 | `transition` | `Option<CameraTransition>` | `None` | **v2.** Has **no effect at spawn** — a camera has nothing to blend from on its first frame. Only takes effect later, when `Action::SetCameraMode(mode: "default")` restores this mode and finds a `transition:` authored here to blend with. See [`camera_modes:` registry and `SetCameraMode`](#camera_modes-registry-and-setcameramode-v2-) below for the field's shape (`duration_secs`, `ease: EaseKind`). |
@@ -2652,8 +2660,9 @@ An `Orbit` camera sits at an angle **relative to the character's facing** (`init
 |---|---|
 | No mouse button held | The mouse is free (UI mode); nothing moves. |
 | Hold `character_rotate_button` (default **Right**) and move | Turns the character; the camera turns with it. The angle to the character does not change. |
-| Hold another `orbit_button` button (default `"Either"`, so **Left**) and move | Orbits the camera around the character; the character does **not** turn. Use it to look at the character from all sides. If both this and the rotate button are held, the rotate button wins. Until the key update (Phase C of the camera controls plan), holding Left also makes A/D strafe (`strafe_mouse_button` defaults to Left). |
-| The camera look keys (`look_left`/`look_right`) | Orbit the camera like a left-drag. |
+| Hold another `orbit_button` button (default `"Either"`, so **Left**) and move | Orbits the camera around the character; the character does **not** turn. Use it to look at the character from all sides. If both this and the rotate button are held, the rotate button wins. |
+| A/D and Q/E (`strafe_*`, `turn_*`), whatever mouse button is held | A/D always strafe, Q/E always turn. A mouse button never changes what a key does. |
+| The camera keys (`camera_left`/`camera_right`) | Orbit the camera like a left-drag. |
 | Right stick up/down on a pad | Tilts the camera (right stick left/right turns the character, as before). |
 
 A scene camera with `orbit_button: "None"` and `character_rotate_button: None` (split-screen) keeps its angle to the character and follows the character's turning.
@@ -2680,9 +2689,9 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 >
 > **`character_rotate_button` must also be set to `None` for split-screen — it is a separate switch from `orbit_button`.** `orbit_button: "None"` only disables the camera's own mouse-orbit; `character_rotate_button` (default `Some("Right")`) independently rotates the **character model** on RMB-drag, gated only on the global right-mouse-button state, with the same no-per-viewport-check limitation as `orbit_button`. Missing this on a split-screen prefab means holding RMB and moving the mouse spins **every** split player's character at once, from either viewport — a real bug found live during `camera_modes.md` v1 (all `local_coop_demo` split prefabs were missing this and have been fixed as part of that feature; any *new* split-screen project must set it explicitly).
 
-> **Keyboard camera look for split-screen.** Since split-screen disables *mouse* orbit per camera (immediately above), each player's own `InputMap.look_left`/`look_right`/`look_up`/`look_down` (see the `InputMap` table above) is the per-player alternative — bound to that player's own camera only, independent of every other player's. A worked example, matching `local_coop_demo`'s actual per-scheme bindings (each pair chosen to sit near that scheme's own movement cluster, and disjoint across every scheme so a 4-way grid scene has no key collisions):
+> **Keyboard camera look for split-screen.** Since split-screen disables *mouse* orbit per camera (immediately above), each player's own `InputMap.camera_left`/`camera_right`/`camera_up`/`camera_down` (see the `InputMap` table above) is the per-player alternative — bound to that player's own camera only, independent of every other player's. A worked example, matching `local_coop_demo`'s actual per-scheme bindings (each pair chosen to sit near that scheme's own movement cluster, and disjoint across every scheme so a 4-way grid scene has no key collisions):
 >
-> | Scheme | Movement keys | `look_left` / `look_right` |
+> | Scheme | Movement keys | `camera_left` / `camera_right` |
 > |---|---|---|
 > | WASD | W/A/S/D | `"KeyZ"` / `"KeyX"` |
 > | Arrows | ↑/↓/←/→ | `"Comma"` / `"Period"` |
@@ -2691,9 +2700,9 @@ camera: ( recenter: ( when: Moving, delay_secs: 1.5, speed_deg: 180.0 ) ),
 >
 > ```ron
 > seat_inputs: [
->   (seat: "p1", strafe_mouse_button: None, look_left: "KeyZ", look_right: "KeyX"),
+>   (seat: "p1", camera_left: "KeyZ", camera_right: "KeyX"),
 >   // Pitch is also supported (same mechanism) - bind if wanted:
->   // look_up: "KeyC", look_down: "KeyV",
+>   // camera_up: "KeyC", camera_down: "KeyV",
 > ],
 > ```
 >
@@ -3039,7 +3048,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 
 > **Every player's own `camera` block matters here — not just the first player's.** With `Shared`, only player 1's `camera` fields are used, because there is only one shared camera. With `Split`, each player gets their own real `OrbitCamera` built from their own config, so `offset`, `look_at_offset`, `zoom_speed`, `min_radius`/`max_radius`, `orbit_button`, etc. must be set on **every** player's `camera` block.
 
-> **Disabling manual mouse camera control.** A single shared mouse would otherwise orbit/zoom every split-screen player's camera identically, which looks wrong. Split-screen scenes should set `orbit_button: "None"` (see the `CameraConfig` table above), `zoom_speed: 0.0` and `character_rotate_button: None` on **every** player's `camera` block, giving each player a fixed-angle camera at their configured offset with no mouse control — each player can still independently turn their own camera via keyboard (`InputMap.look_left`/etc.), see the "Keyboard camera look" note above.
+> **Disabling manual mouse camera control.** A single shared mouse would otherwise orbit/zoom every split-screen player's camera identically, which looks wrong. Split-screen scenes should set `orbit_button: "None"` (see the `CameraConfig` table above), `zoom_speed: 0.0` and `character_rotate_button: None` on **every** player's `camera` block, giving each player a fixed-angle camera at their configured offset with no mouse control — each player can still independently turn their own camera via keyboard (the seat's `camera_left`/etc. keys), see the "Keyboard camera look" note above.
 
 **Example** — two-player scene with a vertical split, both cameras fixed (no manual mouse control):
 
@@ -3173,7 +3182,7 @@ Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `
 
 > **All three cameras exist for the whole scene.** Dynamic mode does not spawn or despawn cameras as the view merges/splits — the shared camera and both per-player cameras are created once, up front, and the engine simply toggles which ones are active. This avoids any pop or snap when switching: the inactive cameras keep tracking their targets in the background the entire time.
 
-> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
+> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — the seat's `camera_left`/etc. keys still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
 
 **Example** — two-player scene that starts merged and splits once the players are more than 10 m apart, merging back under 6 m:
 
@@ -3225,7 +3234,7 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 
 > **More than `MAX_SPLIT_PLAYERS` (4) players spawn cameraless.** Consistent with the existing (pre-`Grid`) behavior when a 3rd player exists in a `Vertical`/`Horizontal` scene — extra players beyond the cap simply don't get a `SplitViewportSlot` camera, they still spawn and can still move, just without their own rendered view.
 
-> **Every player's own `camera` block matters**, same as fixed-orientation `Split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (`InputMap.look_left`/etc., see "Keyboard camera look" above).
+> **Every player's own `camera` block matters**, same as fixed-orientation `Split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (the seat's `camera_left`/etc. keys, see "Keyboard camera look" above).
 
 **Example** — 4-player scene with a grid split, all 4 cameras fixed (no manual mouse control):
 

@@ -4394,13 +4394,14 @@ fn test_seat_entry_empty_defaults_to_wasd_space() {
     let inputs = InputMap::resolve(Some(&seat_entry(r#"(seat: "p1")"#)), ControlScheme::ThirdPerson, 0);
     assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
     assert_eq!(inputs.backward.as_deref(), Some("KeyS"));
-    assert_eq!(inputs.left.as_deref(), Some("KeyA"));
-    assert_eq!(inputs.right.as_deref(), Some("KeyD"));
+    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyA"));
+    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"));
+    assert_eq!(inputs.turn_left.as_deref(), Some("KeyQ"));
+    assert_eq!(inputs.turn_right.as_deref(), Some("KeyE"));
     assert_eq!(inputs.jump.as_deref(), Some("Space"));
     assert_eq!(inputs.run.as_deref(), Some("ShiftLeft"));
     assert_eq!(inputs.interact.as_deref(), Some("KeyF"));
     assert_eq!(inputs.target_next.as_deref(), Some("Tab"));
-    assert_eq!(inputs.strafe_left, None);
     assert_eq!(inputs.gamepad_index, Some(0), "a seat that writes no `gamepad:` reads the controller with its own number");
 }
 
@@ -4419,18 +4420,17 @@ fn test_input_map_default_impl_matches_a_seat_with_no_entry_except_the_controlle
     let from_entry = InputMap::resolve(None, ControlScheme::ThirdPerson, 0);
     let from_default = InputMap::default();
     assert_eq!(from_entry.forward, from_default.forward);
-    assert_eq!(from_entry.left, from_default.left);
+    assert_eq!((&from_entry.strafe_left, &from_entry.turn_left), (&from_default.strafe_left, &from_default.turn_left));
     assert_eq!(from_entry.jump, from_default.jump);
     assert_eq!(from_entry.run, from_default.run);
     assert_eq!(from_entry.interact, from_default.interact);
-    assert_eq!(from_entry.strafe_mouse_button, from_default.strafe_mouse_button);
     assert_eq!(from_entry.target_next, from_default.target_next);
     assert_eq!(from_entry.gamepad_jump, from_default.gamepad_jump);
     assert_eq!(from_entry.gamepad_run, from_default.gamepad_run);
     assert_eq!(from_entry.gamepad_interact, from_default.gamepad_interact);
     assert_eq!(from_entry.gamepad_target_next, from_default.gamepad_target_next);
     assert_eq!(from_entry.gamepad_deadzone, from_default.gamepad_deadzone);
-    assert_eq!(from_entry.look_left, from_default.look_left);
+    assert_eq!(from_entry.camera_left, from_default.camera_left);
     assert_eq!(from_entry.run_mode, from_default.run_mode);
     // The one difference, on purpose: `default()` is "engine keys, no controller"; a runtime seat seeds its own controller.
     assert_eq!(from_default.gamepad_index, None);
@@ -4439,22 +4439,23 @@ fn test_input_map_default_impl_matches_a_seat_with_no_entry_except_the_controlle
 
 #[test]
 fn test_seat_entry_explicit_keys_override_defaults() {
-    let entry = seat_entry(r#"(seat: "p2", forward: "ArrowUp", jump: "Enter", target_next: "KeyM", look_left: "Comma")"#);
+    let entry = seat_entry(r#"(seat: "p2", forward: "ArrowUp", jump: "Enter", target_next: "KeyM", camera_left: "Comma")"#);
     let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 1);
     assert_eq!(inputs.forward.as_deref(), Some("ArrowUp"));
     assert_eq!(inputs.jump.as_deref(), Some("Enter"));
     assert_eq!(inputs.target_next.as_deref(), Some("KeyM"));
-    assert_eq!(inputs.look_left.as_deref(), Some("Comma"));
+    assert_eq!(inputs.camera_left.as_deref(), Some("Comma"));
     assert_eq!(inputs.backward.as_deref(), Some("KeyS"), "left out: the engine default");
 }
 
 #[test]
-fn test_seat_entry_none_unbinds_and_authored_strafe_binds() {
-    let entry = seat_entry(r#"(seat: "p1", forward: None, left: "ArrowLeft", strafe_left: "KeyQ")"#);
+fn test_seat_entry_none_unbinds_and_authored_turn_and_strafe_bind() {
+    let entry = seat_entry(r#"(seat: "p1", forward: None, turn_left: "ArrowLeft", strafe_left: "KeyZ")"#);
     let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 0);
     assert_eq!(inputs.forward, None, "a written None unbinds");
-    assert_eq!(inputs.left.as_deref(), Some("ArrowLeft"));
-    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyQ"));
+    assert_eq!(inputs.turn_left.as_deref(), Some("ArrowLeft"));
+    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyZ"));
+    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"), "left out: the engine default");
 }
 
 // ── `controls:` schemes: seat's entry > scheme > engine default (first_person_starter.md) ──
@@ -4470,10 +4471,10 @@ fn test_controls_first_person_supplies_its_defaults() {
     assert_eq!(inputs.controls, ControlScheme::FirstPerson);
     assert_eq!(inputs.strafe_left.as_deref(), Some("KeyA"));
     assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"));
-    assert_eq!((inputs.left.clone(), inputs.right.clone()), (None, None), "no turn keys");
-    assert_eq!(inputs.strafe_mouse_button, None, "the mouse buttons are free for firing");
+    assert_eq!((inputs.turn_left.as_deref(), inputs.turn_right.as_deref()), (Some("KeyQ"), Some("KeyE")), "Q/E turn in first person too");
     assert_eq!(inputs.run_mode, RunMode::Hold);
-    assert_eq!(binding_source(&inputs, "strafe_left"), BindingSource::Scheme(ControlScheme::FirstPerson));
+    assert_eq!(binding_source(&inputs, "run_mode"), BindingSource::Scheme(ControlScheme::FirstPerson));
+    assert_eq!(binding_source(&inputs, "strafe_left"), BindingSource::Default, "the scheme supplies no key");
     assert_eq!(binding_source(&inputs, "forward"), BindingSource::Default);
 }
 
@@ -4481,21 +4482,19 @@ fn test_controls_first_person_supplies_its_defaults() {
 fn test_controls_third_person_is_exactly_the_engine_default() {
     let explicit = InputMap::resolve(Some(&seat_entry(r#"(seat: "p1")"#)), ControlScheme::ThirdPerson, 0);
     let none = InputMap::resolve(None, ControlScheme::ThirdPerson, 0);
-    for (a, b) in [(&explicit.forward, &none.forward), (&explicit.left, &none.left), (&explicit.strafe_left, &none.strafe_left)] {
+    for (a, b) in [(&explicit.forward, &none.forward), (&explicit.turn_left, &none.turn_left), (&explicit.strafe_left, &none.strafe_left)] {
         assert_eq!(a, b);
     }
     assert_eq!(explicit.run_mode, none.run_mode);
-    assert_eq!(explicit.strafe_mouse_button, none.strafe_mouse_button);
 }
 
 #[test]
 fn test_controls_authored_fields_beat_the_scheme() {
     use ironhold_core::schema::player::{BindingSource, RunMode};
-    let entry = seat_entry(r#"(seat: "p1", strafe_left: "KeyQ", strafe_mouse_button: "Right", run_mode: Toggle)"#);
+    let entry = seat_entry(r#"(seat: "p1", strafe_left: "KeyZ", run_mode: Toggle)"#);
     let inputs = InputMap::resolve(Some(&entry), ControlScheme::FirstPerson, 0);
-    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyQ"));
-    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"), "left out: the scheme's key");
-    assert_eq!(inputs.strafe_mouse_button.as_deref(), Some("Right"));
+    assert_eq!(inputs.strafe_left.as_deref(), Some("KeyZ"));
+    assert_eq!(inputs.strafe_right.as_deref(), Some("KeyD"), "left out: the engine default");
     assert_eq!(inputs.run_mode, RunMode::Toggle);
     assert_eq!(binding_source(&inputs, "strafe_left"), BindingSource::Authored);
 }

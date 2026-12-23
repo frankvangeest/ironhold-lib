@@ -26,11 +26,11 @@ The same attribute is on every FSM container an `Action` lives in (`StateMachine
 
 `InputMap` is never written in RON: `InputMap::resolve(seat_entry, controls, seat_index)` builds it from the seat's `seat_inputs:` entry
 (`SeatInputsDef`, the project file), the prefab's `components.controls` scheme and the engine defaults. Layered fields (`forward` ...
-`target_next`, `strafe_mouse_button`) are three-state in `SeatInputsDef` (`Option<Option<String>>`, parsed by `deserialize_with = "written"`,
+`target_next`; `camera_*` are plain `Option<String>`) are three-state in `SeatInputsDef` (`Option<Option<String>>`, parsed by `deserialize_with = "written"`,
 which runs only when the field is present), because under `implicit_some` a plain `Option<String>` cannot tell an omitted field from a written
 `None`; resolution is **the seat's entry, then the scheme (`controls`), then the engine default**, and a per-field source is kept in
-`InputMap.sources` for `ironhold query bindings`. The scheme remaps roles, not keys (a seat's `left`/`right` turn a `ThirdPerson` character and
-strafe a `FirstPerson` one; see `resolve`). `gamepad:` is `Option<Option<GamepadNumber>>` (1-based, `0` is a parse error, absent = the seat's own
+`InputMap.sources` for `ironhold query bindings`. The scheme changes no key (A/D = `strafe_*`, Q/E = `turn_*` in both schemes; it only picks `run_mode`). Read a key
+through the typed `InputMap::key(KeyRole)` (an exhaustive match: a new role without a field does not compile), never a name string. `gamepad:` is `Option<Option<GamepadNumber>>` (1-based, `0` is a parse error, absent = the seat's own
 number, `None` = keyboard only) and resolves to the 0-based `InputMap.gamepad_index`. **`InputMap::default()` is "engine keys, no controller"**;
 a runtime player and every CLI "effective inputs" computation go through `resolve`, never through `default()`. `target_range` is not on `InputMap`:
 it is `components.target_range` on the prefab, forwarded as the `TargetRange` component. `seat_player` (`scene_manager/seat_inputs.rs`) is the one

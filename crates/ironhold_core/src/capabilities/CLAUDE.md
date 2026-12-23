@@ -312,10 +312,10 @@ in `SimInput`), because the left button also orbits.
 <!-- b:1359 -->
 ## Keyboard camera look
 
-`orbit_button: "None"` disables only mouse orbit. Each player's `InputMap.look_left/right/up/down` are pre-resolved at
-spawn onto `OrbitState` and applied in `camera_orbit_system` independent of the mouse gate; `CameraConfig.look_speed`
-(rad/s, default 2.0) is the rate, deliberately not `orbit_speed` (a mouse-pixel multiplier). Pitch direction is pinned
-to the mouse convention (`look_up` raises `pitch` toward `max_pitch`) by a regression test. `Party` has no equivalent
+`orbit_button: "None"` disables only mouse orbit. Each player's `InputMap.camera_left/right/up/down` (renamed from `look_*`) are
+pre-resolved at spawn onto `OrbitState.camera_*_key` and applied in `camera_orbit_system` independent of the mouse gate; `CameraConfig.look_speed`
+(rad/s, default 2.0) is the rate of the `camera_*` keys and the right stick, deliberately not `orbit_speed` (a mouse-pixel multiplier). Pitch direction is pinned
+to the mouse convention (`camera_up` raises `pitch` toward `max_pitch`) by a regression test. `Party` has no equivalent
 (no single owner).
 
 <!-- b:1374 -->

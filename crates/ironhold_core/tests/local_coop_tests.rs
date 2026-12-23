@@ -40,12 +40,12 @@ use bevy::input::gamepad::{GamepadButton, GamepadAxis};
 fn test_input_map() -> InputMap {
     InputMap {
         forward: Some("KeyW".to_string()), backward: Some("KeyS".to_string()),
-        left: Some("KeyA".to_string()), right: Some("KeyD".to_string()),
+        turn_left: Some("KeyA".to_string()), turn_right: Some("KeyD".to_string()),
         strafe_left: None, strafe_right: None,
         jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
-        interact: Some("KeyF".to_string()), strafe_mouse_button: None,
+        interact: Some("KeyF".to_string()), 
         target_next: Some("Tab".to_string()),
-        gamepad_index: None, look_left: None, look_right: None, look_up: None, look_down: None,
+        gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
         gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
         gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
         gamepad_deadzone: 0.15, ..InputMap::default()
@@ -3063,10 +3063,10 @@ fn test_orbit_state() -> ironhold_core::capabilities::camera::OrbitState {
         orbit_rmb: false,
         character_rotate_lmb: false,
         character_rotate_rmb: false,
-        look_left_key: None,
-        look_right_key: None,
-        look_up_key: None,
-        look_down_key: None,
+        camera_left_key: None,
+        camera_right_key: None,
+        camera_up_key: None,
+        camera_down_key: None,
         look_speed: 2.0,
         gamepad_deadzone: 0.15,
         recenter: Default::default(),
@@ -4992,9 +4992,9 @@ fn test_gamepad_target_next_advances_targeting_independently_in_two_player_scene
 }
 
 /// `gamepad_controller_input.md`: right-stick-Y camera pitch moves in the same direction as the
-/// keyboard `look_up` key — pushing the stick up (positive `RightStickY`, matching this
+/// keyboard `camera_up` key — pushing the stick up (positive `RightStickY`, matching this
 /// codebase's existing `LeftStickY`-drives-forward-movement convention) increases pitch toward
-/// `max_pitch`, exactly like `look_up`. Direction-asserting, not just clamp-asserting, per
+/// `max_pitch`, exactly like `camera_up`. Direction-asserting, not just clamp-asserting, per
 /// `per_player_camera_look_controls.md`'s established test pattern.
 #[test]
 fn test_gamepad_right_stick_y_increases_pitch_same_direction_as_look_up() {
@@ -5023,7 +5023,7 @@ fn test_gamepad_right_stick_y_increases_pitch_same_direction_as_look_up() {
     let pitch_before = get_orbit(&app, camera).pitch;
 
     set_gamepad_axis(&mut app, gamepad, GamepadAxis::RightStickY, 1.0);
-    // Large deterministic delta, same rationale as the keyboard look_up test above — a real
+    // Large deterministic delta, same rationale as the keyboard camera_up test above — a real
     // wall-clock tick between two rapid successive app.update() calls could be near-zero.
     app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(1));
     app.update();
@@ -5032,7 +5032,7 @@ fn test_gamepad_right_stick_y_increases_pitch_same_direction_as_look_up() {
     assert!(
         pitch_after > pitch_before,
         "pushing right-stick-Y up (positive value) must increase pitch, same direction as the \
-         keyboard look_up key — got {} -> {}", pitch_before, pitch_after
+         keyboard camera_up key — got {} -> {}", pitch_before, pitch_after
     );
 }
 
@@ -7032,7 +7032,7 @@ fn test_player_stat_widget_duplicates_ranks_when_scene_is_split_screen() {
 use ironhold_core::capabilities::camera::camera_orbit_system;
 
 #[test]
-fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
+fn test_keyboard_camera_left_rotates_only_the_bound_camera_not_a_sibling() {
     let mut app = setup_test_app();
     app.update();
 
@@ -7041,7 +7041,7 @@ fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
 
     let cam_with_look = app.world_mut().spawn((
         Transform::IDENTITY,
-        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { look_left_key: Some(KeyCode::KeyZ), ..test_orbit_state() }),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { camera_left_key: Some(KeyCode::KeyZ), ..test_orbit_state() }),
         OrbitCameraMode,
         CameraTargets(vec![p0]),
     )).id();
@@ -7049,7 +7049,7 @@ fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
     // (every scheme's look keys are distinct), a stronger proof than an unbound sibling would be.
     let cam_without_look = app.world_mut().spawn((
         Transform::IDENTITY,
-        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { look_left_key: Some(KeyCode::Comma), ..test_orbit_state() }),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { camera_left_key: Some(KeyCode::Comma), ..test_orbit_state() }),
         OrbitCameraMode,
         CameraTargets(vec![p1]),
     )).id();
@@ -7068,24 +7068,24 @@ fn test_keyboard_look_left_rotates_only_the_bound_camera_not_a_sibling() {
     let yaw_without_look = get_orbit(&app, cam_without_look).yaw_offset;
     assert!(
         yaw_with_look > 0.0,
-        "look_left held should increase yaw over several ticks, got {yaw_with_look}"
+        "camera_left held should increase yaw over several ticks, got {yaw_with_look}"
     );
     assert_eq!(
         yaw_without_look, 0.0,
-        "a camera bound to a DIFFERENT look_left key (Comma) must be completely unaffected by \
+        "a camera bound to a DIFFERENT camera_left key (Comma) must be completely unaffected by \
          another player's KeyZ press — per-player independence is the whole point of this feature"
     );
 }
 
 #[test]
-fn test_keyboard_look_right_decreases_yaw() {
+fn test_keyboard_camera_right_decreases_yaw() {
     let mut app = setup_test_app();
     app.update();
 
     let p0 = app.world_mut().spawn((test_character_controller(), Transform::IDENTITY)).id();
     let cam = app.world_mut().spawn((
         Transform::IDENTITY,
-        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { look_right_key: Some(KeyCode::KeyX), ..test_orbit_state() }),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { camera_right_key: Some(KeyCode::KeyX), ..test_orbit_state() }),
         OrbitCameraMode,
         CameraTargets(vec![p0]),
     )).id();
@@ -7097,18 +7097,18 @@ fn test_keyboard_look_right_decreases_yaw() {
     }
 
     let yaw = get_orbit(&app, cam).yaw_offset;
-    assert!(yaw < 0.0, "look_right held should decrease yaw, got {yaw}");
+    assert!(yaw < 0.0, "camera_right held should decrease yaw, got {yaw}");
 }
 
 #[test]
-fn test_keyboard_look_up_increases_pitch_toward_max_and_clamps() {
+fn test_keyboard_camera_up_increases_pitch_toward_max_and_clamps() {
     let mut app = setup_test_app();
     app.update();
 
     let p0 = app.world_mut().spawn((test_character_controller(), Transform::IDENTITY)).id();
     let cam = app.world_mut().spawn((
         Transform::IDENTITY,
-        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { look_up_key: Some(KeyCode::KeyC), pitch: 0.5, ..test_orbit_state() }),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { camera_up_key: Some(KeyCode::KeyC), pitch: 0.5, ..test_orbit_state() }),
         OrbitCameraMode,
         CameraTargets(vec![p0]),
     )).id();
@@ -7122,24 +7122,24 @@ fn test_keyboard_look_up_increases_pitch_toward_max_and_clamps() {
     let orbit = get_orbit(&app, cam);
     assert!(
         orbit.pitch > 0.5,
-        "look_up held should increase pitch toward max_pitch (matching this codebase's mouse \
+        "camera_up held should increase pitch toward max_pitch (matching this codebase's mouse \
          convention, not a literal 'up = sky' reading), got {}", orbit.pitch
     );
     assert!(
         (orbit.pitch - orbit.max_pitch).abs() < 0.001,
-        "sustained look_up hold must clamp at max_pitch (0.9), got {}", orbit.pitch
+        "sustained camera_up hold must clamp at max_pitch (0.9), got {}", orbit.pitch
     );
 }
 
 #[test]
-fn test_keyboard_look_down_decreases_pitch_toward_min_and_clamps() {
+fn test_keyboard_camera_down_decreases_pitch_toward_min_and_clamps() {
     let mut app = setup_test_app();
     app.update();
 
     let p0 = app.world_mut().spawn((test_character_controller(), Transform::IDENTITY)).id();
     let cam = app.world_mut().spawn((
         Transform::IDENTITY,
-        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { look_down_key: Some(KeyCode::KeyV), pitch: 0.5, ..test_orbit_state() }),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState { camera_down_key: Some(KeyCode::KeyV), pitch: 0.5, ..test_orbit_state() }),
         OrbitCameraMode,
         CameraTargets(vec![p0]),
     )).id();
@@ -7149,16 +7149,16 @@ fn test_keyboard_look_down_decreases_pitch_toward_min_and_clamps() {
     app.world_mut().run_system_once(camera_orbit_system).unwrap();
 
     let orbit = get_orbit(&app, cam);
-    assert!(orbit.pitch < 0.5, "look_down held should decrease pitch, got {}", orbit.pitch);
+    assert!(orbit.pitch < 0.5, "camera_down held should decrease pitch, got {}", orbit.pitch);
     assert!(
         (orbit.pitch - orbit.min_pitch).abs() < 0.001,
-        "sustained look_down hold must clamp at min_pitch (0.1), got {}", orbit.pitch
+        "sustained camera_down hold must clamp at min_pitch (0.1), got {}", orbit.pitch
     );
 }
 
 #[test]
-fn test_no_look_keys_bound_is_unaffected_by_keyboard_input_regression() {
-    // Regression: an OrbitCamera with every look_*_key at None (today's default for every
+fn test_no_camera_keys_bound_is_unaffected_by_keyboard_input_regression() {
+    // Regression: an OrbitCamera with every camera_*_key at None (today's default for every
     // existing scene) must not react to ANY keyboard input at all, matching pre-feature behavior
     // exactly — this is the byte-for-byte backward-compatibility guarantee the plan requires.
     let mut app = setup_test_app();
@@ -7190,8 +7190,8 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
     // Debug-detective finding: every existing test constructs `OrbitCamera` directly with the
     // look fields already populated, so the RON-string -> component-field resolution at the
     // actual spawn site (`entity_spawner.rs::spawn_orbit_camera_for_player`, the split-screen
-    // path) was never exercised — a mis-wire there (e.g. `look_left` resolving into
-    // `look_right_key`) would compile and pass every other test. This drives a real scene load
+    // path) was never exercised — a mis-wire there (e.g. `camera_left` resolving into
+    // `camera_right_key`) would compile and pass every other test. This drives a real scene load
     // through that exact call site instead of spawning a bare component.
     let mut app = setup_test_app();
     app.update();
@@ -7208,7 +7208,7 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
     let mut p1_camera = base_camera_config();
     p1_camera.look_speed = 3.5;
     // Seat p1's keys come from the project's `seat_inputs:` (the `SeatInputs` resource), not from the prefab.
-    insert_seat_inputs(&mut app, r#"(seat: "p1", look_left: "KeyZ", look_up: "KeyC")"#);
+    insert_seat_inputs(&mut app, r#"(seat: "p1", camera_left: "KeyZ", camera_up: "KeyC")"#);
 
     app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
         prefabs: std::collections::BTreeMap::from([
@@ -7239,38 +7239,38 @@ fn test_scene_load_resolves_look_keys_and_look_speed_onto_spawned_split_orbit_ca
 
     // ActiveCameraMode doesn't derive Clone, so snapshot just the fields this test needs.
     struct LookSnapshot {
-        look_left_key: Option<KeyCode>,
-        look_right_key: Option<KeyCode>,
-        look_up_key: Option<KeyCode>,
-        look_down_key: Option<KeyCode>,
+        camera_left_key: Option<KeyCode>,
+        camera_right_key: Option<KeyCode>,
+        camera_up_key: Option<KeyCode>,
+        camera_down_key: Option<KeyCode>,
         look_speed: f32,
     }
     let mut q = app.world_mut().query::<&ActiveCameraMode>();
     let cams: Vec<LookSnapshot> = q.iter(app.world()).filter_map(|mode| {
         let ActiveCameraMode::Orbit(c) = mode else { return None };
         Some(LookSnapshot {
-            look_left_key: c.look_left_key, look_right_key: c.look_right_key,
-            look_up_key: c.look_up_key, look_down_key: c.look_down_key, look_speed: c.look_speed,
+            camera_left_key: c.camera_left_key, camera_right_key: c.camera_right_key,
+            camera_up_key: c.camera_up_key, camera_down_key: c.camera_down_key, look_speed: c.look_speed,
         })
     }).collect();
     assert_eq!(cams.len(), 2, "split-screen scene must spawn one Orbit-mode camera per player");
 
-    let p1_cam = cams.iter().find(|c| c.look_left_key == Some(KeyCode::KeyZ))
-        .expect("player 1's camera (the one with a custom look_left) must exist among the spawned cameras");
-    assert_eq!(p1_cam.look_left_key, Some(KeyCode::KeyZ), "look_left \"KeyZ\" must resolve onto look_left_key");
-    assert_eq!(p1_cam.look_up_key, Some(KeyCode::KeyC), "look_up \"KeyC\" must resolve onto look_up_key");
-    assert_eq!(p1_cam.look_right_key, None, "an unauthored look_right must resolve to None, not leak KeyZ");
-    assert_eq!(p1_cam.look_down_key, None, "an unauthored look_down must resolve to None");
+    let p1_cam = cams.iter().find(|c| c.camera_left_key == Some(KeyCode::KeyZ))
+        .expect("player 1's camera (the one with a custom camera_left) must exist among the spawned cameras");
+    assert_eq!(p1_cam.camera_left_key, Some(KeyCode::KeyZ), "camera_left \"KeyZ\" must resolve onto camera_left_key");
+    assert_eq!(p1_cam.camera_up_key, Some(KeyCode::KeyC), "camera_up \"KeyC\" must resolve onto camera_up_key");
+    assert_eq!(p1_cam.camera_right_key, None, "an unauthored camera_right must resolve to None, not leak KeyZ");
+    assert_eq!(p1_cam.camera_down_key, None, "an unauthored camera_down must resolve to None");
     assert!(
         (p1_cam.look_speed - 3.5).abs() < 0.001,
         "CameraConfig.look_speed (3.5) must resolve onto OrbitCamera.look_speed, got {}", p1_cam.look_speed
     );
 
-    let p2_cam = cams.iter().find(|c| c.look_left_key.is_none() && (c.look_speed - 2.0).abs() < 0.001)
+    let p2_cam = cams.iter().find(|c| c.camera_left_key.is_none() && (c.look_speed - 2.0).abs() < 0.001)
         .expect("player 2's camera (no inputs authored, default look_speed) must exist");
-    assert_eq!(p2_cam.look_right_key, None);
-    assert_eq!(p2_cam.look_up_key, None);
-    assert_eq!(p2_cam.look_down_key, None);
+    assert_eq!(p2_cam.camera_right_key, None);
+    assert_eq!(p2_cam.camera_up_key, None);
+    assert_eq!(p2_cam.camera_down_key, None);
 }
 
 #[test]

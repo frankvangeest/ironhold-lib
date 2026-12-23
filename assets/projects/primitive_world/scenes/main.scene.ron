@@ -621,17 +621,23 @@
       position: (16.0, 154.0),
       size: (220.0, 32.0),
     )),
-    // Camera controls hint (third_person_camera_controls, Phase A). Plain ASCII only (the UI font has no other glyphs).
+    // Controls hint (third_person_camera_controls). Plain ASCII only (the UI font has no other glyphs).
     Label((
       id: "camera_hint_1",
-      text: "Left-drag: look around. Right-drag: steer.",
+      text: "A/D strafe, Q/E turn.",
       position: (16.0, 226.0),
       size: (700.0, 32.0),
     )),
     Label((
       id: "camera_hint_2",
-      text: "Camera swings back behind you when you walk.",
+      text: "Left-drag: look around. Right-drag: steer.",
       position: (16.0, 260.0),
+      size: (700.0, 32.0),
+    )),
+    Label((
+      id: "camera_hint_3",
+      text: "Camera swings back behind you when you walk.",
+      position: (16.0, 294.0),
       size: (700.0, 32.0),
     )),
     // Active buff/debuff display — updated by shrine interaction and modifier expiry events.

@@ -21,14 +21,14 @@
             id: "bar_p1",
             seat: "p1",
             slots: [
-                (key: "KeyQ", do_actions: [Log("x")]),
+                (key: "KeyV", do_actions: [Log("x")]),
             ],
         )),
         ActionBar((
             id: "bar_p2",
             seat: "p2",
             slots: [
-                (key: "KeyE", do_actions: [Log("x")]),
+                (key: "KeyB", do_actions: [Log("x")]),
             ],
         )),
     ],

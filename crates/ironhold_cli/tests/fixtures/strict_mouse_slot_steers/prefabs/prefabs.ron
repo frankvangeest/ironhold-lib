@@ -1,0 +1,13 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "test_player": (
+            kind: Primitive,
+            shape: Capsule3d,
+            components: (
+                tags: ["player"],
+                // No camera block: the default Orbit camera, whose character_rotate_button is Right.
+            ),
+        ),
+    },
+)

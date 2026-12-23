@@ -46,8 +46,8 @@
                         require_line_of_sight: true,
                     ),
                 )),
-                // The control scheme is the character's trait: A/D strafe, no turn keys. The keys and the controller are the seat's: see
-                // `seat_inputs:` in first_person_starter.project.ron.
+                // The control scheme is the character's trait: here it only makes Shift hold-to-sprint (A/D strafe and Q/E turn in every
+                // scheme). The keys and the controller are the seat's: see `seat_inputs:` in first_person_starter.project.ron.
                 controls: FirstPerson,
             ),
         ),

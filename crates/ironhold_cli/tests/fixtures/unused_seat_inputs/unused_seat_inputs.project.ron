@@ -4,7 +4,7 @@
     prefab_catalog: "prefabs/prefabs.ron",
     seat_inputs: [
         (seat: "p1", target_next: "KeyT"),
-        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", look_left: "Comma", look_right: "Period"),
-        (seat: "p3", forward: "KeyI", backward: "KeyK", left: "KeyJ", right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon"),
+        (seat: "p2", strafe_left: None, strafe_right: None, forward: "ArrowUp", backward: "ArrowDown", turn_left: "ArrowLeft", turn_right: "ArrowRight", jump: "Enter", run: "ShiftRight", target_next: "KeyM", camera_left: "Comma", camera_right: "Period"),
+        (seat: "p3", strafe_left: None, strafe_right: None, forward: "KeyI", backward: "KeyK", turn_left: "KeyJ", turn_right: "KeyL", jump: "KeyU", run: "KeyO", target_next: "Semicolon"),
     ],
 )

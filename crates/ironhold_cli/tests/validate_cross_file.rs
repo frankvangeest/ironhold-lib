@@ -859,7 +859,7 @@ fn an_action_bar_without_a_seat_in_a_two_player_scene_is_a_strict_warning() {
     assert_eq!(code, 0, "{stdout}");
     let (code, stdout) = validate_strict("action_bar_without_seat");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("action_bar_without_seat") && stdout.contains("shared_bar"), "{stdout}");
+    assert!(stdout.contains("ActionBar \"shared_bar\" has no seat in a scene with 2 players, so it belongs to p1"), "{stdout}");
 }
 
 /// `player_stat_widgets.md` Part C: a `stat_label`/`world_stat_bar` keyed `"{self}.<stat>"` with
@@ -2695,7 +2695,7 @@ fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
     let (code, stdout) = validate_strict("join_key_collides_with_seat");
     assert_eq!(code, 1, "{stdout}");
     assert!(
-        stdout.contains("key KeyJ runs JoinPlayer in scene \"main\" and is also a key of seat p3 (left)")
+        stdout.contains("key KeyJ runs JoinPlayer in scene \"main\" and is also a key of seat p3 (turn_left)")
             && stdout.contains("pressing it moves p3's player and joins again"),
         "{stdout}"
     );
@@ -2707,7 +2707,7 @@ fn the_join_key_colliding_with_a_joining_seats_key_is_a_strict_warning() {
     // A per-seat join is exact: JoinPlayerBySeat("p3") on the key seat p3 uses collides; the same rule on a key only seat p4 uses does not name a join.
     let (code, stdout) = validate_strict("join_key_by_seat_collides");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("key KeyJ runs JoinPlayerBySeat(\"p3\") in scene \"main\" and is also a key of seat p3 (left)"), "{stdout}");
+    assert!(stdout.contains("key KeyJ runs JoinPlayerBySeat(\"p3\") in scene \"main\" and is also a key of seat p3 (turn_left)"), "{stdout}");
     let (code, stdout) = validate_strict("join_key_by_seat_other_seat");
     assert_eq!(code, 1, "the key still moves seat p4: a plain key collision:\n{stdout}");
     assert!(!stdout.contains("runs JoinPlayerBySeat"), "the join key is p3's, seat p4's key is not a join collision:\n{stdout}");
@@ -2740,20 +2740,11 @@ fn seat_inputs_parse_errors_carry_their_text_and_hint() {
 
 // ── S1b-1b review fixes: Decisions 6-8, target_range, the query from the seats a project uses ─────────────────────────────
 
-/// Decision 8: two seats of one scene that keep the default left-mouse strafe button (`seats_share_strafe_mouse_button`, strict). The passing twin writes
-/// `strafe_mouse_button: None`.
+/// Two seats that each write their own keys are clean under `--strict` (the `seats_share_strafe_mouse_button` check went with `strafe_mouse_button`).
 #[test]
-fn two_seats_on_the_default_strafe_mouse_button_are_a_strict_warning() {
-    let (code, stdout) = validate("seats_share_strafe_mouse_button");
-    assert_eq!(code, 0, "{stdout}");
-    let (code, stdout) = validate_strict("seats_share_strafe_mouse_button");
-    assert_eq!(code, 1, "{stdout}");
-    assert!(
-        stdout.contains("seats p1 and p2 both strafe with the left mouse button in scene \"main\" (neither writes strafe_mouse_button, so both use the default); one click puts both players into strafe mode. Write strafe_mouse_button: None in the seat_inputs entry of seat p2."),
-        "{stdout}"
-    );
+fn two_seats_with_their_own_keys_are_strict_clean() {
     let (code, stdout) = validate_strict("seat_inputs_two_seats_valid");
-    assert_eq!(code, 0, "writing None on both seats is clean:\n{stdout}");
+    assert_eq!(code, 0, "{stdout}");
 }
 
 /// Decision 7: a scene with join slots whose placed seats keep the default controller (`join_scene_seat_seeds_pad`, strict). Writing `gamepad:` silences it.
@@ -2900,7 +2891,7 @@ fn none_unbind_and_strafe_keys_are_clean_even_strict() {
 {stdout}");
 }
 
-/// `--strict`: `left`/`strafe_left` on one key (turn and strafe at once), an empty-string binding,
+/// `--strict`: `turn_left`/`strafe_left` on one key (turn and strafe at once), an empty-string binding,
 /// and a movement key that is also an action-bar slot key (`KeyE`) in a scene using that player.
 #[test]
 fn strict_input_map_binding_warnings() {
@@ -2908,8 +2899,8 @@ fn strict_input_map_binding_warnings() {
     assert_eq!(code, 1, "expected exit 1 (strict warnings), got {code}:
 {stdout}");
     assert!(
-        stdout.contains("seat p1: left and strafe_left are both bound to \"ArrowLeft\" -- one key press triggers both actions"),
-        "expected the duplicate left/strafe_left warning:
+        stdout.contains("seat p1: strafe_left and turn_left are both bound to \"ArrowLeft\" -- one key press triggers both actions"),
+        "expected the duplicate turn_left/strafe_left warning:
 {stdout}"
     );
     assert!(
@@ -2978,9 +2969,10 @@ fn query_bindings_shows_each_effective_binding_and_where_it_came_from() {
             .unwrap_or_else(|| panic!("no {field} row:\n{stdout}"))
             .to_string()
     };
-    assert!(line("strafe_left").contains("KeyA") && line("strafe_left").contains("scheme:FirstPerson"), "{}", line("strafe_left"));
-    assert!(line("strafe_right").contains("KeyE") && line("strafe_right").contains("seat_inputs"), "{}", line("strafe_right"));
-    assert!(line("left ").contains("(unbound)") && line("left ").contains("scheme:FirstPerson"), "{}", line("left "));
+    assert!(line("strafe_left").contains("KeyA") && line("strafe_left").contains("default"), "{}", line("strafe_left"));
+    assert!(line("strafe_right").contains("KeyC") && line("strafe_right").contains("seat_inputs"), "{}", line("strafe_right"));
+    assert!(line("turn_left").contains("KeyQ") && line("turn_left").contains("default"), "{}", line("turn_left"));
+    assert!(line("turn_right").contains("KeyE") && line("turn_right").contains("default"), "{}", line("turn_right"));
     assert!(line("forward").contains("KeyW") && line("forward").contains("default"), "{}", line("forward"));
     assert!(line("run_mode").contains("Toggle") && line("run_mode").contains("seat_inputs"), "{}", line("run_mode"));
     assert!(line("controller").contains('1') && line("controller").contains("default"), "{}", line("controller"));
@@ -3000,7 +2992,7 @@ fn query_bindings_json_has_one_entry_per_seat_and_scheme() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|b| b["field"] == "strafe_left" && b["source"] == "scheme:FirstPerson"));
+        .any(|b| b["field"] == "strafe_right" && b["source"] == "seat_inputs"));
 }
 
 // ── first_person_starter.md v2: mouse_button slots and aim_target ────────────────────────────
@@ -3019,14 +3011,12 @@ fn two_slots_on_one_mouse_button_exit_1() {
     assert!(stdout.contains("2+ ActionBar slots on mouse button"), "{stdout}");
 }
 
-/// A mouse slot without a capturing first-person player never fires; the default `strafe_mouse_button: "Left"`
-/// would also strafe on the click; an `aim_target` with nothing targetable has nothing to aim at.
+/// A mouse slot without a capturing first-person player never fires; an `aim_target` with nothing targetable has nothing to aim at.
 #[test]
 fn strict_aim_and_mouse_wiring_warnings() {
     let (code, stdout) = validate_strict("strict_aim_mouse_wiring");
     assert_eq!(code, 1, "expected exit 1 (strict warnings), got {code}:\n{stdout}");
-    assert!(stdout.contains("only fires while the mouse is captured"), "{stdout}");
-    assert!(stdout.contains("is also the strafe_mouse_button of seat p1"), "{stdout}");
+    assert!(stdout.contains("so the slot never fires"), "{stdout}");
     assert!(stdout.contains("has nothing to aim at"), "{stdout}");
     let (plain, plain_out) = validate("strict_aim_mouse_wiring");
     assert_eq!(plain, 0, "the plain run stays clean, got {plain}:\n{plain_out}");
@@ -3588,4 +3578,51 @@ fn recenter_in_a_shared_scene_preset_names_the_preset_and_the_fix() {
 fn recenter_shared_warning_names_scene_prefab_and_fix() {
     let (_, stdout) = validate_strict("strict_recenter_shared");
     assert!(stdout.contains("test_player") && stdout.contains("main.scene.ron") && stdout.contains("use a Split or Single layout"), "{stdout}");
+}
+
+// ── Phase C: removed and renamed seat key fields get a hint ────────────────────────────────
+
+#[test]
+fn removed_left_right_strafe_mouse_button_and_renamed_look_fields_get_hints() {
+    let (code, stdout) = validate("seat_inputs_removed_left");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("Unexpected field named `left`") && stdout.contains("write turn_left/turn_right (Q/E by default)"), "{stdout}");
+    let (code, stdout) = validate("seat_inputs_removed_strafe_mouse_button");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("strafe_mouse_button") && stdout.contains("A/D) always strafe; hold the right mouse button"), "{stdout}");
+    let (code, stdout) = validate("seat_inputs_renamed_look");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("look_left") && stdout.contains("renamed to camera_left, camera_right, camera_up, camera_down"), "{stdout}");
+}
+
+/// A mouse slot fires only while the cursor is captured, so the steer collision matters in a MIXED scene: a capturing first-person camera
+/// (here a `camera_modes:` preset) plus an Orbit player whose `character_rotate_button` (default Right) is the slot's button.
+#[test]
+fn strict_mouse_slot_on_the_steer_button_in_a_mixed_scene_warns() {
+    let (code, stdout) = validate_strict("strict_mouse_slot_steers");
+    assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
+    assert!(
+        stdout.contains("slot \"KeyG\" uses the right mouse button, which also steers the character (character_rotate_button); one click both steers and fires. Use mouse_button: \"Middle\", or set character_rotate_button: None"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("never fires"), "a capturing camera exists, so the slot can fire:\n{stdout}");
+}
+
+/// An orbit-only scene has no capturing camera: the slot never fires, so the warning names that (with the fix) and does not claim a steer collision.
+#[test]
+fn a_mouse_slot_in_an_orbit_only_scene_warns_it_never_fires_not_that_it_steers() {
+    let (code, stdout) = validate_strict("mouse_slot_orbit_only");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("ActionBar \"skill_bar\" slot \"KeyG\" uses mouse_button \"Right\", but no player camera in this scene captures the cursor (a FirstPerson camera with capture_cursor: true), so the slot never fires. Give the player a captured first-person camera, or use a key"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("steers the character"), "{stdout}");
+}
+
+/// `character_rotate_button: "Either"` means Left or Right: a Middle slot in a mixed scene does not collide.
+#[test]
+fn a_middle_button_slot_does_not_collide_with_an_either_steer_button() {
+    let (code, stdout) = validate_strict("mouse_slot_middle_with_either_steer");
+    assert_eq!(code, 0, "{stdout}");
 }

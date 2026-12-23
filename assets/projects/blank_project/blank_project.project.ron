@@ -19,11 +19,13 @@
 
     // Keys and controller per seat, only for what differs from the defaults. Seat p1 needs no entry (WASD, Space, ShiftLeft run,
     // controller 1). A second player needs an entry (`ironhold validate` reports `seat_unconfigured` otherwise), and every key left out
-    // is the SAME default for every seat, so write the seat's own movement, `jump`, `run` and `target_next`:
+    // is the SAME default for every seat, so write the seat's own movement, `jump`, `run` and `target_next`. The defaults are A/D strafe
+    // and Q/E turn, so a second seat must move those too (`None` unbinds), or P1's keys would drive it as well:
     // seat_inputs: [
     //     (seat: "p2",
-    //      forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM",    // controller 2 by default; `gamepad: None` = keyboard only
-    //      strafe_mouse_button: None),   // the left mouse button strafes by default: with two players one click would strafe both
+    //      forward: "ArrowUp", backward: "ArrowDown",
+    //      turn_left: "ArrowLeft", turn_right: "ArrowRight",    // the arrows turn this seat ...
+    //      strafe_left: None, strafe_right: None,                // ... and it does not strafe
+    //      jump: "Enter", run: "ShiftRight", target_next: "KeyM"),    // controller 2 by default; `gamepad: None` = keyboard only
     // ],
 )

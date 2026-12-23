@@ -14,7 +14,7 @@ use ironhold_core::schema::catalog::{
 use ironhold_core::schema::backend::BackendConfig;
 use ironhold_core::schema::items::ItemCatalog;
 use ironhold_core::schema::scene_v2::{ui_layout_diagnostics, walk_ui_nodes, GameSceneV2, UiDiagnosticSeverity, UiNodeDef};
-use ironhold_core::schema::player::{CameraConfig, InputMap, RecenterWhen, ScreenLayoutDef, SplitOrientation};
+use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, RecenterWhen, ScreenLayoutDef, SplitOrientation};
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
@@ -531,17 +531,9 @@ fn prefab_orbit_config(def: &PrefabDef) -> Option<&CameraConfig> {
 /// field only has to be added here (`input_strafe_bindings.md`).
 fn input_map_key_fields(inputs: &InputMap) -> Vec<(&'static str, &str)> {
     let mut out = Vec::new();
-    for (name, value) in [
-        ("forward", &inputs.forward), ("backward", &inputs.backward),
-        ("left", &inputs.left), ("right", &inputs.right),
-        ("strafe_left", &inputs.strafe_left), ("strafe_right", &inputs.strafe_right),
-        ("jump", &inputs.jump), ("run", &inputs.run), ("interact", &inputs.interact),
-        ("target_next", &inputs.target_next),
-        ("look_left", &inputs.look_left), ("look_right", &inputs.look_right),
-        ("look_up", &inputs.look_up), ("look_down", &inputs.look_down),
-    ] {
-        if let Some(v) = value.as_deref() {
-            out.push((name, v));
+    for role in KeyRole::ALL {
+        if let Some(v) = inputs.field(role).as_deref() {
+            out.push((role.field(), v));
         }
     }
     out
@@ -2140,36 +2132,12 @@ fn seat_input_warnings(project: LoadedProject) -> Vec<StrictWarning> {
     let mut out = Vec::new();
     let Some(catalog) = prefab_catalog else { return out };
     let spawns = player_spawns(actions, catalog);
-    // seats_share_strafe_mouse_button: two seats of one scene that strafe on the same mouse button (the engine default is the left button, so a
-    // click would put every seat that keeps the default into strafe mode at once). join_scene_seat_seeds_pad: a scene with join slots whose placed
+    // join_scene_seat_seeds_pad: a scene with join slots whose placed
     // seats keep the default controller (no `gamepad:` written): a newcomer's controller can bind to such a seat instead of joining.
     // (Only with a project file: the entries that fix these cannot be written without one.)
     for (scene_path, scene) in scenes.iter().filter(|_| project_config.is_some()) {
         let label = scene_label(scene, scene_path);
         let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
-        let mut reported: Vec<(u32, u32)> = Vec::new();
-        for (i, a) in uses.iter().enumerate() {
-            for b in &uses[i + 1..] {
-                let (Some(x), Some(y)) = (&a.inputs.strafe_mouse_button, &b.inputs.strafe_mouse_button) else { continue };
-                if a.slot == b.slot || x != y { continue }
-                let (lo, hi) = if a.slot < b.slot { (a, b) } else { (b, a) };
-                if reported.contains(&(lo.slot, hi.slot)) { continue }
-                reported.push((lo.slot, hi.slot));
-                let written = |u: &SeatUse| matches!(u.inputs.sources.get("strafe_mouse_button"), Some(ironhold_core::schema::player::BindingSource::Authored));
-                let why = match (written(lo), written(hi)) {
-                    (false, false) => " (neither writes strafe_mouse_button, so both use the default)".to_string(),
-                    _ => String::new(),
-                };
-                out.push(StrictWarning {
-                    source_file: scene_path.clone(),
-                    message: format!(
-                        "seats {} and {} both strafe with the {} mouse button in scene {label:?}{why}; one click puts both players into strafe mode. Write strafe_mouse_button: None in the seat_inputs entry of seat {}.",
-                        seat_text(lo.slot), seat_text(hi.slot), x.to_lowercase(), seat_text(hi.slot)
-                    ),
-                    kind: "seats_share_strafe_mouse_button",
-                });
-            }
-        }
         if uses.iter().any(|u| u.kind == SeatUseKind::JoinOnly) {
             let mut seeds: Vec<u32> = uses.iter().filter(|u| u.kind == SeatUseKind::Placed && !matches!(seat_inputs_entry(project_config, u.slot).map(|e| e.gamepad), Some(Some(_)))).map(|u| u.slot).collect();
             seeds.sort();
@@ -2228,9 +2196,10 @@ fn seat_input_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                     });
                 }
             }
-            // The same key twice inside one seat (e.g. `left` and `strafe_left` on one key turn **and** strafe at once), compared on the resolved key.
-            for controls in [ControlScheme::ThirdPerson, ControlScheme::FirstPerson] {
-                let inputs = InputMap::resolve(Some(entry), controls, entry.seat.index());
+            // The same key twice inside one seat (e.g. `turn_left` and `strafe_left` on one key turn **and** strafe at once), compared on the resolved
+            // key. The control scheme changes no key, so one resolve covers both schemes.
+            {
+                let inputs = InputMap::resolve(Some(entry), ControlScheme::ThirdPerson, entry.seat.index());
                 let mut seen: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
                 for (name, value) in input_map_key_fields(&inputs) {
                     let Some(kc) = InputMap::parse_key(value) else { continue };
@@ -2240,12 +2209,6 @@ fn seat_input_warnings(project: LoadedProject) -> Vec<StrictWarning> {
                             message: format!("seat {seat}: {first} and {name} are both bound to {value:?} -- one key press triggers both actions"),
                             kind: "duplicate_input_key",
                         });
-                    }
-                }
-                if controls == ControlScheme::ThirdPerson {
-                    // Only report once per seat when it is already wrong for the default scheme.
-                    if out.iter().any(|w| w.kind == "duplicate_input_key" && w.message.starts_with(&format!("seat {seat}:"))) {
-                        break;
                     }
                 }
             }
@@ -4787,22 +4750,13 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     // Seat input diagnostics, `--strict`-only: nothing crashes, the bindings just do something other than what the designer meant.
     //  * `empty_key_binding`: `""` is parsed as an unrecognised key, i.e. silently unbound. `None` is the deliberate way to unbind.
-    //  * `controls_camera_mismatch`: `components.controls: FirstPerson` on a prefab whose camera is not first-person.
+    //  * `controls_camera_mismatch`: `components.controls: FirstPerson` (hold-to-sprint) on a prefab whose camera is not first-person.
     // (`duplicate_input_key` lives in `seat_input_warnings`: it compares the keys of one seat.)
     if let Some(config) = project_config {
         let project_file = project_file_name(project_dir);
         for entry in &config.seat_inputs {
-            let written: Vec<(&str, &Option<Option<String>>)> = vec![
-                ("forward", &entry.forward), ("backward", &entry.backward), ("left", &entry.left), ("right", &entry.right),
-                ("strafe_left", &entry.strafe_left), ("strafe_right", &entry.strafe_right), ("jump", &entry.jump), ("run", &entry.run),
-                ("interact", &entry.interact), ("target_next", &entry.target_next),
-            ];
-            let mut empties: Vec<&str> = written.iter().filter(|(_, v)| matches!(v, Some(Some(s)) if s.is_empty())).map(|(n, _)| *n).collect();
-            for (n, v) in [("look_left", &entry.look_left), ("look_right", &entry.look_right), ("look_up", &entry.look_up), ("look_down", &entry.look_down)] {
-                if v.as_deref() == Some("") {
-                    empties.push(n);
-                }
-            }
+            // Every key role, from `KeyRole::ALL`, so a new role cannot be missed.
+            let empties: Vec<&str> = KeyRole::ALL.into_iter().filter(|r| entry.written_key(*r) == Some("")).map(|r| r.field()).collect();
             for name in empties {
                 let effect = if name == "target_next" { "keyboard target cycling falls back to Tab" } else { "the binding is silently ignored" };
                 warnings.push(StrictWarning {
@@ -4841,8 +4795,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     });
                 }
             }
-            // `controls: FirstPerson` only makes sense seen through a first-person camera: its strafe keys and right-stick look
-            // assume one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
+            // `controls: FirstPerson` only makes sense seen through a first-person camera: its hold-to-sprint (`run_mode: Hold`) is
+            // meant for one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
             // deliberate switch can ignore this. The reverse (the default `ThirdPerson` scheme with a first-person camera) is valid.
             let prefab = &catalog.prefabs[key];
             if prefab.is_player()
@@ -4853,10 +4807,10 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     source_file: "prefabs/prefabs.ron".to_string(),
                     message: format!(
                         "prefab {key:?}: components.controls is FirstPerson but its camera_mode is not \
-                         FirstPerson(...) -- controls: FirstPerson makes the seat's sideways keys strafe and leaves nothing \
-                         to turn the character, which only suits a first-person camera. Give the \
+                         FirstPerson(...) -- controls: FirstPerson only makes the run key hold-to-sprint (run_mode: Hold), \
+                         which is meant for a first-person camera. Give the \
                          prefab `camera_mode: FirstPerson(...)` (a later `SetCameraMode` switch is not \
-                         visible to validate)"
+                         visible to validate), or drop `controls`"
                     ),
                     kind: "controls_camera_mismatch",
                 });
@@ -4867,8 +4821,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     // First-person shooter wiring, per scene (the scene's instantiated players, like the checks around it):
     //  * `mouse_button_without_capture`: a slot on a mouse button fires only while the cursor is captured
     //    (`capture_cursor: true` on a first-person camera), so with no such player it never fires.
-    //  * `mouse_button_shared_binding`: the same button also strafes (`strafe_mouse_button`) or orbits
-    //    (`orbit_button`) a player of the scene, so a click would do both.
+    //  * `mouse_button_shared_binding`: the same button also orbits (`orbit_button`) or, in a scene that also has a capturing first-person
+    //    camera (the only way a mouse slot fires), steers the character (`character_rotate_button`) of an Orbit player, so a click does both.
     //  * `aim_target_without_targetable`: `aim_target` needs `targetable: true` entities to aim at; none is
     //    placed in the scene (a target created later by `Action::Spawn` is not seen by validate).
     if let Some(catalog) = prefab_catalog {
@@ -4912,12 +4866,12 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     });
                 }
             }
-            // What each seat of this scene resolves `strafe_mouse_button` to (the seat's entry, then the prefab's scheme, then the engine default).
-            let seat_strafe_buttons: Vec<(u32, Option<String>)> = {
-                let spawns = player_spawns(actions, catalog);
-                let uses = scene_seat_uses(scene, catalog, &spawns, project_config);
-                if uses.is_empty() { vec![(0, InputMap::default().strafe_mouse_button)] } else { uses.iter().map(|u| (u.slot, u.inputs.strafe_mouse_button.clone())).collect() }
-            };
+            // The buttons that steer the character in this scene: each Orbit-camera player's `character_rotate_button` (a player with no
+            // camera block keeps the default, Right). First-person, fixed and follow cameras have none.
+            let steer_buttons: Vec<String> = players.iter()
+                .filter(|p| matches!(p.components.camera_mode, None | Some(CameraModeDef::Orbit(_))))
+                .filter_map(|p| prefab_orbit_config(p).cloned().unwrap_or_default().character_rotate_button)
+                .collect();
             // A capturing first-person camera can also come from the scene's `camera_modes:` registry (reached with
             // `SetCameraMode`).
             let captures = players.iter().any(|p| {
@@ -4932,28 +4886,27 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                         warnings.push(StrictWarning {
                             source_file: scene_path.clone(),
                             message: format!(
-                                "ActionBar {:?} slot {:?}: mouse_button {:?} only fires while the mouse is captured, but no \
-                                 player in this scene has a `FirstPerson` camera with `capture_cursor: true`, so it never fires",
+                                "ActionBar {:?} slot {:?} uses mouse_button {:?}, but no player camera in this scene captures the cursor \
+                                 (a FirstPerson camera with capture_cursor: true), so the slot never fires. Give the player a captured \
+                                 first-person camera, or use a key",
                                 bar.id, slot.key, mb
                             ),
                             kind: "mouse_button_without_capture",
                         });
                     }
-                    // Once per offending seat (a seat that resolves to this button strafes on the click) ...
-                    let mut warned_seats: Vec<u32> = Vec::new();
-                    for (seat_slot, strafe) in &seat_strafe_buttons {
-                        if strafe.as_deref() == Some(mb.as_str()) && !warned_seats.contains(seat_slot) {
-                            warned_seats.push(*seat_slot);
-                            warnings.push(StrictWarning {
-                                source_file: scene_path.clone(),
-                                message: format!(
-                                    "ActionBar {:?} slot {:?}: mouse_button {:?} is also the strafe_mouse_button of seat {} -- a click \
-                                     fires the slot and strafes. Write `strafe_mouse_button: None` in the seat_inputs entry of seat {} (the `FirstPerson` scheme does)",
-                                    bar.id, slot.key, mb, seat_text(*seat_slot), seat_text(*seat_slot)
-                                ),
-                                kind: "mouse_button_shared_binding",
-                            });
-                        }
+                    // Once per bar slot for a steering button (`character_rotate_button`, default Right) ... but only in a mixed scene: a
+                    // mouse slot fires only while the cursor is captured (a capturing FirstPerson camera), so without one the slot never
+                    // fires and the collision cannot happen. `"Either"` means Left or Right, never Middle.
+                    if captures && steer_buttons.iter().any(|b| b == mb || (b == "Either" && matches!(mb.as_str(), "Left" | "Right"))) {
+                        warnings.push(StrictWarning {
+                            source_file: scene_path.clone(),
+                            message: format!(
+                                "ActionBar {:?} slot {:?} uses the {} mouse button, which also steers the character (character_rotate_button); \
+                                 one click both steers and fires. Use mouse_button: \"Middle\", or set character_rotate_button: None",
+                                bar.id, slot.key, mb.to_lowercase()
+                            ),
+                            kind: "mouse_button_shared_binding",
+                        });
                     }
                     // ... and once per bar slot for an Orbit camera (any player prefab of the scene with that orbit button).
                     let orbiting = players.iter().any(|p| match &p.components.camera_mode {

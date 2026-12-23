@@ -112,37 +112,37 @@ fn hold(app: &mut App, key: KeyCode, frames: usize) {
 fn look_keys() -> InputMap {
     inputs_from_ron(
         ironhold_core::schema::player::ControlScheme::FirstPerson,
-        r#"look_left: "KeyZ", look_right: "KeyX", look_up: "KeyC", look_down: "KeyV""#,
+        r#"camera_left: "KeyZ", camera_right: "KeyX", camera_up: "KeyC", camera_down: "KeyV""#,
     )
 }
 
 // ── keyboard look ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn keyboard_look_left_turns_the_player_left_and_right_turns_it_back() {
+fn keyboard_camera_left_turns_the_player_left_and_right_turns_it_back() {
     let (mut app, player, _camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyZ, 8);
     let left = yaw(&app, player);
-    assert!(left > 0.0, "look_left must turn the player left (positive yaw), got {left}");
+    assert!(left > 0.0, "camera_left must turn the player left (positive yaw), got {left}");
     hold(&mut app, KeyCode::KeyX, 8);
-    assert!(yaw(&app, player) < left, "look_right must turn the player back to the right");
+    assert!(yaw(&app, player) < left, "camera_right must turn the player back to the right");
 }
 
 #[test]
-fn keyboard_look_up_raises_pitch_and_look_down_lowers_it() {
+fn keyboard_camera_up_raises_pitch_and_look_down_lowers_it() {
     let (mut app, _player, camera) = first_person_app(look_keys(), false, None);
     hold(&mut app, KeyCode::KeyC, 8);
     let up = pitch(&app, camera);
-    assert!(up > 0.0, "look_up must raise pitch, got {up}");
+    assert!(up > 0.0, "camera_up must raise pitch, got {up}");
     hold(&mut app, KeyCode::KeyV, 8);
-    assert!(pitch(&app, camera) < up, "look_down must lower pitch");
+    assert!(pitch(&app, camera) < up, "camera_down must lower pitch");
 }
 
 #[test]
 fn invert_y_flips_keyboard_pitch() {
     let (mut app, _player, camera) = first_person_app(look_keys(), true, None);
     hold(&mut app, KeyCode::KeyC, 8);
-    assert!(pitch(&app, camera) < 0.0, "with invert_y, look_up must lower pitch");
+    assert!(pitch(&app, camera) < 0.0, "with invert_y, camera_up must lower pitch");
 }
 
 #[test]
@@ -338,22 +338,43 @@ fn translate_keys(inputs: InputMap, keys: &[KeyCode]) -> Vec<InputAction> {
     translated(&mut app)
 }
 
+/// A/D strafe and Q/E turn in BOTH schemes (Phase C of the camera controls plan): A and D never turn, Q and E never strafe.
 #[test]
-fn first_person_scheme_a_and_d_strafe_and_never_turn() {
-    let inputs = inputs_from_ron(ironhold_core::schema::player::ControlScheme::FirstPerson, "");
-    let left = translate_keys(inputs.clone(), &[KeyCode::KeyA]);
-    assert!(left.iter().any(|a| matches!(a, InputAction::Move(v) if v.x < 0.0)), "A strafes left, got {left:?}");
-    assert!(!left.iter().any(|a| matches!(a, InputAction::Turn(_))), "A must not turn, got {left:?}");
-    let right = translate_keys(inputs, &[KeyCode::KeyD]);
-    assert!(right.iter().any(|a| matches!(a, InputAction::Move(v) if v.x > 0.0)), "D strafes right, got {right:?}");
-    assert!(!right.iter().any(|a| matches!(a, InputAction::Turn(_))), "D must not turn, got {right:?}");
+fn a_and_d_strafe_and_q_and_e_turn_in_both_schemes() {
+    use ironhold_core::schema::player::ControlScheme;
+    let both = [
+        inputs_from_ron(ControlScheme::FirstPerson, ""),
+        inputs_from_ron(ControlScheme::ThirdPerson, ""),
+        InputMap::default(),
+    ];
+    for inputs in both {
+        let left = translate_keys(inputs.clone(), &[KeyCode::KeyA]);
+        assert!(left.iter().any(|a| matches!(a, InputAction::Move(v) if v.x < 0.0)), "A strafes left, got {left:?}");
+        assert!(!left.iter().any(|a| matches!(a, InputAction::Turn(_))), "A must not turn, got {left:?}");
+        let right = translate_keys(inputs.clone(), &[KeyCode::KeyD]);
+        assert!(right.iter().any(|a| matches!(a, InputAction::Move(v) if v.x > 0.0)), "D strafes right, got {right:?}");
+        assert!(!right.iter().any(|a| matches!(a, InputAction::Turn(_))), "D must not turn, got {right:?}");
+        let q = translate_keys(inputs.clone(), &[KeyCode::KeyQ]);
+        assert!(q.iter().any(|a| matches!(a, InputAction::Turn(v) if *v > 0.0)), "Q turns left, got {q:?}");
+        assert!(!q.iter().any(|a| matches!(a, InputAction::Move(v) if v.x != 0.0)), "Q must not strafe, got {q:?}");
+        let e = translate_keys(inputs, &[KeyCode::KeyE]);
+        assert!(e.iter().any(|a| matches!(a, InputAction::Turn(v) if *v < 0.0)), "E turns right, got {e:?}");
+        assert!(!e.iter().any(|a| matches!(a, InputAction::Move(v) if v.x != 0.0)), "E must not strafe, got {e:?}");
+    }
 }
 
+/// Mouse buttons no longer change what A/D do: holding Left or Right while pressing A still only strafes.
 #[test]
-fn third_person_scheme_a_and_d_still_turn() {
-    let actions = translate_keys(InputMap::default(), &[KeyCode::KeyA]);
-    assert!(actions.iter().any(|a| matches!(a, InputAction::Turn(v) if *v > 0.0)), "A turns left, got {actions:?}");
-    assert!(!actions.iter().any(|a| matches!(a, InputAction::Move(v) if v.x != 0.0)), "A must not strafe, got {actions:?}");
+fn a_mouse_button_held_does_not_change_the_keys() {
+    let mut app = setup_test_app();
+    app.update();
+    app.world_mut().spawn(controller(InputMap::default()));
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyA);
+    let actions = translated(&mut app);
+    assert!(actions.iter().any(|a| matches!(a, InputAction::Move(v) if v.x < 0.0)), "A still strafes, got {actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, InputAction::Turn(_))), "and still never turns, got {actions:?}");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Feature: Third-person camera controls (WoW-style keys, camera behind the character, recenter, reset)
 
-_Status: In Progress (Phase A Done 2026-12-22; Phase C plan-reviewed Ready 2026-12-23, queued to ship; B Queued; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
+_Status: In Progress (Phases A and C Done, B Queued; A Done 2026-12-22, C Done 2026-12-23; revision 1; plan-review round 1 folded in, confirmation review by architect and UX: Ready, 2026-12-21). Phases A, C, B each still get their own detail review before code._
 _Planned at: `ecb841e` (2026-12-21)_
 
 Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisions 2026-12-17), fact sheet (explorer, read-only, [V]/[U] marks; nothing was compiled): scratchpad `camkeys_facts.md`. Plan-review round 1 (architect + UX, one cross-read round) 2026-12-21. Backlog item: "Third-person camera: default keys, recenter, reset".
@@ -10,7 +10,7 @@ Sources: `planning/investigations/third_person_camera_model.md` (Frank's decisio
 | Phase | What | Status | Completed |
 |---|---|---|---|
 | A | Camera yaw as an offset from the character's facing, `CameraConfig` serde defaults, `recenter`, primitive_world prefab/label, Start to pause | Done | 46ad48a (2026-12-22) |
-| C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | Queued | — |
+| C | Role fields: `strafe_*` (A/D), new `turn_*` (Q/E), `left`/`right` removed, `strafe_mouse_button` removed, `look_*` renamed `camera_*`, demo migration (breaking) | Done | f83e953 (2026-12-23) |
 | B | Camera reset input (pad R3 default) | Queued | — |
 
 Order A, C, B (Frank, 2026-12-21). Each phase ships on its own branch and can be reverted alone. A changes how every Orbit camera follows turning (presentation only). C is the only phase that breaks RON. B follows C so the seat-input code and tests are touched once. A and C each get their own `/plan-review` pass for detail before code (C especially).

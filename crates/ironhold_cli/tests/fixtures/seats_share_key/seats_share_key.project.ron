@@ -4,6 +4,6 @@
     prefab_catalog: "prefabs/prefabs.ron",
     seat_inputs: [
         (seat: "p1"),
-        (seat: "p2", forward: "ArrowUp", backward: "ArrowDown", left: "ArrowLeft", right: "ArrowRight"),
+        (seat: "p2", strafe_left: None, strafe_right: None, forward: "ArrowUp", backward: "ArrowDown", turn_left: "ArrowLeft", turn_right: "ArrowRight"),
     ],
 )
