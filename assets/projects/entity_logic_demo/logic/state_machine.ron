@@ -33,7 +33,7 @@
       do_actions: [SetCameraMode(mode: "birdseye")],
     ),
     (
-      event: "ui.button_pressed:camera_reset",
+      event: "ui.button_pressed:camera_default",
       do_actions: [SetCameraMode(mode: "default")],
     ),
   ],

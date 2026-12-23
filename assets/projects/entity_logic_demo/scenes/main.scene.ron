@@ -35,7 +35,7 @@
 
   scene_key_bindings: {
     "KeyC": "camera_birdseye",
-    "KeyV": "camera_reset",
+    "KeyV": "camera_default",
   },
 
   entities: [
