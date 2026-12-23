@@ -552,7 +552,7 @@
           key: "KeyR",
           icon_index: 4,
           icon_color: (0.6, 0.9, 0.6, 1.0),
-          key_hint: "Taunt",
+          key_hint: "R",
           label: "Taunt",
           do_actions: [
             PlaySound(key: "swing"),

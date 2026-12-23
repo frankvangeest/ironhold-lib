@@ -344,7 +344,7 @@ and a prefab keeps only its trait, the control scheme: `components: ( controls: 
 |---|---|
 | Seat p1 has no entry | The engine defaults, silently: a single-player project writes nothing |
 | Seat p2 to p4 has no entry | `ironhold validate` reports `seat_unconfigured` (an error), and at run time the seat gets the default keys, the same as seat p1, with a warning. Write one entry per seat you use |
-| A key left out of an entry | The engine default (or the control scheme's key), **the same default for every seat**. Give each extra seat its own `run` and `target_next` (about 7 fields for a keyboard seat), or two seats share a key (`seats_share_key`). The same goes for the strafe and turn keys: write `turn_left`/`turn_right` (and `strafe_left`/`strafe_right`, or `None` to unbind them) for every extra seat |
+| A key left out of an entry | The engine default, **the same default for every seat**. Give each extra seat its own `run` and `target_next` (about 7 fields for a keyboard seat), or two seats share a key (`seats_share_key`). The same goes for the strafe and turn keys: write `turn_left`/`turn_right` (and `strafe_left`/`strafe_right`, or `None` to unbind them) for every extra seat |
 | `gamepad:` left out | The seat's own number, counted from 1 (p1 reads controller 1). Every project now seeds controller 1 for the player in seat p1 |
 | `gamepad: None` | Keyboard only |
 | `gamepad: 2` | Controller 2. `0` is a parse error. There is no upper limit: a number above the connected controllers is simply never filled |
@@ -1367,7 +1367,7 @@ ActionBar((
     // (the corner glyph the player actually sees) are independent fields, shown together
     // here so the distinction is unambiguous.
     (
-      key: "KeyE",
+      key: "KeyG",  // not Q/E (turn), A/D (strafe), W/S (move) or F (interact): those are the default movement and interact keys
       icon_index: 2,
       label: "Dodge Roll",
       key_hint: "Dash",  // <- this is what renders in the slot's corner, not `label`
@@ -2573,7 +2573,7 @@ seat_inputs: [(
 
 > **Standing keyboard/gamepad parity gap: no gamepad camera yaw.** Right-stick-X already drives character turning; reusing it to *also* orbit the camera (full twin-stick free-look) is a deeper control-feel redesign, not attempted here. A keyboard split-screen player can freely yaw their camera (`camera_left`/`camera_right`); a gamepad player can only pitch. This is a permanent, deliberate limitation until a twin-stick vs. auto-face-on-move redesign is decided from real playtest feedback — not an oversight.
 
-> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared camera (`screen_layout: Shared(..)`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `look_up`/`look_down` already do today. Not a gamepad-specific gap — switch to `Split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
+> **Gamepad camera pitch (like keyboard camera look) only reaches a per-player `OrbitCamera`** — a scene using the shared camera (`screen_layout: Shared(..)`) or a dynamic-split scene while still merged has no single per-player camera to attribute the pitch to, so right-stick-Y does nothing there, silently, exactly like `camera_up`/`camera_down` already do today. Not a gamepad-specific gap — switch to `Split` (or wait for a dynamic scene to actually split) for either input method's camera control to take effect.
 
 > **Selection is proximity-based, not a pixel-perfect mesh hit.** Left-clicking selects the `click_selectable` entity whose on-screen position is nearest the cursor (within a fixed radius), resolved from the entity's transform — so thin or animated/skinned characters are easy to click and never "fall through" to the geometry behind them. Clicking with nothing nearby clears the current target. A left click selects and a left drag orbits the camera (under the default `orbit_button: "Either"`); the selection happens on release and only if the cursor barely moved, see [Camera behind the character and `recenter`](#camera-behind-the-character-and-recenter) ("Click versus drag").
 
@@ -3048,7 +3048,7 @@ For local co-op scenes with two or more `"player"`-tagged entities, `screen_layo
 
 > **Every player's own `camera` block matters here — not just the first player's.** With `Shared`, only player 1's `camera` fields are used, because there is only one shared camera. With `Split`, each player gets their own real `OrbitCamera` built from their own config, so `offset`, `look_at_offset`, `zoom_speed`, `min_radius`/`max_radius`, `orbit_button`, etc. must be set on **every** player's `camera` block.
 
-> **Disabling manual mouse camera control.** A single shared mouse would otherwise orbit/zoom every split-screen player's camera identically, which looks wrong. Split-screen scenes should set `orbit_button: "None"` (see the `CameraConfig` table above), `zoom_speed: 0.0` and `character_rotate_button: None` on **every** player's `camera` block, giving each player a fixed-angle camera at their configured offset with no mouse control — each player can still independently turn their own camera via keyboard (`InputMap.look_left`/etc.), see the "Keyboard camera look" note above.
+> **Disabling manual mouse camera control.** A single shared mouse would otherwise orbit/zoom every split-screen player's camera identically, which looks wrong. Split-screen scenes should set `orbit_button: "None"` (see the `CameraConfig` table above), `zoom_speed: 0.0` and `character_rotate_button: None` on **every** player's `camera` block, giving each player a fixed-angle camera at their configured offset with no mouse control — each player can still independently turn their own camera via keyboard (the seat's `camera_left`/etc. keys), see the "Keyboard camera look" note above.
 
 **Example** — two-player scene with a vertical split, both cameras fixed (no manual mouse control):
 
@@ -3182,7 +3182,7 @@ Dynamic mode is self-contained: it is one `Split` layout, not a `Split` plus a `
 
 > **All three cameras exist for the whole scene.** Dynamic mode does not spawn or despawn cameras as the view merges/splits — the shared camera and both per-player cameras are created once, up front, and the engine simply toggles which ones are active. This avoids any pop or snap when switching: the inactive cameras keep tracking their targets in the background the entire time.
 
-> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — `InputMap.look_left`/etc. still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
+> **Every player's own `camera` block still matters**, same as fixed-orientation `Split` — each player needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, since those drive the per-player cameras used once the view splits (`orbit_button: "None"` disables *mouse* orbit only — the seat's `camera_left`/etc. keys still works per player, see "Keyboard camera look" above). The merged camera's tuning (offset, radii) comes from the prefab of the player in seat p1.
 
 **Example** — two-player scene that starts merged and splits once the players are more than 10 m apart, merging back under 6 m:
 
@@ -3234,7 +3234,7 @@ This is **local, same-machine co-op** — same scope note as the sections above:
 
 > **More than `MAX_SPLIT_PLAYERS` (4) players spawn cameraless.** Consistent with the existing (pre-`Grid`) behavior when a 3rd player exists in a `Vertical`/`Horizontal` scene — extra players beyond the cap simply don't get a `SplitViewportSlot` camera, they still spawn and can still move, just without their own rendered view.
 
-> **Every player's own `camera` block matters**, same as fixed-orientation `Split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (`InputMap.look_left`/etc., see "Keyboard camera look" above).
+> **Every player's own `camera` block matters**, same as fixed-orientation `Split` — each of the (up to 4) players needs their own `offset`, `zoom_speed`, `orbit_button`, etc. authored, disabling manual *mouse* control the same way (`orbit_button: "None"`, `zoom_speed: 0.0`, `character_rotate_button: None`) so one shared mouse doesn't move every camera at once — each player can still turn their own camera via keyboard (the seat's `camera_left`/etc. keys, see "Keyboard camera look" above).
 
 **Example** — 4-player scene with a grid split, all 4 cameras fixed (no manual mouse control):
 
