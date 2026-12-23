@@ -14,7 +14,7 @@ use ironhold_core::schema::catalog::{
 use ironhold_core::schema::backend::BackendConfig;
 use ironhold_core::schema::items::ItemCatalog;
 use ironhold_core::schema::scene_v2::{ui_layout_diagnostics, walk_ui_nodes, GameSceneV2, UiDiagnosticSeverity, UiNodeDef};
-use ironhold_core::schema::player::{CameraConfig, InputMap, RecenterWhen, ScreenLayoutDef, SplitOrientation};
+use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, RecenterWhen, ScreenLayoutDef, SplitOrientation};
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
@@ -531,17 +531,9 @@ fn prefab_orbit_config(def: &PrefabDef) -> Option<&CameraConfig> {
 /// field only has to be added here (`input_strafe_bindings.md`).
 fn input_map_key_fields(inputs: &InputMap) -> Vec<(&'static str, &str)> {
     let mut out = Vec::new();
-    for (name, value) in [
-        ("forward", &inputs.forward), ("backward", &inputs.backward),
-        ("strafe_left", &inputs.strafe_left), ("strafe_right", &inputs.strafe_right),
-        ("turn_left", &inputs.turn_left), ("turn_right", &inputs.turn_right),
-        ("jump", &inputs.jump), ("run", &inputs.run), ("interact", &inputs.interact),
-        ("target_next", &inputs.target_next),
-        ("camera_left", &inputs.camera_left), ("camera_right", &inputs.camera_right),
-        ("camera_up", &inputs.camera_up), ("camera_down", &inputs.camera_down),
-    ] {
-        if let Some(v) = value.as_deref() {
-            out.push((name, v));
+    for role in KeyRole::ALL {
+        if let Some(v) = inputs.field(role).as_deref() {
+            out.push((role.field(), v));
         }
     }
     out
@@ -4763,17 +4755,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     if let Some(config) = project_config {
         let project_file = project_file_name(project_dir);
         for entry in &config.seat_inputs {
-            let written: Vec<(&str, &Option<Option<String>>)> = vec![
-                ("forward", &entry.forward), ("backward", &entry.backward), ("strafe_left", &entry.strafe_left), ("strafe_right", &entry.strafe_right),
-                ("turn_left", &entry.turn_left), ("turn_right", &entry.turn_right), ("jump", &entry.jump), ("run", &entry.run),
-                ("interact", &entry.interact), ("target_next", &entry.target_next),
-            ];
-            let mut empties: Vec<&str> = written.iter().filter(|(_, v)| matches!(v, Some(Some(s)) if s.is_empty())).map(|(n, _)| *n).collect();
-            for (n, v) in [("camera_left", &entry.camera_left), ("camera_right", &entry.camera_right), ("camera_up", &entry.camera_up), ("camera_down", &entry.camera_down)] {
-                if v.as_deref() == Some("") {
-                    empties.push(n);
-                }
-            }
+            // Every key role, from `KeyRole::ALL`, so a new role cannot be missed.
+            let empties: Vec<&str> = KeyRole::ALL.into_iter().filter(|r| entry.written_key(*r) == Some("")).map(|r| r.field()).collect();
             for name in empties {
                 let effect = if name == "target_next" { "keyboard target cycling falls back to Tab" } else { "the binding is silently ignored" };
                 warnings.push(StrictWarning {
@@ -4812,8 +4795,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     });
                 }
             }
-            // `controls: FirstPerson` only makes sense seen through a first-person camera: its strafe keys and right-stick look
-            // assume one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
+            // `controls: FirstPerson` only makes sense seen through a first-person camera: its hold-to-sprint (`run_mode: Hold`) is
+            // meant for one. Compared on the authored `camera_mode`; a runtime `SetCameraMode` switch is invisible to `validate`, so a
             // deliberate switch can ignore this. The reverse (the default `ThirdPerson` scheme with a first-person camera) is valid.
             let prefab = &catalog.prefabs[key];
             if prefab.is_player()
@@ -4838,8 +4821,8 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     // First-person shooter wiring, per scene (the scene's instantiated players, like the checks around it):
     //  * `mouse_button_without_capture`: a slot on a mouse button fires only while the cursor is captured
     //    (`capture_cursor: true` on a first-person camera), so with no such player it never fires.
-    //  * `mouse_button_shared_binding`: the same button also orbits (`orbit_button`) or steers the character
-    //    (`character_rotate_button`) a player of the scene, so a click would do both.
+    //  * `mouse_button_shared_binding`: the same button also orbits (`orbit_button`) or, in a scene that also has a capturing first-person
+    //    camera (the only way a mouse slot fires), steers the character (`character_rotate_button`) of an Orbit player, so a click does both.
     //  * `aim_target_without_targetable`: `aim_target` needs `targetable: true` entities to aim at; none is
     //    placed in the scene (a target created later by `Action::Spawn` is not seen by validate).
     if let Some(catalog) = prefab_catalog {
@@ -4903,15 +4886,18 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                         warnings.push(StrictWarning {
                             source_file: scene_path.clone(),
                             message: format!(
-                                "ActionBar {:?} slot {:?}: mouse_button {:?} only fires while the mouse is captured, but no \
-                                 player in this scene has a `FirstPerson` camera with `capture_cursor: true`, so it never fires",
+                                "ActionBar {:?} slot {:?} uses mouse_button {:?}, but no player camera in this scene captures the cursor \
+                                 (a FirstPerson camera with capture_cursor: true), so the slot never fires. Give the player a captured \
+                                 first-person camera, or use a key",
                                 bar.id, slot.key, mb
                             ),
                             kind: "mouse_button_without_capture",
                         });
                     }
-                    // Once per bar slot for a steering button (`character_rotate_button`, default Right) ...
-                    if steer_buttons.iter().any(|b| b == mb || b == "Either") {
+                    // Once per bar slot for a steering button (`character_rotate_button`, default Right) ... but only in a mixed scene: a
+                    // mouse slot fires only while the cursor is captured (a capturing FirstPerson camera), so without one the slot never
+                    // fires and the collision cannot happen. `"Either"` means Left or Right, never Middle.
+                    if captures && steer_buttons.iter().any(|b| b == mb || (b == "Either" && matches!(mb.as_str(), "Left" | "Right"))) {
                         warnings.push(StrictWarning {
                             source_file: scene_path.clone(),
                             message: format!(

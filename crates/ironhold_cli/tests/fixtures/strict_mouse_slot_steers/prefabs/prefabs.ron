@@ -4,9 +4,9 @@
         "test_player": (
             kind: Primitive,
             shape: Capsule3d,
-            // No camera block: the default Orbit camera, whose character_rotate_button is Right.
             components: (
                 tags: ["player"],
+                // No camera block: the default Orbit camera, whose character_rotate_button is Right.
             ),
         ),
     },

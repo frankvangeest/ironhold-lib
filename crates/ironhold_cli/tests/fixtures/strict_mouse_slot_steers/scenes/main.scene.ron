@@ -1,6 +1,9 @@
 (
     schema_version: 2,
     name: "main",
+    camera_modes: {
+        "fps": FirstPerson((eye_offset: (0.0, 1.6, 0.0), capture_cursor: true)),
+    },
     entities: [
         (id: "player_01", prefab: "test_player", transform: (translation: (0.0, 0.0, 0.0))),
     ],

@@ -136,15 +136,8 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
     };
     let key = |v: &Option<String>| v.clone().unwrap_or_else(|| "(unbound)".to_string());
     let mut rows = Vec::new();
-    for (field, v) in [
-        ("forward", &inputs.forward), ("backward", &inputs.backward),
-        ("strafe_left", &inputs.strafe_left), ("strafe_right", &inputs.strafe_right),
-        ("turn_left", &inputs.turn_left), ("turn_right", &inputs.turn_right),
-        ("jump", &inputs.jump), ("run", &inputs.run), ("interact", &inputs.interact),
-        ("target_next", &inputs.target_next),
-        ("camera_left", &inputs.camera_left), ("camera_right", &inputs.camera_right),
-        ("camera_up", &inputs.camera_up), ("camera_down", &inputs.camera_down),
-    ] {
+    for role in ironhold_core::schema::player::KeyRole::ALL {
+        let (field, v) = (role.field(), inputs.field(role));
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));

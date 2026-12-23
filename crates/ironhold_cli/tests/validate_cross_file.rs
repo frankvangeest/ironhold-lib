@@ -859,7 +859,7 @@ fn an_action_bar_without_a_seat_in_a_two_player_scene_is_a_strict_warning() {
     assert_eq!(code, 0, "{stdout}");
     let (code, stdout) = validate_strict("action_bar_without_seat");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("action_bar_without_seat") && stdout.contains("shared_bar"), "{stdout}");
+    assert!(stdout.contains("ActionBar \"shared_bar\" has no seat in a scene with 2 players, so it belongs to p1"), "{stdout}");
 }
 
 /// `player_stat_widgets.md` Part C: a `stat_label`/`world_stat_bar` keyed `"{self}.<stat>"` with
@@ -3016,7 +3016,7 @@ fn two_slots_on_one_mouse_button_exit_1() {
 fn strict_aim_and_mouse_wiring_warnings() {
     let (code, stdout) = validate_strict("strict_aim_mouse_wiring");
     assert_eq!(code, 1, "expected exit 1 (strict warnings), got {code}:\n{stdout}");
-    assert!(stdout.contains("only fires while the mouse is captured"), "{stdout}");
+    assert!(stdout.contains("so the slot never fires"), "{stdout}");
     assert!(stdout.contains("has nothing to aim at"), "{stdout}");
     let (plain, plain_out) = validate("strict_aim_mouse_wiring");
     assert_eq!(plain, 0, "the plain run stays clean, got {plain}:\n{plain_out}");
@@ -3595,13 +3595,34 @@ fn removed_left_right_strafe_mouse_button_and_renamed_look_fields_get_hints() {
     assert!(stdout.contains("look_left") && stdout.contains("renamed to camera_left, camera_right, camera_up, camera_down"), "{stdout}");
 }
 
-/// A mouse slot on the button that also steers the character (`character_rotate_button`, default Right) fires and steers on one click.
+/// A mouse slot fires only while the cursor is captured, so the steer collision matters in a MIXED scene: a capturing first-person camera
+/// (here a `camera_modes:` preset) plus an Orbit player whose `character_rotate_button` (default Right) is the slot's button.
 #[test]
-fn strict_mouse_slot_on_the_steer_button_warns() {
+fn strict_mouse_slot_on_the_steer_button_in_a_mixed_scene_warns() {
     let (code, stdout) = validate_strict("strict_mouse_slot_steers");
     assert_eq!(code, 1, "expected exit 1 (strict warning), got {code}:\n{stdout}");
     assert!(
         stdout.contains("slot \"KeyG\" uses the right mouse button, which also steers the character (character_rotate_button); one click both steers and fires. Use mouse_button: \"Middle\", or set character_rotate_button: None"),
         "{stdout}"
     );
+    assert!(!stdout.contains("never fires"), "a capturing camera exists, so the slot can fire:\n{stdout}");
+}
+
+/// An orbit-only scene has no capturing camera: the slot never fires, so the warning names that (with the fix) and does not claim a steer collision.
+#[test]
+fn a_mouse_slot_in_an_orbit_only_scene_warns_it_never_fires_not_that_it_steers() {
+    let (code, stdout) = validate_strict("mouse_slot_orbit_only");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stdout.contains("ActionBar \"skill_bar\" slot \"KeyG\" uses mouse_button \"Right\", but no player camera in this scene captures the cursor (a FirstPerson camera with capture_cursor: true), so the slot never fires. Give the player a captured first-person camera, or use a key"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("steers the character"), "{stdout}");
+}
+
+/// `character_rotate_button: "Either"` means Left or Right: a Middle slot in a mixed scene does not collide.
+#[test]
+fn a_middle_button_slot_does_not_collide_with_an_either_steer_button() {
+    let (code, stdout) = validate_strict("mouse_slot_middle_with_either_steer");
+    assert_eq!(code, 0, "{stdout}");
 }
