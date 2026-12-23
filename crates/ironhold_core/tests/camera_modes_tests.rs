@@ -32,8 +32,8 @@ fn test_input_map() -> InputMap {
         interact: Some("KeyF".to_string()), 
         target_next: Some("Tab".to_string()),
         gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-        gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-        gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+        gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+        gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
         gamepad_deadzone: 0.15, ..InputMap::default()
     }
 }
@@ -1299,7 +1299,7 @@ fn test_player_only_scene_still_gets_its_own_camera_regression() {
 }
 
 // ── Third-person camera controls, Phase A: yaw is an offset from the character's facing ─────
-// (planning/features/third_person_camera_controls.md). The camera system is run directly on a hand-built
+// (planning/features/done/third_person_camera_controls.md). The camera system is run directly on a hand-built
 // character + Orbit camera, with the mouse state and Time driven by the test.
 
 mod orbit_offset {
@@ -1333,6 +1333,9 @@ mod orbit_offset {
             camera_right_key: None,
             camera_up_key: None,
             camera_down_key: None,
+            camera_reset_key: None,
+            camera_reset_button: None,
+            initial_pitch: 0.5,
             look_speed: 2.0,
             gamepad_deadzone: 0.15,
             recenter: RecenterDef::default(),
@@ -1620,5 +1623,97 @@ mod orbit_offset {
         use ironhold_core::capabilities::camera::character_yaw;
         let q = Quat::from_rotation_y(1.1) * Quat::from_rotation_x(0.2);
         assert!((character_yaw(q) - 1.1).abs() < 0.05);
+    }
+}
+
+// ── Phase B: camera reset (key) on an Orbit camera ──────────────────────────────────────────
+
+mod orbit_reset {
+    use super::*;
+    use bevy::input::mouse::MouseMotion;
+    use ironhold_core::capabilities::animation_resolver::LocomotionState;
+    use ironhold_core::capabilities::camera::{camera_orbit_system, OrbitState};
+    use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
+    use ironhold_core::schema::player::{RecenterDef, RecenterWhen};
+
+    fn orbit(f: impl FnOnce(&mut OrbitState)) -> OrbitState {
+        let mut o = OrbitState {
+            radius: 7.0, offset: Vec3::new(0.0, 5.0, 10.0), zoom_speed: 0.0, orbit_speed: 1.0, min_radius: 2.0, max_radius: 20.0,
+            pitch: 0.85, yaw_offset: 1.2, look_at_offset: Vec3::ZERO, min_pitch: 0.1, max_pitch: 0.9,
+            orbit_lmb: true, orbit_rmb: true, character_rotate_lmb: false, character_rotate_rmb: true,
+            camera_left_key: None, camera_right_key: None, camera_up_key: None, camera_down_key: None,
+            camera_reset_key: Some(KeyCode::KeyV), camera_reset_button: None, initial_pitch: 0.5,
+            look_speed: 2.0, gamepad_deadzone: 0.15, recenter: RecenterDef::default(), idle_secs: 3.0,
+        };
+        f(&mut o);
+        o
+    }
+
+    fn rig(state: OrbitState) -> (App, Entity) {
+        let mut app = setup_test_app();
+        app.update();
+        let character = app.world_mut().spawn((Transform::default(), CharacterController_stub(), LocomotionState::default())).id();
+        let camera = app.world_mut().spawn((Transform::default(), ActiveCameraMode::Orbit(state), OrbitCameraMode, CameraTargets(vec![character]))).id();
+        (app, camera)
+    }
+
+    fn frame(app: &mut App) {
+        app.world_mut().resource_mut::<Messages<MouseMotion>>().clear();
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+        app.world_mut().run_system_once(camera_orbit_system).unwrap();
+    }
+
+    fn state(app: &App, camera: Entity) -> (f32, f32, f32, f32) {
+        match app.world().get::<ActiveCameraMode>(camera).unwrap() {
+            ActiveCameraMode::Orbit(o) => (o.yaw_offset, o.pitch, o.radius, o.idle_secs),
+            _ => panic!("not orbit"),
+        }
+    }
+
+    #[test]
+    fn the_reset_key_snaps_offset_and_pitch_keeps_the_radius_and_clears_the_idle_timer() {
+        let (mut app, cam) = rig(orbit(|_| {}));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
+        frame(&mut app);
+        let (off, pitch, radius, idle) = state(&app, cam);
+        assert_eq!((off, pitch, radius, idle), (0.0, 0.5, 7.0, 0.0), "offset 0, pitch back to initial_pitch, zoom untouched, idle timer cleared");
+    }
+
+    #[test]
+    fn no_reset_without_a_bound_key_or_a_press() {
+        let (mut app, cam) = rig(orbit(|o| o.camera_reset_key = None));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
+        frame(&mut app);
+        let (off, pitch, _, _) = state(&app, cam);
+        assert_eq!((off, pitch), (1.2, 0.85), "an unbound key resets nothing");
+        let (mut app, cam) = rig(orbit(|_| {}));
+        frame(&mut app);
+        assert_eq!(state(&app, cam).0, 1.2, "no press, no reset");
+    }
+
+    #[test]
+    fn a_reset_restarts_the_recenter_delay() {
+        let (mut app, cam) = rig(orbit(|o| {
+            o.recenter = RecenterDef { when: RecenterWhen::Always, delay_secs: 1.0, speed_deg: 90.0 };
+            o.yaw_offset = 1.0;
+        }));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
+        frame(&mut app);
+        // The harness has no input plugin to clear the per-frame `just_pressed`, so clear it as a real frame would.
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        // Nudge the offset by hand: the delay must start over after the reset, so nothing recenters for ~1 s.
+        if let ActiveCameraMode::Orbit(o) = &mut *app.world_mut().get_mut::<ActiveCameraMode>(cam).unwrap() { o.yaw_offset = 1.0; }
+        for _ in 0..30 { frame(&mut app); }
+        assert_eq!(state(&app, cam).0, 1.0, "the full delay runs again after a reset");
+    }
+
+    #[test]
+    fn no_reset_while_the_sim_clock_is_held() {
+        let (mut app, cam) = rig(orbit(|_| {}));
+        app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
+        frame(&mut app);
+        let (off, pitch, _, _) = state(&app, cam);
+        assert_eq!((off, pitch), (1.2, 0.85), "a reset is a snap, not time-scaled: it needs its own pause gate");
     }
 }

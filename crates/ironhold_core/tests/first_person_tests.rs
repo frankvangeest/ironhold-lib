@@ -641,3 +641,15 @@ mod hide_own_body {
         );
     }
 }
+
+/// Phase B: the camera reset (key and R3) belongs to Orbit cameras only; a first-person camera ignores both.
+#[test]
+fn camera_reset_key_and_pad_button_do_nothing_to_a_first_person_camera() {
+    let inputs = inputs_from_ron(ironhold_core::schema::player::ControlScheme::FirstPerson, r#"camera_reset: "KeyV", camera_up: "KeyC""#);
+    let (mut app, _player, camera) = first_person_app(inputs, false, None);
+    hold(&mut app, KeyCode::KeyC, 20);
+    let tilted = pitch(&app, camera);
+    assert!(tilted > 0.1, "precondition: look up tilted the camera, got {tilted}");
+    hold(&mut app, KeyCode::KeyV, 3);
+    assert_eq!(pitch(&app, camera), tilted, "the reset key must not touch a first-person camera");
+}

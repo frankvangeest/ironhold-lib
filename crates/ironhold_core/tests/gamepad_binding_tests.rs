@@ -105,8 +105,8 @@ fn test_input_map() -> InputMap {
         interact: Some("KeyF".to_string()), 
         target_next: Some("Tab".to_string()),
         gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-        gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-        gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+        gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+        gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
         gamepad_deadzone: 0.15, ..InputMap::default()
     }
 }

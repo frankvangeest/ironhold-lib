@@ -59,7 +59,7 @@ positional lookup anymore.
 <!-- b:1576 -->
 
 Button/axis mapping is fully RON-configurable via `InputMap` — `gamepad_jump`/`gamepad_run`/
-`gamepad_interact`/`gamepad_target_next: String` (parsed via `InputMap::parse_gamepad_button`,
+`gamepad_interact`/`gamepad_target_next`/`gamepad_camera_reset: Option<String>` (`None` = unbound; three-state in the seat entry like the keys; read through the typed `InputMap::pad_button(PadRole)`, an exhaustive match, parsed via `InputMap::parse_gamepad_button`,
 mirroring `parse_key`'s validation seam — an unrecognized name `warn!`s and no-ops rather than
 crashing) and `gamepad_deadzone: f32`, all defaulting to the same values every scene had hardcoded
 before this field existed (`South`/`East`/`West`/`North`/`0.15`). Left stick moves/strafes, right

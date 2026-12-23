@@ -4410,8 +4410,8 @@ fn test_seat_entry_empty_defaults_to_wasd_space() {
 fn test_seat_entry_partial_gamepad_only_still_parses() {
     let entry = seat_entry(r#"(seat: "p1", gamepad_run: "LeftTrigger2")"#);
     let inputs = InputMap::resolve(Some(&entry), ControlScheme::ThirdPerson, 0);
-    assert_eq!(inputs.gamepad_run, "LeftTrigger2");
-    assert_eq!(inputs.gamepad_jump, "South");
+    assert_eq!(inputs.gamepad_run.as_deref(), Some("LeftTrigger2"));
+    assert_eq!(inputs.gamepad_jump.as_deref(), Some("South"));
     assert_eq!(inputs.forward.as_deref(), Some("KeyW"));
 }
 

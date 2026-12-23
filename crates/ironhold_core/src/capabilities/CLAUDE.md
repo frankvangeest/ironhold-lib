@@ -309,6 +309,12 @@ Presentation only: nothing here feeds the sim digest. `orbit_state_from_config` 
 `click_select_capture_system` decides a left click on release below `SELECT_DRAG_PIXELS` of pointer travel (`ClickGesture`, capture layer, recorded
 in `SimInput`), because the left button also orbits.
 
+**Camera reset** (`camera_reset` key, `gamepad_camera_reset` button, R3 by default; both resolved at spawn onto `OrbitState.camera_reset_key` /
+`camera_reset_button`): in `camera_orbit_system` only, so First-person, Flycam, Fixed, Follow and Party/Shared cameras ignore it. It snaps `yaw_offset` to 0 and
+`pitch` to `initial_pitch` (radius untouched, `idle_secs` cleared, counts as look input) and is gated on `sim.is_running()` explicitly: the other orbit inputs freeze
+in a pause only because they scale by `Res<Time>`, a snap is not time-scaled. The pad press is `Gamepad::just_pressed` through the target's `BoundGamepad`
+(fine in `Update`; the polled-edge rule is for `FixedUpdate`), so each seat's R3 resets only its own camera. Presentation only: no digest, not in replay.
+
 <!-- b:1359 -->
 ## Keyboard camera look
 

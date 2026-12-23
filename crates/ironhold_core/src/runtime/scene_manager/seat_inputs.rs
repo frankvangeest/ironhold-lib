@@ -82,12 +82,9 @@ pub fn insert_seat_inputs(commands: &mut Commands, config: &ProjectConfig) {
 pub fn seat_entry_warnings(entry: &SeatInputsDef) -> Vec<String> {
     let mut out = Vec::new();
     let seat = crate::schema::seat_name(entry.seat.index());
-    for (field, name) in [
-        ("gamepad_jump", &entry.gamepad_jump),
-        ("gamepad_run", &entry.gamepad_run),
-        ("gamepad_interact", &entry.gamepad_interact),
-        ("gamepad_target_next", &entry.gamepad_target_next),
-    ] {
+    // Every pad role, from `PadRole::ALL`, so a new role cannot be missed. A written `None` (unbound) is fine.
+    for role in crate::schema::player::PadRole::ALL {
+        let (field, Some(name)) = (role.field(), entry.written_pad(role)) else { continue };
         if InputMap::parse_gamepad_button(name).is_none() {
             out.push(format!(
                 "seat_inputs: seat {seat}: {field} {name:?} is not a gamepad button name, so that action will never fire from a controller"
@@ -126,6 +123,14 @@ mod tests {
     #[test]
     fn a_clean_entry_has_no_warnings() {
         assert!(seat_entry_warnings(&entry(r#"(seat: "p2", forward: "ArrowUp", camera_left: "Comma", gamepad_deadzone: 0.2)"#)).is_empty());
+    }
+
+    #[test]
+    fn every_pad_role_is_checked_and_none_is_fine() {
+        let w = seat_entry_warnings(&entry(r#"(seat: "p1", gamepad_camera_reset: "R3", gamepad_run: "Nope")"#));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w.iter().any(|m| m.contains("gamepad_camera_reset")) && w.iter().any(|m| m.contains("gamepad_run")));
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", gamepad_camera_reset: None, gamepad_jump: None)"#)).is_empty());
     }
 
     #[test]

@@ -258,8 +258,8 @@ fn test_player_jump_emits_game_event() {
                 target_next: Some("Tab".to_string()),
 
                 gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false,
@@ -606,8 +606,8 @@ fn test_target_indicator_spawns_on_set_target_and_despawns_on_clear() {
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()),
                 gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -663,8 +663,8 @@ fn test_character_controller_for_ring_tests() -> CharacterController {
             interact: Some("KeyF".to_string()), 
             target_next: Some("Tab".to_string()),
             gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-            gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-            gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+            gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+            gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
             gamepad_deadzone: 0.15, ..InputMap::default()
         },
         is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -827,8 +827,8 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -848,8 +848,8 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -950,8 +950,8 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -971,8 +971,8 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
@@ -1041,8 +1041,8 @@ fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
                 jump: Some("Space".to_string()), run: Some("ShiftLeft".to_string()),
                 interact: Some("KeyF".to_string()), 
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-                gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-                gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+                gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+                gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
                 gamepad_deadzone: 0.15, ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,

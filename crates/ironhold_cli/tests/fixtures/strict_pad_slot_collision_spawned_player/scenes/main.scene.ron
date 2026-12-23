@@ -1,0 +1,13 @@
+(
+    schema_version: 2,
+    name: "main",
+    entities: [],
+    ui: [
+        ActionBar((
+            id: "hud_bar",
+            slots: [
+                (key: "KeyV", gamepad_key: "RightThumb", do_actions: [Log("x")]),
+            ],
+        )),
+    ],
+)

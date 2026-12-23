@@ -435,7 +435,7 @@ fn default_look_speed() -> f32 { 2.0 }
 /// Any field the designer writes always wins over the scheme, and a bare `None` unbinds it.
 /// The scheme no longer changes any key: A/D strafe and Q/E turn in both. It only picks the `run_mode` default
 /// (`ThirdPerson`: `Toggle`, `FirstPerson`: `Hold`) and tells the input system who owns the right stick (a first-person
-/// camera does). See `planning/features/third_person_camera_controls.md` (Phase C).
+/// camera does). See `planning/features/done/third_person_camera_controls.md` (Phase C).
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControlScheme {
     #[default]
@@ -463,39 +463,52 @@ pub enum BindingSource {
     Default,
 }
 
-/// One keyboard role of an [`InputMap`]: what [`InputMap::key`] looks up. A typed enum (not a field-name string) so a
-/// role without a field is a compile error and a typo cannot silently read as "unbound".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyRole {
-    Forward,
-    Backward,
-    StrafeLeft,
-    StrafeRight,
-    TurnLeft,
-    TurnRight,
-    Jump,
-    Run,
-    Interact,
-    /// Cycles targets. Note `tab_targeting_system` (targeting.rs) reads `InputMap.target_next` directly with a `Tab` fallback for an
-    /// unrecognised name (and writing `None` turns keyboard cycling off), not through `InputMap::key`.
-    TargetNext,
-    CameraLeft,
-    CameraRight,
-    CameraUp,
-    CameraDown,
+/// Declares a role enum together with its `COUNT` and `ALL` from ONE variant list, so the list and the enum cannot drift apart (a variant
+/// cannot be forgotten in `ALL`). The exhaustive `field()` matches below still force every variant to be handled where it is read.
+macro_rules! role_enum {
+    ($(#[$em:meta])* $vis:vis enum $name:ident { $( $(#[$vm:meta])* $v:ident ),+ $(,)? }) => {
+        $(#[$em])*
+        $vis enum $name { $( $(#[$vm])* $v ),+ }
+
+        impl $name {
+            /// How many roles there are.
+            pub const COUNT: usize = [$(Self::$v),+].len();
+            /// Every role, in `InputMap` field order.
+            pub const ALL: [$name; Self::COUNT] = [$(Self::$v),+];
+        }
+    };
+}
+
+role_enum! {
+    /// One keyboard role of an [`InputMap`]: what [`InputMap::key`] looks up. A typed enum (not a field-name string) so a
+    /// role without a field is a compile error and a typo cannot silently read as "unbound".
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum KeyRole {
+        Forward,
+        Backward,
+        StrafeLeft,
+        StrafeRight,
+        TurnLeft,
+        TurnRight,
+        Jump,
+        Run,
+        Interact,
+        /// Cycles targets. Note `tab_targeting_system` (targeting.rs) reads `InputMap.target_next` directly with a `Tab` fallback for an
+        /// unrecognised name (and writing `None` turns keyboard cycling off), not through `InputMap::key`.
+        TargetNext,
+        CameraLeft,
+        CameraRight,
+        CameraUp,
+        CameraDown,
+        /// Resets an Orbit camera behind the character (`yaw_offset` 0, pitch back to `initial_pitch`). Unbound by default.
+        CameraReset,
+    }
 }
 
 impl KeyRole {
-    /// Every role, in `InputMap` field order.
-    pub const ALL: [KeyRole; 14] = [
-        KeyRole::Forward, KeyRole::Backward, KeyRole::StrafeLeft, KeyRole::StrafeRight, KeyRole::TurnLeft, KeyRole::TurnRight,
-        KeyRole::Jump, KeyRole::Run, KeyRole::Interact, KeyRole::TargetNext,
-        KeyRole::CameraLeft, KeyRole::CameraRight, KeyRole::CameraUp, KeyRole::CameraDown,
-    ];
-
-    /// Whether this is one of the four `camera_*` keys (plain `Option<String>` in `SeatInputsDef`, not three-state).
+    /// Whether this is one of the `camera_*` keys (plain `Option<String>` in `SeatInputsDef`, not three-state).
     pub fn is_camera(self) -> bool {
-        matches!(self, KeyRole::CameraLeft | KeyRole::CameraRight | KeyRole::CameraUp | KeyRole::CameraDown)
+        matches!(self, KeyRole::CameraLeft | KeyRole::CameraRight | KeyRole::CameraUp | KeyRole::CameraDown | KeyRole::CameraReset)
     }
 
     /// The RON field name of the role (`seat_inputs:` entry, `query bindings`).
@@ -515,6 +528,44 @@ impl KeyRole {
             KeyRole::CameraRight => "camera_right",
             KeyRole::CameraUp => "camera_up",
             KeyRole::CameraDown => "camera_down",
+            KeyRole::CameraReset => "camera_reset",
+        }
+    }
+}
+
+role_enum! {
+    /// One gamepad button role of an [`InputMap`]: what [`InputMap::pad_button`] looks up. A typed enum for the same reason as [`KeyRole`]:
+    /// validate, the seat-entry checks and `query bindings` walk `PadRole::ALL`, so a new role cannot be missed.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PadRole {
+        Jump,
+        Run,
+        Interact,
+        TargetNext,
+        /// Resets an Orbit camera behind the character. Default `"RightThumb"` (R3); write `None` to free the button.
+        CameraReset,
+    }
+}
+
+impl PadRole {
+    /// Whether this role does anything for a player whose authored camera is `camera_mode` (`None`: no `camera_mode`, which is the default
+    /// Orbit camera). Only the camera reset depends on the camera: it applies to an Orbit camera only. `validate` uses this so a first-person,
+    /// fixed or follow seat is not told to free R3. Blind spot, on purpose: a runtime `SetCameraMode` onto an Orbit camera is not visible here.
+    pub fn applies_to(self, camera_mode: Option<&crate::schema::camera::CameraModeDef>) -> bool {
+        match self {
+            PadRole::CameraReset => matches!(camera_mode, None | Some(crate::schema::camera::CameraModeDef::Orbit(_))),
+            PadRole::Jump | PadRole::Run | PadRole::Interact | PadRole::TargetNext => true,
+        }
+    }
+
+    /// The RON field name of the role (`seat_inputs:` entry, `query bindings`).
+    pub fn field(self) -> &'static str {
+        match self {
+            PadRole::Jump => "gamepad_jump",
+            PadRole::Run => "gamepad_run",
+            PadRole::Interact => "gamepad_interact",
+            PadRole::TargetNext => "gamepad_target_next",
+            PadRole::CameraReset => "gamepad_camera_reset",
         }
     }
 }
@@ -559,18 +610,20 @@ pub struct InputMap {
     /// for good. See "How a controller gets assigned to a player" in `docs/20_data_formats.md`.
     pub gamepad_index: Option<usize>,
     /// Gamepad button for jump. Default `"South"` (Xbox A / PlayStation Cross) matches the
-    /// hardcoded behavior every scene had before this field existed.
-    pub gamepad_jump: String,
+    /// hardcoded behavior every scene had before this field existed. `None` = unbound (all five pad buttons can be unbound).
+    pub gamepad_jump: Option<String>,
     /// Gamepad button for run. Default `"East"` (Xbox B / PlayStation Circle) matches the
     /// hardcoded behavior every scene had before this field existed.
-    pub gamepad_run: String,
+    pub gamepad_run: Option<String>,
     /// Gamepad button for interact. Default `"West"` — the genre-conventional "use/interact/
     /// action" face button (Xbox X / PlayStation Square), not merely "whatever doesn't collide
     /// with South/East".
-    pub gamepad_interact: String,
+    pub gamepad_interact: Option<String>,
     /// Gamepad button to cycle Tab-targeting. Default `"North"` — the genre-conventional
     /// "cycle/secondary" face button (Xbox Y / PlayStation Triangle).
-    pub gamepad_target_next: String,
+    pub gamepad_target_next: Option<String>,
+    /// Gamepad button that resets an Orbit camera behind the character. Default `"RightThumb"` (R3).
+    pub gamepad_camera_reset: Option<String>,
     /// Analog stick input below this magnitude is ignored, to avoid stick drift producing tiny
     /// unintended movement/turn/camera-pitch. Default `0.15` matches the hardcoded constant every
     /// scene had before this field existed.
@@ -585,6 +638,8 @@ pub struct InputMap {
     pub camera_right: Option<String>,
     pub camera_up: Option<String>,
     pub camera_down: Option<String>,
+    /// Resets an Orbit camera behind the character (`yaw_offset` 0, pitch back to `initial_pitch`). Unbound by default.
+    pub camera_reset: Option<String>,
     /// Where each layered binding (`forward` ... `target_next`, `run_mode`)
     /// came from, keyed by RON field name. For `ironhold inspect`/`query`; never read at runtime.
     pub sources: std::collections::BTreeMap<&'static str, BindingSource>,
@@ -676,14 +731,16 @@ pub struct SeatInputsDef {
     /// 1-based controller number. Left out (`None` here): the seat's own number. `Some(None)`: written `None`, keyboard only.
     #[serde(default, deserialize_with = "written")]
     pub gamepad: Option<Option<GamepadNumber>>,
-    #[serde(default = "default_gamepad_jump")]
-    pub gamepad_jump: String,
-    #[serde(default = "default_gamepad_run")]
-    pub gamepad_run: String,
-    #[serde(default = "default_gamepad_interact")]
-    pub gamepad_interact: String,
-    #[serde(default = "default_gamepad_target_next")]
-    pub gamepad_target_next: String,
+    #[serde(default, deserialize_with = "written")]
+    pub gamepad_jump: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub gamepad_run: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub gamepad_interact: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub gamepad_target_next: Option<Option<String>>,
+    #[serde(default, deserialize_with = "written")]
+    pub gamepad_camera_reset: Option<Option<String>>,
     #[serde(default = "default_gamepad_deadzone")]
     pub gamepad_deadzone: f32,
     #[serde(default)]
@@ -694,6 +751,8 @@ pub struct SeatInputsDef {
     pub camera_up: Option<String>,
     #[serde(default)]
     pub camera_down: Option<String>,
+    #[serde(default)]
+    pub camera_reset: Option<String>,
 }
 
 impl SeatInputsDef {
@@ -718,7 +777,20 @@ impl SeatInputsDef {
             KeyRole::CameraRight => self.camera_right.as_deref(),
             KeyRole::CameraUp => self.camera_up.as_deref(),
             KeyRole::CameraDown => self.camera_down.as_deref(),
+            KeyRole::CameraReset => self.camera_reset.as_deref(),
         }
+    }
+
+    /// The button name this entry writes for `role` (`Some("")` for an empty string); `None` when left out or written `None`.
+    pub fn written_pad(&self, role: PadRole) -> Option<&str> {
+        let w = match role {
+            PadRole::Jump => &self.gamepad_jump,
+            PadRole::Run => &self.gamepad_run,
+            PadRole::Interact => &self.gamepad_interact,
+            PadRole::TargetNext => &self.gamepad_target_next,
+            PadRole::CameraReset => &self.gamepad_camera_reset,
+        };
+        w.as_ref().and_then(|v| v.as_deref())
     }
 
     /// An entry that writes nothing for `seat`: every key is the scheme's or the engine's default. (Hand-written: a derived `Default` would give the
@@ -738,15 +810,17 @@ impl SeatInputsDef {
             interact: None,
             target_next: None,
             gamepad: None,
-            gamepad_jump: default_gamepad_jump(),
-            gamepad_run: default_gamepad_run(),
-            gamepad_interact: default_gamepad_interact(),
-            gamepad_target_next: default_gamepad_target_next(),
+            gamepad_jump: None,
+            gamepad_run: None,
+            gamepad_interact: None,
+            gamepad_target_next: None,
+            gamepad_camera_reset: None,
             gamepad_deadzone: default_gamepad_deadzone(),
             camera_left: None,
             camera_right: None,
             camera_up: None,
             camera_down: None,
+            camera_reset: None,
         }
     }
 }
@@ -823,6 +897,11 @@ impl InputMap {
         let run = layer(&mut sources, "run", &d.run, default_run_key());
         let interact = layer(&mut sources, "interact", &d.interact, default_interact_key());
         let target_next = layer(&mut sources, "target_next", &d.target_next, default_target_next_key());
+        let gamepad_jump = layer(&mut sources, "gamepad_jump", &d.gamepad_jump, Some("South".to_string()));
+        let gamepad_run = layer(&mut sources, "gamepad_run", &d.gamepad_run, Some("East".to_string()));
+        let gamepad_interact = layer(&mut sources, "gamepad_interact", &d.gamepad_interact, Some("West".to_string()));
+        let gamepad_target_next = layer(&mut sources, "gamepad_target_next", &d.gamepad_target_next, Some("North".to_string()));
+        let gamepad_camera_reset = layer(&mut sources, "gamepad_camera_reset", &d.gamepad_camera_reset, Some("RightThumb".to_string()));
         let run_mode = match d.run_mode {
             Some(m) => {
                 sources.insert("run_mode", BindingSource::Authored);
@@ -837,6 +916,14 @@ impl InputMap {
                 RunMode::Toggle
             }
         };
+        // A source for every key and pad role (`Authored` when the entry writes it, `Default` otherwise), so `query bindings` and the seat
+        // checks never see a role without one. The layered ones already recorded theirs; the `camera_*` keys have no layering.
+        for role in KeyRole::ALL {
+            sources.entry(role.field()).or_insert(if d.written_key(role).is_some() { BindingSource::Authored } else { BindingSource::Default });
+        }
+        for role in PadRole::ALL {
+            sources.entry(role.field()).or_insert(if d.written_pad(role).is_some() { BindingSource::Authored } else { BindingSource::Default });
+        }
         sources.insert("gamepad", if d.gamepad.is_some() { BindingSource::Authored } else { BindingSource::Default });
         let gamepad_index = match d.gamepad {
             Some(Some(n)) => Some(n.index()),
@@ -857,15 +944,17 @@ impl InputMap {
             interact,
             target_next,
             gamepad_index,
-            gamepad_jump: d.gamepad_jump.clone(),
-            gamepad_run: d.gamepad_run.clone(),
-            gamepad_interact: d.gamepad_interact.clone(),
-            gamepad_target_next: d.gamepad_target_next.clone(),
+            gamepad_jump,
+            gamepad_run,
+            gamepad_interact,
+            gamepad_target_next,
+            gamepad_camera_reset,
             gamepad_deadzone: d.gamepad_deadzone,
             camera_left: d.camera_left.clone(),
             camera_right: d.camera_right.clone(),
             camera_up: d.camera_up.clone(),
             camera_down: d.camera_down.clone(),
+            camera_reset: d.camera_reset.clone(),
             sources,
         }
     }
@@ -888,10 +977,6 @@ fn default_interact_key() -> Option<String> {
 }
 
 fn default_target_next_key() -> Option<String> { Some("Tab".to_string()) }
-fn default_gamepad_jump() -> String { "South".to_string() }
-fn default_gamepad_run() -> String { "East".to_string() }
-fn default_gamepad_interact() -> String { "West".to_string() }
-fn default_gamepad_target_next() -> String { "North".to_string() }
 fn default_gamepad_deadzone() -> f32 { 0.15 }
 
 impl InputMap {
@@ -927,20 +1012,25 @@ impl InputMap {
             KeyRole::CameraRight => &self.camera_right,
             KeyRole::CameraUp => &self.camera_up,
             KeyRole::CameraDown => &self.camera_down,
+            KeyRole::CameraReset => &self.camera_reset,
         }
     }
 
-    /// Looks up a gamepad button field by name (`"jump"`, `"run"`, `"interact"`,
-    /// `"target_next"`) and parses it, mirroring `key()`'s keyboard lookup.
-    pub fn gamepad_button(&self, name: &str) -> Option<GamepadButton> {
-        let s = match name {
-            "jump" => &self.gamepad_jump,
-            "run" => &self.gamepad_run,
-            "interact" => &self.gamepad_interact,
-            "target_next" => &self.gamepad_target_next,
-            _ => return None,
-        };
-        Self::parse_gamepad_button(s)
+    /// The parsed gamepad button of one role (`None`: unbound, or an unrecognised name).
+    pub fn pad_button(&self, role: PadRole) -> Option<GamepadButton> {
+        self.pad_field(role).as_deref().and_then(Self::parse_gamepad_button)
+    }
+
+    /// The raw (unparsed) pad binding of one role. The one exhaustive match on [`PadRole`]; validate, the seat-entry checks and
+    /// `query bindings` walk `PadRole::ALL` through it.
+    pub fn pad_field(&self, role: PadRole) -> &Option<String> {
+        match role {
+            PadRole::Jump => &self.gamepad_jump,
+            PadRole::Run => &self.gamepad_run,
+            PadRole::Interact => &self.gamepad_interact,
+            PadRole::TargetNext => &self.gamepad_target_next,
+            PadRole::CameraReset => &self.gamepad_camera_reset,
+        }
     }
 
     pub fn parse_key(s: &str) -> Option<KeyCode> {
@@ -1055,6 +1145,31 @@ impl InputMap {
     /// Parses a gamepad button name (e.g. `"South"`, `"West"`, `"DPadUp"`) into a Bevy
     /// `GamepadButton`. An unrecognized name returns `None` — callers `warn!` and no-op at load
     /// time, mirroring `parse_key`'s existing key-name validation seam.
+    /// A button name with its physical name for messages: `"RightThumb"` -> `RightThumb (R3)`, `"South"` -> `South (A / Cross)`. The names are the
+    /// ones in the docs' button table; an unrecognised name is returned unchanged.
+    pub fn gamepad_button_label(name: &str) -> String {
+        let physical = match name {
+            "South" => "A / Cross",
+            "East" => "B / Circle",
+            "North" => "Y / Triangle",
+            "West" => "X / Square",
+            "LeftTrigger" => "LB / L1",
+            "LeftTrigger2" => "LT / L2",
+            "RightTrigger" => "RB / R1",
+            "RightTrigger2" => "RT / R2",
+            "Select" => "View / Share",
+            "Start" => "Menu / Options",
+            "LeftThumb" => "L3",
+            "RightThumb" => "R3",
+            "DPadUp" => "D-pad up",
+            "DPadDown" => "D-pad down",
+            "DPadLeft" => "D-pad left",
+            "DPadRight" => "D-pad right",
+            _ => return name.to_string(),
+        };
+        format!("{name} ({physical})")
+    }
+
     pub fn parse_gamepad_button(s: &str) -> Option<GamepadButton> {
         match s {
             "South" => Some(GamepadButton::South),
@@ -1271,12 +1386,13 @@ mod seat_inputs_tests {
         let all = InputMap::resolve(Some(&entry(
             r#"(seat: "p1", forward: "KeyI", backward: "KeyK", strafe_left: "KeyJ", strafe_right: "KeyL", turn_left: "KeyU", turn_right: "KeyO",
                 jump: "KeyN", run: "KeyM", interact: "KeyG", target_next: "KeyT",
-                camera_left: "KeyZ", camera_right: "KeyX", camera_up: "KeyC", camera_down: "KeyV")"#)), ControlScheme::ThirdPerson, 0);
+                camera_left: "KeyZ", camera_right: "KeyX", camera_up: "KeyC", camera_down: "KeyV", camera_reset: "KeyB")"#)), ControlScheme::ThirdPerson, 0);
         let expect = [
             (KeyRole::Forward, KeyCode::KeyI), (KeyRole::Backward, KeyCode::KeyK), (KeyRole::StrafeLeft, KeyCode::KeyJ), (KeyRole::StrafeRight, KeyCode::KeyL),
             (KeyRole::TurnLeft, KeyCode::KeyU), (KeyRole::TurnRight, KeyCode::KeyO), (KeyRole::Jump, KeyCode::KeyN), (KeyRole::Run, KeyCode::KeyM),
             (KeyRole::Interact, KeyCode::KeyG), (KeyRole::TargetNext, KeyCode::KeyT),
             (KeyRole::CameraLeft, KeyCode::KeyZ), (KeyRole::CameraRight, KeyCode::KeyX), (KeyRole::CameraUp, KeyCode::KeyC), (KeyRole::CameraDown, KeyCode::KeyV),
+            (KeyRole::CameraReset, KeyCode::KeyB),
         ];
         assert_eq!(expect.len(), KeyRole::ALL.len(), "the table covers every role");
         for (role, key) in expect {
@@ -1288,23 +1404,99 @@ mod seat_inputs_tests {
         assert_eq!(names.len(), KeyRole::ALL.len(), "field names are unique");
     }
 
-    /// `KeyRole::ALL` lists every variant exactly once, in index order: the exhaustive `index` match forces a new variant to be
-    /// added here, and the length check fails until it is also in `ALL`.
+    /// `KeyRole::ALL` and `PadRole::ALL` are generated from the same variant list as the enums (`role_enum!`), so they cannot miss one; this
+    /// pins that every entry is distinct and that every field name is unique.
     #[test]
-    fn key_role_all_is_complete() {
-        fn index(role: KeyRole) -> usize {
-            match role {
-                KeyRole::Forward => 0, KeyRole::Backward => 1, KeyRole::StrafeLeft => 2, KeyRole::StrafeRight => 3,
-                KeyRole::TurnLeft => 4, KeyRole::TurnRight => 5, KeyRole::Jump => 6, KeyRole::Run => 7,
-                KeyRole::Interact => 8, KeyRole::TargetNext => 9,
-                KeyRole::CameraLeft => 10, KeyRole::CameraRight => 11, KeyRole::CameraUp => 12, KeyRole::CameraDown => 13,
-            }
+    fn role_lists_are_generated_from_the_enums_and_names_are_unique() {
+        assert_eq!(KeyRole::ALL.len(), KeyRole::COUNT);
+        assert_eq!(PadRole::ALL.len(), PadRole::COUNT);
+        for (i, a) in KeyRole::ALL.iter().enumerate() {
+            assert!(KeyRole::ALL[i + 1..].iter().all(|b| a != b), "{a:?} is listed twice");
         }
-        const LAST: KeyRole = KeyRole::CameraDown; // keep this the variant with the highest index
-        for (i, role) in KeyRole::ALL.iter().enumerate() {
-            assert_eq!(index(*role), i, "{role:?} is out of place in KeyRole::ALL");
+        for (i, a) in PadRole::ALL.iter().enumerate() {
+            assert!(PadRole::ALL[i + 1..].iter().all(|b| a != b), "{a:?} is listed twice");
         }
-        assert_eq!(KeyRole::ALL.len(), index(LAST) + 1, "a role is missing from KeyRole::ALL");
+        let mut names: Vec<&str> = KeyRole::ALL.iter().map(|r| r.field()).chain(PadRole::ALL.iter().map(|r| r.field())).collect();
+        let n = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), n, "field names are unique");
+    }
+
+    #[test]
+    fn every_role_has_a_source_in_a_resolved_map() {
+        let m = InputMap::resolve(Some(&entry(r#"(seat: "p1", camera_up: "KeyC", gamepad_run: "East", forward: None)"#)), ControlScheme::ThirdPerson, 0);
+        for role in KeyRole::ALL {
+            assert!(m.sources.contains_key(role.field()), "{role:?}");
+        }
+        for role in PadRole::ALL {
+            assert!(m.sources.contains_key(role.field()), "{role:?}");
+        }
+        assert_eq!(m.sources.get("camera_up"), Some(&BindingSource::Authored));
+        assert_eq!(m.sources.get("camera_down"), Some(&BindingSource::Default));
+        assert_eq!(m.sources.get("forward"), Some(&BindingSource::Authored), "a written None is authored");
+        assert_eq!(m.sources.get("gamepad_run"), Some(&BindingSource::Authored));
+        assert_eq!(m.sources.get("gamepad_jump"), Some(&BindingSource::Default));
+    }
+
+    #[test]
+    fn the_camera_reset_pad_role_applies_to_orbit_cameras_only() {
+        use crate::schema::camera::CameraModeDef;
+        let orbit = CameraModeDef::Orbit(CameraConfig::default());
+        let fp: CameraModeDef = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str("FirstPerson((eye_offset: (0.0, 1.6, 0.0)))").unwrap();
+        assert!(PadRole::CameraReset.applies_to(None), "no camera_mode is the default Orbit camera");
+        assert!(PadRole::CameraReset.applies_to(Some(&orbit)));
+        assert!(!PadRole::CameraReset.applies_to(Some(&fp)));
+        for role in [PadRole::Jump, PadRole::Run, PadRole::Interact, PadRole::TargetNext] {
+            assert!(role.applies_to(Some(&fp)), "{role:?} does not depend on the camera");
+        }
+    }
+
+    #[test]
+    fn gamepad_buttons_get_their_physical_names_in_messages() {
+        assert_eq!(InputMap::gamepad_button_label("RightThumb"), "RightThumb (R3)");
+        assert_eq!(InputMap::gamepad_button_label("LeftThumb"), "LeftThumb (L3)");
+        assert_eq!(InputMap::gamepad_button_label("South"), "South (A / Cross)");
+        assert_eq!(InputMap::gamepad_button_label("RightTrigger2"), "RightTrigger2 (RT / R2)");
+        assert_eq!(InputMap::gamepad_button_label("DPadUp"), "DPadUp (D-pad up)");
+        assert_eq!(InputMap::gamepad_button_label("Nope"), "Nope");
+        // Every name the parser accepts has a label (the two tables cannot drift).
+        for name in ["South", "East", "North", "West", "LeftTrigger", "LeftTrigger2", "RightTrigger", "RightTrigger2", "Select", "Start",
+            "LeftThumb", "RightThumb", "DPadUp", "DPadDown", "DPadLeft", "DPadRight"] {
+            assert!(InputMap::parse_gamepad_button(name).is_some());
+            assert_ne!(InputMap::gamepad_button_label(name), name, "{name} needs a label");
+        }
+    }
+
+    /// Pad defaults (South/East/West/North, R3 for the camera reset), the three-state layering and `None` = unbound, and the sources.
+    #[test]
+    fn pad_buttons_default_layer_and_can_be_unbound() {
+        let d = InputMap::default();
+        let want = [("South", PadRole::Jump), ("East", PadRole::Run), ("West", PadRole::Interact), ("North", PadRole::TargetNext), ("RightThumb", PadRole::CameraReset)];
+        for (name, role) in want {
+            assert_eq!(d.pad_field(role).as_deref(), Some(name), "{role:?}");
+            assert!(d.pad_button(role).is_some(), "{role:?} parses");
+            assert_eq!(d.sources.get(role.field()), Some(&BindingSource::Default), "{role:?}");
+        }
+        let e = InputMap::resolve(Some(&entry(r#"(seat: "p1", gamepad_run: "LeftTrigger2", gamepad_camera_reset: None, gamepad_jump: None)"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!(e.gamepad_run.as_deref(), Some("LeftTrigger2"));
+        assert_eq!(e.sources.get("gamepad_run"), Some(&BindingSource::Authored));
+        assert_eq!((e.gamepad_camera_reset.clone(), e.pad_button(PadRole::CameraReset)), (None, None), "a written None unbinds R3");
+        assert_eq!(e.sources.get("gamepad_camera_reset"), Some(&BindingSource::Authored));
+        assert_eq!(e.pad_button(PadRole::Jump), None, "every pad button can be unbound");
+        assert_eq!(e.gamepad_interact.as_deref(), Some("West"), "left out: the default");
+        assert_eq!(entry(r#"(seat: "p1", gamepad_run: "East")"#).written_pad(PadRole::Run), Some("East"));
+        assert_eq!(entry(r#"(seat: "p1", gamepad_run: None)"#).written_pad(PadRole::Run), None);
+    }
+
+    /// The camera reset key is unbound by default and written like the other `camera_*` keys.
+    #[test]
+    fn camera_reset_key_is_unbound_by_default_and_resolves() {
+        assert_eq!(InputMap::default().key(KeyRole::CameraReset), None);
+        let m = InputMap::resolve(Some(&entry(r#"(seat: "p1", camera_reset: "KeyV")"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!(m.key(KeyRole::CameraReset), Some(KeyCode::KeyV));
+        assert!(KeyRole::CameraReset.is_camera());
     }
 
     /// The seat entry and the resolved map agree for every role (both are driven from `KeyRole::ALL` by validate and query).

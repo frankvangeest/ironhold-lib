@@ -1,0 +1,16 @@
+(
+    schema_version: 2,
+    prefabs: {
+        "coop_player_a": (
+            kind: Primitive,
+            shape: Cuboid,
+            components: (
+                tags: ["player"],
+            ),
+            primitive: (
+                radius: 0.4,
+                height: 1.8,
+            ),
+        ),
+    },
+)

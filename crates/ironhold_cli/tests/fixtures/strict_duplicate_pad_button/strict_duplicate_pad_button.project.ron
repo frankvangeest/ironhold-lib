@@ -1,0 +1,8 @@
+(
+    schema_version: 3,
+    initial_scene: "scenes/main.scene.ron",
+    prefab_catalog: "prefabs/prefabs.ron",
+    seat_inputs: [
+        (seat: "p1", gamepad: 1, gamepad_run: "RightThumb"),
+    ],
+)

@@ -407,7 +407,7 @@ pub fn input_translator_system(
             });
         }
 
-        let gamepad_jump = controller.inputs.gamepad_button("jump");
+        let gamepad_jump = controller.inputs.pad_button(crate::schema::player::PadRole::Jump);
         let jump_pressed = controller.inputs.key(KeyRole::Jump)
             .map(|k| sim_input.key_just_pressed(k))
             .unwrap_or(false)
@@ -419,7 +419,7 @@ pub fn input_translator_system(
             });
         }
 
-        let gamepad_run = controller.inputs.gamepad_button("run");
+        let gamepad_run = controller.inputs.pad_button(crate::schema::player::PadRole::Run);
         if controller.inputs.run_mode == crate::schema::player::RunMode::Hold {
             // Hold: report the held state every tick so releasing the key stops the run;
             // `player_movement_system` sets `is_running` from it instead of toggling.

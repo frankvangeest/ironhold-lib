@@ -534,7 +534,7 @@ pub fn tab_targeting_system(
             .map(|name| InputMap::parse_key(name).unwrap_or(KeyCode::Tab));
         // The edge comes from the `SimInput` latch (a tick may see a press made on an earlier frame); Shift is level state, read live.
         let pad = bound.and_then(|b| b.0).filter(|e| gamepad_query.get(*e).is_ok());
-        let gamepad_target_next = controller.inputs.gamepad_button("target_next");
+        let gamepad_target_next = controller.inputs.pad_button(crate::schema::player::PadRole::TargetNext);
         let gamepad_pressed = pad.zip(gamepad_target_next)
             .map(|(pad, btn)| input.gamepad_just_pressed(pad, btn))
             .unwrap_or(false);
