@@ -46,8 +46,8 @@ fn test_input_map() -> InputMap {
         interact: Some("KeyF".to_string()), 
         target_next: Some("Tab".to_string()),
         gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
-        gamepad_jump: "South".to_string(), gamepad_run: "East".to_string(),
-        gamepad_interact: "West".to_string(), gamepad_target_next: "North".to_string(),
+        gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
+        gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
         gamepad_deadzone: 0.15, ..InputMap::default()
     }
 }
@@ -3067,6 +3067,9 @@ fn test_orbit_state() -> ironhold_core::capabilities::camera::OrbitState {
         camera_right_key: None,
         camera_up_key: None,
         camera_down_key: None,
+        camera_reset_key: None,
+        camera_reset_button: None,
+        initial_pitch: 0.5,
         look_speed: 2.0,
         gamepad_deadzone: 0.15,
         recenter: Default::default(),
@@ -4864,7 +4867,7 @@ fn test_gamepad_interact_button_fires_entity_interacted() {
 
     let mut inputs = test_input_map();
     inputs.gamepad_index = Some(0);
-    inputs.gamepad_interact = "West".to_string();
+    inputs.gamepad_interact = Some("West".to_string());
     app.world_mut().spawn((
         CharacterController { inputs, ..test_character_controller() },
         Transform::from_xyz(0.0, 0.0, 0.0),
@@ -4904,7 +4907,7 @@ fn test_gamepad_interact_works_independently_in_two_player_local_coop() {
     // Player 1 — gamepad-routed, near the interactable.
     let mut p1_inputs = test_input_map();
     p1_inputs.gamepad_index = Some(0);
-    p1_inputs.gamepad_interact = "West".to_string();
+    p1_inputs.gamepad_interact = Some("West".to_string());
     app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
         Transform::from_xyz(0.0, 0.0, 0.0),
@@ -4955,7 +4958,7 @@ fn test_gamepad_target_next_advances_targeting_independently_in_two_player_scene
 
     let mut p1_inputs = test_input_map();
     p1_inputs.gamepad_index = Some(0);
-    p1_inputs.gamepad_target_next = "North".to_string();
+    p1_inputs.gamepad_target_next = Some("North".to_string());
     let player1 = app.world_mut().spawn((
         CharacterController { inputs: p1_inputs, ..test_character_controller() },
         PlayerTarget::default(),
@@ -9498,4 +9501,65 @@ fn test_s1b1c_a_spawn_into_a_listed_seat_of_a_non_grid_scene_does_not_raise_lobb
     app.update();
     assert_eq!(slots_by_id(&mut app).len(), 3, "the Spawn filled p3");
     assert_eq!(take_coop_events(&mut app), Vec::<String>::new(), "a non-Grid scene was never joinable: not full");
+}
+
+// ── Phase B: camera reset by pad button (R3), read through the target's BoundGamepad ─────────
+
+fn reset_pad_rig(button: Option<GamepadButton>, bind_pad: bool) -> (App, Entity, Entity, Entity) {
+    let mut app = setup_test_app();
+    app.update();
+    let gamepad = connect_test_gamepad(&mut app);
+    app.update();
+    let mut player = app.world_mut().spawn((test_character_controller(), Transform::default(), GlobalTransform::default()));
+    if bind_pad {
+        player.insert(BoundGamepad(Some(gamepad)));
+    }
+    let player = player.id();
+    let camera = app.world_mut().spawn((
+        Transform::default(),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState {
+            yaw_offset: 1.2, pitch: 0.85, radius: 7.0, idle_secs: 3.0, initial_pitch: 0.5, camera_reset_button: button, ..test_orbit_state()
+        }),
+        OrbitCameraMode,
+        CameraTargets(vec![player]),
+    )).id();
+    (app, gamepad, camera, player)
+}
+
+fn press_reset_pad(app: &mut App, gamepad: Entity, button: GamepadButton) {
+    press_gamepad_button(app, gamepad, button);
+    app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+    app.update();
+}
+
+#[test]
+fn test_gamepad_camera_reset_button_snaps_the_bound_players_camera() {
+    let (mut app, gamepad, camera, _) = reset_pad_rig(Some(GamepadButton::RightThumb), true);
+    press_reset_pad(&mut app, gamepad, GamepadButton::RightThumb);
+    let o = get_orbit(&app, camera);
+    assert_eq!((o.yaw_offset, o.pitch, o.radius, o.idle_secs), (0.0, 0.5, 7.0, 0.0), "R3 resets offset and pitch, keeps the radius, clears the idle timer");
+}
+
+#[test]
+fn test_gamepad_camera_reset_needs_the_players_own_pad_and_a_bound_button() {
+    // No BoundGamepad on the target: another seat's R3 must not reset this camera.
+    let (mut app, gamepad, camera, _) = reset_pad_rig(Some(GamepadButton::RightThumb), false);
+    press_reset_pad(&mut app, gamepad, GamepadButton::RightThumb);
+    assert_eq!(get_orbit(&app, camera).yaw_offset, 1.2);
+    // `gamepad_camera_reset: None` resolves to no button: R3 does nothing.
+    let (mut app, gamepad, camera, _) = reset_pad_rig(None, true);
+    press_reset_pad(&mut app, gamepad, GamepadButton::RightThumb);
+    assert_eq!(get_orbit(&app, camera).yaw_offset, 1.2, "a seat with the reset unbound has no reset");
+}
+
+#[test]
+fn test_gamepad_camera_reset_is_resolved_from_the_seat_entry_at_spawn() {
+    use ironhold_core::schema::player::{ControlScheme, PadRole, SeatInputsDef};
+    let parse = |text: &str| -> SeatInputsDef {
+        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text).unwrap()
+    };
+    let default = InputMap::resolve(Some(&parse(r#"(seat: "p1")"#)), ControlScheme::ThirdPerson, 0);
+    assert_eq!(default.pad_button(PadRole::CameraReset), Some(GamepadButton::RightThumb));
+    let freed = InputMap::resolve(Some(&parse(r#"(seat: "p1", gamepad_camera_reset: None)"#)), ControlScheme::ThirdPerson, 0);
+    assert_eq!(freed.pad_button(PadRole::CameraReset), None, "None frees R3");
 }
