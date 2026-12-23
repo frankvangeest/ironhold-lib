@@ -9563,3 +9563,62 @@ fn test_gamepad_camera_reset_is_resolved_from_the_seat_entry_at_spawn() {
     let freed = InputMap::resolve(Some(&parse(r#"(seat: "p1", gamepad_camera_reset: None)"#)), ControlScheme::ThirdPerson, 0);
     assert_eq!(freed.pad_button(PadRole::CameraReset), None, "None frees R3");
 }
+
+// ── Phase B: the camera reset input resolved through the real spawn path ─────────────────────
+
+/// Loads the two-player split scene with seat p1's entry `p1_entry` and returns each spawned Orbit camera's reset key, reset button and
+/// initial pitch (the p1 camera is the one whose `look_speed` is 3.5).
+fn spawned_reset_inputs(p1_entry: &str) -> Vec<(Option<KeyCode>, Option<GamepadButton>, f32, f32)> {
+    let mut app = setup_test_app();
+    app.update();
+    app.world_mut().insert_resource(LoadedAssetCatalog(AssetCatalog {
+        models: std::collections::BTreeMap::from([
+            ("char_a".to_string(), ModelCatalogEntry { path: "shared/models/characters/character-male-01.glb#Scene0".to_string() }),
+            ("char_b".to_string(), ModelCatalogEntry { path: "shared/models/characters/character-female-01.glb#Scene0".to_string() }),
+        ]),
+        ..Default::default()
+    }));
+    set_test_screen_layout(&mut app, screen_layout_of(None, Some(SplitScreenDef { orientation: SplitOrientation::Vertical, dynamic: None, own_viewport_only: false })));
+    let mut p1_camera = base_camera_config();
+    p1_camera.look_speed = 3.5;
+    p1_camera.initial_pitch = 0.42;
+    insert_seat_inputs(&mut app, p1_entry);
+    let player = |camera: Option<CameraConfig>, model: &str| PrefabDef {
+        kind: PrefabKind::Actor,
+        model: model.to_string(),
+        components: PrefabComponents { tags: vec!["player".to_string()], camera, ..Default::default() },
+        ..Default::default()
+    };
+    app.world_mut().insert_resource(LoadedPrefabCatalog(PrefabCatalog {
+        prefabs: std::collections::BTreeMap::from([
+            ("test_player_1".to_string(), player(Some(p1_camera), "char_a")),
+            ("test_player_2".to_string(), player(None, "char_b")),
+        ]),
+        ..Default::default()
+    }));
+    load_two_player_scene(&mut app);
+    let mut q = app.world_mut().query::<&ActiveCameraMode>();
+    q.iter(app.world()).filter_map(|mode| match mode {
+        ActiveCameraMode::Orbit(c) => Some((c.camera_reset_key, c.camera_reset_button, c.initial_pitch, c.look_speed)),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn test_scene_load_resolves_the_camera_reset_key_and_r3_onto_the_spawned_orbit_camera() {
+    let cams = spawned_reset_inputs(r#"(seat: "p1", camera_reset: "KeyV")"#);
+    assert_eq!(cams.len(), 2, "one Orbit camera per player");
+    let p1 = cams.iter().find(|c| c.3 == 3.5).expect("player 1's camera");
+    assert_eq!(p1.0, Some(KeyCode::KeyV), "camera_reset \"KeyV\" resolves onto camera_reset_key");
+    assert_eq!(p1.1, Some(GamepadButton::RightThumb), "R3 is the default reset button");
+    assert_eq!(p1.2, 0.42, "the reset target pitch is the camera's initial_pitch");
+    let p2 = cams.iter().find(|c| c.3 != 3.5).expect("player 2's camera");
+    assert_eq!((p2.0, p2.1), (None, Some(GamepadButton::RightThumb)), "p2 has no entry: no key, default R3");
+}
+
+#[test]
+fn test_scene_load_gamepad_camera_reset_none_leaves_the_spawned_camera_without_a_button() {
+    let cams = spawned_reset_inputs(r#"(seat: "p1", camera_reset: "KeyV", gamepad_camera_reset: None)"#);
+    let p1 = cams.iter().find(|c| c.3 == 3.5).expect("player 1's camera");
+    assert_eq!((p1.0, p1.1), (Some(KeyCode::KeyV), None), "None frees R3 but keeps the key");
+}
