@@ -18,5 +18,5 @@
             transform: (translation: (2.0, 0.0, 0.0)),
         ),
     ],
-    ui: [ActionBar((id: "bar", seat: "p1", slots: [(key: "KeyQ", do_actions: [JoinPlayerBySeat("p3")])]))],
+    ui: [ActionBar((id: "bar", seat: "p1", slots: [(key: "KeyV", do_actions: [JoinPlayerBySeat("p3")])]))],
 )

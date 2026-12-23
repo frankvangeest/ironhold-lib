@@ -130,7 +130,7 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
             Some(BindingSource::Authored) => "seat_inputs".to_string(),
             Some(BindingSource::Scheme(scheme)) => format!("scheme:{scheme:?}"),
             Some(BindingSource::Default) => "default".to_string(),
-            // Fields the schemes never touch (the `look_*` keys) are authored when set.
+            // Fields the schemes never touch (the `camera_*` keys) are authored when set.
             None => if set { "seat_inputs".to_string() } else { "default".to_string() },
         }
     };
@@ -138,13 +138,12 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
     let mut rows = Vec::new();
     for (field, v) in [
         ("forward", &inputs.forward), ("backward", &inputs.backward),
-        ("left", &inputs.left), ("right", &inputs.right),
         ("strafe_left", &inputs.strafe_left), ("strafe_right", &inputs.strafe_right),
+        ("turn_left", &inputs.turn_left), ("turn_right", &inputs.turn_right),
         ("jump", &inputs.jump), ("run", &inputs.run), ("interact", &inputs.interact),
         ("target_next", &inputs.target_next),
-        ("strafe_mouse_button", &inputs.strafe_mouse_button),
-        ("look_left", &inputs.look_left), ("look_right", &inputs.look_right),
-        ("look_up", &inputs.look_up), ("look_down", &inputs.look_down),
+        ("camera_left", &inputs.camera_left), ("camera_right", &inputs.camera_right),
+        ("camera_up", &inputs.camera_up), ("camera_down", &inputs.camera_down),
     ] {
         rows.push((field, key(v), source_text(field, v.is_some())));
     }

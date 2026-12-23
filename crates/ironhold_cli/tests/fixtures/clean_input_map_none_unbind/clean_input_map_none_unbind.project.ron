@@ -5,6 +5,6 @@
     prefab_catalog: "prefabs/prefabs.ron",
     state_machine_path: "logic/state_machine.ron",
     seat_inputs: [
-        (seat: "p1", strafe_left: "KeyA", strafe_right: "KeyD", left: None, right: None),
+        (seat: "p1", strafe_left: "KeyA", strafe_right: "KeyD", turn_left: None, turn_right: None),
     ],
 )

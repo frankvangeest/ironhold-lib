@@ -12,7 +12,7 @@
         ActionBar((
             id: "hud_bar",
             slots: [
-                (key: "KeyQ", do_actions: [Log("x")]),
+                (key: "KeyV", do_actions: [Log("x")]),
             ],
         )),
     ],
