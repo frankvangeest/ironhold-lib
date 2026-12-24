@@ -8,10 +8,13 @@
 
 use bevy::math::Vec2;
 
-/// Default zone of the left stick (movement), in raw stick units. Exported so a reader with no seat (gamepad UI navigation later) shares it.
-pub const DEFAULT_LEFT_STICK_DEADZONE: f32 = 0.15;
-/// Default zone of the right stick (camera look and character turn), in raw stick units. A worn Xbox 360 stick rests up to about 0.15 off centre.
-pub const DEFAULT_RIGHT_STICK_DEADZONE: f32 = 0.22;
+// The default zones live in `schema/` (next to the seat fields they default; the schema must not depend on `runtime/`) and are re-exported here so
+// a reader with no seat (gamepad UI navigation later) finds them at the same path as the filter.
+pub use crate::schema::player::{DEFAULT_LEFT_STICK_DEADZONE, DEFAULT_RIGHT_STICK_DEADZONE};
+/// Axial zone applied on top of the radial one to the component a split-role reader uses (third-person right stick: X is the character turn, Y is the
+/// camera pitch). An engine constant, not a RON field. Slightly above the slop left after the radial zone of a stick held fully to one side
+/// (about 0.12 raw on the other axis), so tilting the camera does not turn the character and the other way round; a deliberate diagonal clears it.
+pub const SPLIT_AXIAL_ZONE: f32 = 0.15;
 /// A magnitude at or above this reads as full tilt (1.0), so a worn stick that cannot quite reach the rim still gets the full output.
 pub const STICK_OUTER: f32 = 0.95;
 /// Largest accepted zone: the zone is clamped to this so the output range never collapses.
@@ -50,6 +53,33 @@ pub fn look_stick(raw: Vec2, deadzone: f32) -> Vec2 {
         return Vec2::ZERO;
     }
     v * m.sqrt()
+}
+
+/// A scaled axial dead zone on ONE component: `|c| <= SPLIT_AXIAL_ZONE` -> 0; above it the output ramps from 0 to 1 (full deflection stays exactly 1.0).
+/// Only subtraction, division and clamp (bit-exact on native and wasm32).
+fn axial(c: f32) -> f32 {
+    let a = c.abs();
+    if a <= SPLIT_AXIAL_ZONE {
+        return 0.0;
+    }
+    let span = 1.0 - SPLIT_AXIAL_ZONE;
+    let m = ((a - SPLIT_AXIAL_ZONE) / span).min(1.0);
+    if c < 0.0 { -m } else { m }
+}
+
+/// The right stick for a reader that uses ONE of its two axes (third person: X turns the character, Y tilts the camera): the radial zone, then
+/// the small scaled axial zone on each component, so slop on the axis you are not using stays zero while you hold the stick fully along the other.
+/// No curve (the pitch reader adds it through `split_role_pitch`). A non-finite input reads zero.
+pub fn split_role_stick(raw: Vec2, radial_zone: f32) -> Vec2 {
+    let v = stick_filter(raw, radial_zone);
+    Vec2::new(axial(v.x), axial(v.y))
+}
+
+/// The camera pitch input from the right stick in third person: `split_role_stick(..).y` with the look curve (`y * sqrt(|y|)`, exact, no `powf`).
+/// Zero when the axial step leaves nothing, so the caller can use "non-zero" as "this is a look input".
+pub fn split_role_pitch(raw: Vec2, radial_zone: f32) -> f32 {
+    let y = split_role_stick(raw, radial_zone).y;
+    y * y.abs().sqrt()
 }
 
 #[cfg(test)]
@@ -203,6 +233,59 @@ mod tests {
         // The old code, for the record: per-axis 0.15 cut on (0.16, 0.03) leaked 0.16 on X.
         let old = |v: f32| if v.abs() > 0.15 { v } else { 0.0 };
         assert_eq!(old(0.16), 0.16);
+    }
+
+    // ── split-role reads (third-person right stick: X turn, Y pitch) ──
+
+    #[test]
+    fn split_role_axial_step_table() {
+        let z = DEFAULT_RIGHT_STICK_DEADZONE;
+        // At the axial edge and below: zero. Just above: a tiny positive value (a ramp, no step).
+        assert_eq!(split_role_stick(Vec2::new(0.0, 0.10), 0.0).y, 0.0, "inside the axial zone");
+        let just = split_role_stick(Vec2::new(0.0, 0.16), 0.0).y;
+        assert!(just > 0.0 && just < 0.03, "just above the axial edge ramps from zero, got {just}");
+        let above = split_role_stick(Vec2::new(0.0, 0.40), z);
+        assert!(above.y > 0.0 && above.x == 0.0, "{above:?}");
+        // Slop on one axis while the other is held fully: exactly zero on the slop axis, exactly 1.0 on the held one.
+        let held_up = split_role_stick(Vec2::new(0.10, 1.0), z);
+        assert_eq!(held_up.x, 0.0);
+        assert!(held_up.y > 0.99);
+        let held_right = split_role_stick(Vec2::new(1.0, 0.12), z);
+        assert_eq!(held_right.y, 0.0);
+        assert!(held_right.x > 0.99);
+        // Full deflection along an axis is exactly 1.0 (goldens stay put).
+        assert_eq!(split_role_stick(Vec2::new(1.0, 0.0), z), Vec2::new(1.0, 0.0));
+        assert_eq!(split_role_stick(Vec2::new(0.0, -1.0), z), Vec2::new(0.0, -1.0));
+        assert_eq!(split_role_pitch(Vec2::new(0.0, 1.0), z), 1.0);
+        // Negatives are symmetric, each axis independent in direction.
+        let p = split_role_stick(Vec2::new(0.5, -0.6), z);
+        let n = split_role_stick(Vec2::new(-0.5, 0.6), z);
+        assert!(p.x > 0.0 && p.y < 0.0 && close(p, -n), "{p:?} {n:?}");
+        // NaN / inf read zero.
+        assert_eq!(split_role_stick(Vec2::new(f32::NAN, 1.0), z), Vec2::ZERO);
+        assert_eq!(split_role_stick(Vec2::new(0.5, f32::INFINITY), z), Vec2::ZERO);
+        assert_eq!(split_role_pitch(Vec2::new(f32::NAN, 0.5), z), 0.0);
+    }
+
+    #[test]
+    fn a_slow_deliberate_diagonal_clears_both_axial_zones() {
+        let d = split_role_stick(Vec2::new(0.5, 0.5), DEFAULT_RIGHT_STICK_DEADZONE);
+        assert!(d.x > 0.1 && d.y > 0.1 && (d.x - d.y).abs() < EPS, "{d:?}");
+        assert!(split_role_pitch(Vec2::new(0.5, 0.5), DEFAULT_RIGHT_STICK_DEADZONE) > 0.0);
+    }
+
+    #[test]
+    fn the_axial_step_ramps_without_a_jump_and_is_monotonic() {
+        let mut last = 0.0_f32;
+        let mut y = 0.0_f32;
+        while y <= 1.2 {
+            let v = split_role_stick(Vec2::new(0.0, y), 0.0).y;
+            assert!((0.0..=1.0).contains(&v) && v >= last - 1e-6, "y {y}: {v} after {last}");
+            last = v;
+            y += 0.004;
+        }
+        let just_above = split_role_stick(Vec2::new(0.0, 0.0 + 0.2), 0.0).y;
+        assert!(just_above < 0.15, "no step at the axial edge: {just_above}");
     }
 
     #[test]

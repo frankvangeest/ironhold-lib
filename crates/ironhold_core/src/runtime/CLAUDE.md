@@ -35,10 +35,10 @@ not just gamepad logic), and look the pad up with `bound.and_then(|b| b.0).and_t
 
 ## Stick reads (`stick.rs`)
 
-**Every stick read goes through `runtime/stick.rs`** (`move_stick`, `stick_filter`, `look_stick`: a scaled radial zone on the whole stick vector, zone from the seat's
+**Every stick read goes through `runtime/stick.rs`** (`move_stick`, `stick_filter`, `look_stick`, `split_role_stick`/`split_role_pitch`: a scaled radial zone on the whole stick vector, zone from the seat's
 `left_stick_deadzone` / `right_stick_deadzone`), **never a per-axis `abs() >` cut**: a per-axis cut leaks a resting diagonal offset and jumps at the zone edge. The
 module is pure (no state, exact arithmetic only: the look curve is `m * m.sqrt()`, not `powf`), so the translator can call it inside the fixed tick. `Gamepad::get`
-returns the raw axis value, so this zone is the only one. The character turn (right stick X) uses `stick_filter` (no curve); pitch and first-person look use `look_stick`.
+returns the raw axis value, so this zone is the only one. In third person the right stick has two jobs, so the character turn (X, no curve) and the orbit pitch (Y, with the look curve) go through `split_role_stick` / `split_role_pitch`, which add a small scaled axial zone on the one component used; first-person look (both axes) uses `look_stick`. Defaults of the zones live in `schema/` (re-exported by `stick.rs`).
 
 <!-- b:1606.rule -->
 ## Gamepad-triggered hot join (`input.rs`)

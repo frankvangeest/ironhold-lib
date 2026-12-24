@@ -102,11 +102,7 @@ pub fn seat_entry_warnings(entry: &SeatInputsDef) -> Vec<String> {
             out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that action will never fire"));
         }
     }
-    for (field, zone) in [("left_stick_deadzone", entry.left_stick_deadzone), ("right_stick_deadzone", entry.right_stick_deadzone)] {
-        if !(0.0..1.0).contains(&zone) {
-            out.push(format!("seat_inputs: seat {seat}: {field} {zone} should be at least 0 and below 1 (stick values only reach 1)"));
-        }
-    }
+    out.extend(entry.stick_zone_problems(&seat));
     out
 }
 
@@ -137,7 +133,11 @@ mod tests {
 
     #[test]
     fn each_stick_zone_is_range_checked_on_its_own() {
-        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 0.0, right_stick_deadzone: 0.99)"#)).is_empty());
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 0.0, right_stick_deadzone: 0.3)"#)).is_empty());
+        let big = seat_entry_warnings(&entry(r#"(seat: "p1", right_stick_deadzone: 0.6)"#));
+        assert_eq!(big.len(), 1, "{big:?}");
+        assert!(big[0].contains("right_stick_deadzone 0.6") && big[0].contains("less than half") && big[0].contains("barely respond"), "{big:?}");
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 0.49)"#)).is_empty());
         let w = seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 1.0, right_stick_deadzone: -0.1)"#));
         assert_eq!(w.len(), 2, "{w:?}");
         assert!(w.iter().any(|m| m.contains("left_stick_deadzone 1")) && w.iter().any(|m| m.contains("right_stick_deadzone -0.1")), "{w:?}");

@@ -216,7 +216,7 @@ pub const HINTS: &[Hint] = &[
     },
     Hint {
         case: HintCase::SeatGamepadDeadzoneSplit,
-        text: "removed: split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22); write your old value into both to keep the old behaviour, or raise the right stick one if the camera keeps turning after you let go",
+        text: "removed: split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22); write your old value into both to keep about the same zone, or raise right_stick_deadzone if the camera keeps turning after you let go",
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {

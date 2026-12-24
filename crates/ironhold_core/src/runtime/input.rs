@@ -389,8 +389,9 @@ pub fn input_translator_system(
             // `first()`, like `first_person_camera_system`, which only drives a camera's first target.
             let first_person_look = first_person_cameras.iter().any(|t| t.0.first() == Some(&entity));
             if !first_person_look {
-                // The turn uses the zone only (no look curve): steering stays responsive. Y is discarded (it is the camera pitch).
-                let right = crate::runtime::stick::stick_filter(
+                // The turn uses the radial zone plus the small axial zone (`split_role_stick`), no look curve: steering stays responsive, and
+                // sideways slop while the stick is held fully up (tilting the camera) does not turn the character. Y is discarded (it is the pitch).
+                let right = crate::runtime::stick::split_role_stick(
                     Vec2::new(gp.get(GamepadAxis::RightStickX).unwrap_or(0.0), gp.get(GamepadAxis::RightStickY).unwrap_or(0.0)),
                     controller.inputs.right_stick_deadzone,
                 );

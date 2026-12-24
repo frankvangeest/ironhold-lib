@@ -320,8 +320,10 @@ pub fn camera_orbit_system(
 
         // Gamepad camera pitch via right-stick-Y — independent of the mouse-orbit gate above,
         // same rationale as keyboard look above (split-screen disables mouse-orbit per camera).
-        // Right-stick-Y is otherwise unused (only right-stick-X drives InputAction::Turn), so
-        // this is a net-new axis with no conflict. Sign is NOT inverted: pushing the stick up
+        // The right stick has two jobs in third person: X is `Turn` (the character, `input_translator_system`), Y is this
+        // pitch. Each reader goes through `split_role_*`: the radial zone, then a small scaled axial zone on the one component it uses, so
+        // holding the stick fully sideways to turn does not leak slop into the pitch (and the other way round). The pitch keeps the look curve.
+        // Sign is NOT inverted: pushing the stick up
         // (positive GamepadAxis::RightStickY, confirmed by this codebase's existing LeftStickY
         // usage in input_translator_system, where a forward/up push produces move_vec.y > 0
         // matching the keyboard "forward" key) increases pitch toward max_pitch, exactly like
@@ -336,13 +338,13 @@ pub fn camera_orbit_system(
             .and_then(|bound| bound.0)
             .and_then(|e| gamepad_query.get(e).ok());
         if let Some(gp) = gamepad {
-            // The whole right-stick vector goes through the look filter (scaled radial zone plus curve): a per-axis cut leaks
-            // a resting diagonal offset. Only Y is used here; X is `Turn`.
-            let look = crate::runtime::stick::look_stick(
+            // The whole right-stick vector goes through the filter (radial zone, axial step on Y, look curve): a per-axis cut leaks
+            // a resting diagonal offset. Only Y is used here; X is `Turn`. `look_input` is set only when the pitch is non-zero after the
+            // axial step, so a stick held sideways (slop on Y) does not reset the recenter timer.
+            let stick_y = crate::runtime::stick::split_role_pitch(
                 Vec2::new(gp.get(GamepadAxis::RightStickX).unwrap_or(0.0), gp.get(GamepadAxis::RightStickY).unwrap_or(0.0)),
                 orbit.right_stick_deadzone,
             );
-            let stick_y = look.y;
             if stick_y != 0.0 {
                 orbit.pitch = (orbit.pitch + stick_y * orbit.look_speed * dt)
                     .clamp(orbit.min_pitch, orbit.max_pitch);
