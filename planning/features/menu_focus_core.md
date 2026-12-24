@@ -1,6 +1,6 @@
 # Feature: Menu focus core (gamepad and keyboard navigation of UI buttons, phase 1)
 
-_Status: Ready (plan-review done 2026-12-24: architect + UX, one cross-read round; Frank accepted all recommendations D1-D6 on 2026-12-24)_
+_Status: In Progress (branch `feature/menu_focus_core`; Ready 2026-12-24; plan-review done 2026-12-24: architect + UX, one cross-read round; Frank accepted all recommendations D1-D6 on 2026-12-24)_
 _Planned at: `1c100e9` (2026-12-24)_
 
 Sources: `planning/investigations/gamepad_ui_navigation.md` (research 2026-12-16, Frank's decisions 2026-12-17). Backlog item: "Gamepad UI navigation" (multi-phase). Code and Bevy facts below were re-checked against `integration` at `1c100e9` and `bevy_input_focus` / `bevy_ui` 0.18.0.
@@ -10,7 +10,7 @@ Sources: `planning/investigations/gamepad_ui_navigation.md` (research 2026-12-16
 | Phase | Backlog item | Status | Completed |
 |---|---|---|---|
 | 0 | `Start` -> `toggle_pause` in `primitive_world` (pad can open the pause menu) | Done (already in `primitive_world.project.ron:27`) | 2026-12 |
-| 1 | **This plan:** focus core, d-pad and keyboard, activate, default focus (`default_focus` scene field), focus ring, overlay layer, join-press consumption | Ready | - |
+| 1 | **This plan:** focus core, d-pad and keyboard, activate, default focus (`default_focus` scene field), focus ring, overlay layer, join-press consumption | In Progress | - |
 | 2 | Left-stick navigation with repeat (`NavInput::Move` from the stick, hysteresis), `cancel` (East / Escape) with shop and container close, `nav` overrides, `focusable: false`, scene `menu_navigation: Auto \| On \| Off`, more validate checks | Queued | - |
 | 3 | Per-owner focus (which pad drives a pause menu in co-op), split-screen per camera | Queued | - |
 | 4 | Windows: shop, inventory, container, slot menu, dialogue choices (`MenuLayer::Window`) | Queued | - |
