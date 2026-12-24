@@ -85,6 +85,8 @@ Answered by the reviewers, no decision needed:
 - Reviewers now: the architect wants (a) (zone only), UX wants (b) (curve), each with a playtest gate in `primitive_world` (half-tilt turning must not feel sluggish; if it does, fall back to (a) and record it).
 - **Recommendation: (a).** One extra line later is cheap in a 0.x engine, a sluggish steering stick is felt on day one, and (a) keeps the tick free of anything but exact arithmetic. The call site is one function choice, so switching to (b) after the playtest is a one-line change.
 
+**D3 (step-4 review, answered 2026-12-24: "agreed" to option (b)). Third-person right stick, two jobs (X = Turn, Y = pitch): a small scaled AXIAL zone on the component each reader uses, after the radial zone.** One tested helper in `runtime/stick.rs` (`split_role_stick`, plus `split_role_pitch` with the look curve), an engine constant `SPLIT_AXIAL_ZONE`, no RON field; only subtraction, division and clamp (bit-exact on wasm32); full deflection stays exactly 1.0; `look_input` is set only when the pitch is non-zero after the axial step; first-person look keeps `look_stick` (both axes are look). Alternatives rejected: (a) leave the radial zone alone (holding the stick sideways to turn leaks pitch and resets the recenter timer, and the reverse); (c) a RON field per axis (more designer surface for a feel constant); (d) split the two jobs onto separate sticks or buttons (a control-scheme change). Value: the proposal said about 0.10, but after the radial rescale a stick held fully to one side with 0.12 raw slop on the other axis leaves about 0.125 there, so 0.15 was chosen (a deliberate diagonal push still clears it).
+
 ## Redesign candidates (not in this feature)
 
 - First-person look writes the player `Transform` from `Update` with render `dt` (frame-rate dependent, not replay-deterministic): becomes a fixed-tick look input.
@@ -112,5 +114,6 @@ Answered by the reviewers, no decision needed:
 | `local_coop_demo` room3 (two pads) | give p2 a different right stick zone: only p2's camera changes; the pads do not affect each other |
 | `3rd_person_game_demo` | left stick walking ramps smoothly from a small tilt; hands off the pad for 30 s: the character does not creep (the left zone 0.15 is below XInput's own guidance of about 0.24, so a worn left stick may need a higher value) |
 | `first_person_starter` (second line) | track a slowly moving target with the stick: no dead feel near centre |
+| `primitive_world` (Xbox 360 pad, D3) | hold the right stick fully right for 5 s: the camera pitch must not change; hold it fully up: the character must not turn; turn hard while walking: the recenter still swings back after its delay; a slow diagonal push both turns and tilts |
 | `primitive_world` | unplug and replug the same pad: the zones still apply |
 | `entity_logic_demo` | seat sample comment shows the new fields |
