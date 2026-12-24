@@ -1,6 +1,6 @@
 # Feature: Stick filter and dead zones (scaled radial, separate move and look zones)
 
-_Status: In Progress (branch `feature/stick_filter`; Ready 2026-12-24; plan-review done 2026-12-24, Frank answered D1 and D2 the same day; Frank's decisions of 2026-12-17 and his Xbox 360 measurement of 2026-12-24 folded in)_
+_Status: Done 2026-12-24 (branch `feature/stick_filter`; plan-review done 2026-12-24, Frank answered D1, D2 and D3 the same day; Frank's Xbox 360 playtest passed 2026-12-24: no stick drift, still responsive)_
 _Planned at: `10d24cc` (2026-12-24)_
 
 Sources: `planning/investigations/gamepad_stick_drift.md` (research 2026-12-16, decisions 2026-12-17, measurement 2026-12-24). Code facts below were re-checked against `integration` at `10d24cc` (the investigation's line numbers pre-date camera controls A/B/C). Backlog item: "Stick filter and dead zones".
