@@ -1,6 +1,8 @@
 (
   schema_version: 2,
   name: "character_select",
+  // The first button a pad or keyboard player lands on: a character, not "< Back" (which is the top-left-most button).
+  default_focus: "select_male_button",
 
   lighting: (
     ambient: (0.35, 0.32, 0.40),
