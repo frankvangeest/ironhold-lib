@@ -370,7 +370,7 @@ impl Plugin for GamePlugin {
             // the volume of this frame are still applied before any `PlayMusicLoop` of the tick makes a sound (`mute_on_start` holds).
             .add_systems(Update, audio_state_system)
             // The menu focus ring (an `Outline` on the focused button): presentation only, the only writer of a menu button's `Outline`.
-            .add_systems(Update, crate::runtime::menu_focus::menu_focus_visual_system)
+            .add_systems(Update, crate::runtime::menu_focus::menu_focus_visual_system.run_if(resource_changed::<crate::runtime::menu_focus::MenuFocus>))
             // Mirror the chosen volume preset into `GameVariables["audio_volume_percent"]`. After
             // action_executor_system (which applies SetVolume) and before the label system, so the
             // bound Label updates the same frame. The FSM interpreter never reads GameVariables, so

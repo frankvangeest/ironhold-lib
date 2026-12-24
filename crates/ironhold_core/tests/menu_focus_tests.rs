@@ -11,7 +11,10 @@ use bevy::ui::{ComputedNode, UiGlobalTransform};
 use std::time::Duration;
 
 use ironhold_core::capabilities::player::CharacterController;
+use ironhold_core::capabilities::camera::FlycamCameraMode;
+use ironhold_core::capabilities::player::BoundGamepad;
 use ironhold_core::runtime::menu_focus::{MenuFocus, MenuFocusable, MenuLayer, PULSE_SECS};
+use ironhold_core::runtime::scene_manager::ProjectClaimedGamepadBindings;
 use ironhold_core::runtime::scene_manager::UiNodeId;
 use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
 use ironhold_core::runtime::{ActionQueue, PendingSceneLoadMode, SceneHandleV2, UiEvent};
@@ -230,7 +233,7 @@ fn the_keyboard_arrows_and_enter_navigate_and_activate_too() {
     press_key(&mut app, KeyCode::Enter);
     assert_eq!(pressed_triggers(&app), vec!["options".to_string()]);
     press_key(&mut app, KeyCode::Space);
-    assert_eq!(pressed_triggers(&app), vec!["options".to_string()], "Space activates as well");
+    assert!(pressed_triggers(&app).is_empty(), "Space is not an activate key (it is jump and flycam up)");
 }
 
 // ── the ring and its pulse ────────────────────────────────────────────────────────────────────
@@ -460,4 +463,219 @@ fn an_overlay_uses_its_own_default_focus() {
     layout(&mut app, &OVERLAY_LAYOUT);
     app.update();
     assert_eq!(focused(&app), Some(entity_of(&mut app, "exit_button")));
+}
+
+// ── step-4 review: overlay without buttons, context exit, flycam, menu_navigation, claimed bindings ─────────
+
+#[test]
+fn an_open_overlay_without_buttons_blocks_navigation_and_consumes_nothing() {
+    let (mut app, pad) = join_app();
+    load_overlay(&mut app, "", ""); // a button-less overlay (only its backdrop and no UI root)
+    app.update();
+    press(&mut app, pad, GamepadButton::DPadDown);
+    assert!(!visible(&app), "nothing is navigable under a button-less overlay");
+    assert!(pressed_triggers(&app).is_empty());
+    press(&mut app, pad, GamepadButton::South);
+    assert_eq!(pressed_triggers(&app), vec!["join".to_string()], "the press was not consumed, so the scene's join binding still fires");
+    assert!(!visible(&app));
+}
+
+fn player_with_hud_app() -> (App, Entity, Entity) {
+    let mut app = setup_test_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+    app.update();
+    load_base(&mut app, "", r#"Button((id: "hud_button", text: "HUD", action: "ui.hud", position: (16.0, 16.0), size: (200.0, 40.0))),"#);
+    let pad = connect_test_gamepad(&mut app);
+    let player = app.world_mut().spawn((Transform::default(), controller())).id();
+    layout(&mut app, &[("hud_button", 116.0, 36.0)]);
+    app.update();
+    (app, pad, player)
+}
+
+#[test]
+fn the_ring_and_focus_are_gone_after_the_menu_context_ends() {
+    let (mut app, pad, _player) = player_with_hud_app();
+    app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+    load_overlay(&mut app, "", OVERLAY);
+    layout(&mut app, &OVERLAY_LAYOUT);
+    app.update();
+    press(&mut app, pad, GamepadButton::DPadDown);
+    assert!(visible(&app), "the pause overlay is a menu context");
+    app.update();
+    let resume = entity_of(&mut app, "resume_button");
+    assert!(app.world().get::<Outline>(resume).is_some());
+    // The pause closes: the hold is released and the overlay unloaded.
+    app.world_mut().resource_mut::<SimClock>().release(PauseHold::Menu);
+    app.world_mut().resource_mut::<ActionQueue>().push(Action::UnloadOverlay);
+    app.update();
+    app.update();
+    app.update();
+    assert_eq!(focused(&app), None, "no focus outside a menu context");
+    assert!(!visible(&app));
+    assert!(app.world().resource::<MenuFocus>().shared().remembered_base.is_none());
+    let hud = entity_of(&mut app, "hud_button");
+    assert!(app.world().get::<Outline>(hud).is_none(), "no ring left on the HUD button");
+    let mut q = app.world_mut().query_filtered::<&Outline, With<MenuFocusable>>();
+    assert_eq!(q.iter(app.world()).count(), 0);
+}
+
+#[derive(Resource, Default)]
+struct FocusChanges(u32);
+
+fn count_focus_changes(focus: Res<MenuFocus>, mut n: ResMut<FocusChanges>) {
+    if focus.is_changed() {
+        n.0 += 1;
+    }
+}
+
+#[test]
+fn idle_gameplay_does_not_mark_menu_focus_changed() {
+    let (mut app, _pad, _player) = player_with_hud_app();
+    app.init_resource::<FocusChanges>();
+    app.add_systems(Last, count_focus_changes);
+    for _ in 0..3 {
+        app.update();
+    }
+    let before = app.world().resource::<FocusChanges>().0;
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<FocusChanges>().0, before, "a frame of gameplay with a player in play must not touch MenuFocus");
+}
+
+#[test]
+fn a_claimed_pad_binding_skips_a_press_the_menu_consumed_but_start_still_fires() {
+    let (mut app, pad, _player) = player_with_hud_app();
+    // The player owns the pad; a pause overlay is open (Menu hold) with buttons; the project binds South and Start for claimed pads.
+    app.world_mut().insert_resource(ProjectClaimedGamepadBindings(
+        [("South".to_string(), "claimed_south".to_string()), ("Start".to_string(), "claimed_start".to_string())].into_iter().collect(),
+    ));
+    let mut q = app.world_mut().query_filtered::<Entity, With<CharacterController>>();
+    let player = q.single(app.world()).unwrap();
+    app.world_mut().entity_mut(player).insert(BoundGamepad(Some(pad)));
+    app.world_mut().resource_mut::<SimClock>().hold(PauseHold::Menu);
+    load_overlay(&mut app, "", OVERLAY);
+    layout(&mut app, &OVERLAY_LAYOUT);
+    app.update();
+    press(&mut app, pad, GamepadButton::South); // shows the ring: consumed
+    assert!(!pressed_triggers(&app).contains(&"claimed_south".to_string()), "{:?}", pressed_triggers(&app));
+    press(&mut app, pad, GamepadButton::South); // activates the overlay's focused button: consumed
+    assert_eq!(pressed_triggers(&app), vec!["resume".to_string()]);
+    app.world_mut().resource_mut::<Messages<UiEvent>>().clear();
+    press(&mut app, pad, GamepadButton::Start);
+    assert_eq!(pressed_triggers(&app), vec!["claimed_start".to_string()], "Start is not a menu key, so its claimed binding fires");
+}
+
+#[test]
+fn a_flycam_scene_is_not_a_menu_context_under_auto_and_enter_works_under_on() {
+    let flycam_scene = |extra: &str| {
+        let mut app = setup_test_app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+        app.update();
+        load_base(&mut app, extra, r#"Button((id: "quit_button", text: "Quit", action: "ui.quit", position: (16.0, 16.0), size: (200.0, 40.0))),"#);
+        app.world_mut().spawn((Transform::default(), FlycamCameraMode));
+        layout(&mut app, &[("quit_button", 116.0, 36.0)]);
+        app.update();
+        app
+    };
+    let key = |app: &mut App, k: KeyCode| {
+        app.world_mut().resource_mut::<Messages<UiEvent>>().clear();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(k);
+        app.update();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(k);
+    };
+    let mut auto = flycam_scene("");
+    key(&mut auto, KeyCode::Space);
+    key(&mut auto, KeyCode::Space);
+    assert!(pressed_triggers(&auto).is_empty(), "Space is the flycam's up key and never presses a button");
+    key(&mut auto, KeyCode::Enter);
+    assert!(pressed_triggers(&auto).is_empty() && !visible(&auto), "a flying flycam is gameplay: Auto does nothing");
+
+    let mut on = flycam_scene("menu_navigation: On,");
+    key(&mut on, KeyCode::Space);
+    key(&mut on, KeyCode::Space);
+    assert!(pressed_triggers(&on).is_empty() && !visible(&on), "Space never navigates, even with On");
+    key(&mut on, KeyCode::Enter);
+    assert!(visible(&on) && pressed_triggers(&on).is_empty(), "the first Enter only shows the ring");
+    key(&mut on, KeyCode::Enter);
+    assert_eq!(pressed_triggers(&on), vec!["quit".to_string()]);
+}
+
+#[test]
+fn menu_navigation_off_never_navigates_and_an_overlay_uses_its_own_mode() {
+    let mut app = setup_test_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+    app.update();
+    load_base(&mut app, "menu_navigation: Off,", MENU);
+    let pad = connect_test_gamepad(&mut app);
+    layout(&mut app, &MENU_LAYOUT);
+    app.update();
+    press(&mut app, pad, GamepadButton::DPadDown);
+    assert!(!visible(&app), "Off: a player-less scene with buttons is still not navigable");
+    // An overlay with its own (default Auto) mode is navigable while it is the active layer.
+    load_overlay(&mut app, "", OVERLAY);
+    layout(&mut app, &OVERLAY_LAYOUT);
+    app.update();
+    press(&mut app, pad, GamepadButton::DPadDown);
+    assert!(visible(&app), "the overlay's own mode (Auto) applies while it is open");
+}
+
+#[test]
+fn an_overlay_default_focus_id_is_looked_up_among_the_overlay_buttons_only() {
+    let (mut app, _pad) = menu_app();
+    // The overlay has a button whose id equals a base button's id.
+    load_overlay(
+        &mut app,
+        r#"default_focus: "quit_button","#,
+        r#"Button((id: "resume_button", text: "Resume", action: "ui.resume", position: (300.0, 16.0), size: (200.0, 40.0))),
+           Button((id: "quit_button", text: "Quit", action: "ui.quit_overlay", position: (300.0, 66.0), size: (200.0, 40.0))),"#,
+    );
+    let mut q = app.world_mut().query::<(Entity, &UiNodeId, &MenuFocusable)>();
+    let overlay_quit: Entity = q.iter(app.world()).find(|(_, n, m)| n.0 == "quit_button" && m.layer == MenuLayer::Overlay).map(|(e, _, _)| e).unwrap();
+    let ids: Vec<(Entity, String)> = q.iter(app.world()).map(|(e, n, _)| (e, n.0.clone())).collect();
+    for (e, id) in ids {
+        let (x, y) = match id.as_str() {
+            "resume_button" => (400.0, 36.0),
+            "quit_button" if e == overlay_quit => (400.0, 86.0),
+            _ => continue,
+        };
+        app.world_mut().entity_mut(e).insert((ComputedNode { size: Vec2::new(200.0, 40.0), inverse_scale_factor: 1.0, ..default() }, UiGlobalTransform::from_xy(x, y), InheritedVisibility::VISIBLE));
+    }
+    app.update();
+    app.update();
+    assert_eq!(focused(&app), Some(overlay_quit), "the overlay's own button, not the base button with the same id");
+}
+
+// ── the unknown default_focus warns exactly once ─────────────────────────────────────────────────
+
+static LOG_SINK: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+struct SinkWriter;
+impl std::io::Write for SinkWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LOG_SINK.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_unknown_default_focus_warns_exactly_once() {
+    use bevy::log::tracing_subscriber;
+    // One global capture for this test binary (the harness has no LogPlugin); counted by a marker id unique to this test.
+    let sub = tracing_subscriber::fmt().with_writer(|| SinkWriter).with_ansi(false).with_max_level(bevy::log::tracing::Level::WARN).finish();
+    let _ = bevy::log::tracing::subscriber::set_global_default(sub);
+    let mut app = setup_test_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+    app.update();
+    load_base(&mut app, r#"default_focus: "warn_once_marker_xyz","#, MENU);
+    for _ in 0..5 {
+        app.update();
+    }
+    let log = String::from_utf8_lossy(&LOG_SINK.lock().unwrap()).to_string();
+    let n = log.matches("warn_once_marker_xyz").count();
+    assert_eq!(n, 1, "one warning at load, not one per frame; log was:\n{log}");
 }

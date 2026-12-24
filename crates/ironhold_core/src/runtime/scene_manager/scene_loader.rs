@@ -1356,6 +1356,7 @@ pub fn spawn_scene_v2(
             if let Some(id) = &default_focus_id {
                 root_cmd.insert(crate::runtime::menu_focus::MenuDefaultFocus(id.clone()));
             }
+            root_cmd.insert(crate::runtime::menu_focus::MenuNavigationMode(scene.menu_navigation));
             let (pr, pg, pb, pa) = panel_def.background_color;
             let padding = panel_def.padding;
             let gap = panel_def.gap;
@@ -1422,6 +1423,7 @@ pub fn spawn_scene_v2(
             if let Some(id) = &default_focus_id {
                 root_cmd.insert(crate::runtime::menu_focus::MenuDefaultFocus(id.clone()));
             }
+            root_cmd.insert(crate::runtime::menu_focus::MenuNavigationMode(scene.menu_navigation));
             let mut menu_order = 0u32;
             root_cmd.with_children(|parent| {
                 for el in &scene.ui {

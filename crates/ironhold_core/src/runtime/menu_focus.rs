@@ -27,6 +27,7 @@ use crate::capabilities::player::CharacterController;
 use crate::runtime::messages::UiEvent;
 use crate::runtime::sim_clock::{PauseHold, SimClock};
 use crate::runtime::scene_manager::{OverlayEntity, UiNodeId};
+use crate::schema::scene_v2::MenuNavigation;
 use crate::schema::UiAction;
 
 /// Which menu layer a button belongs to: `Overlay` for a button spawned by `LoadSceneOverlay` / `ToggleOverlay`, `Base` otherwise. Stored on the
@@ -46,6 +47,10 @@ pub struct MenuFocusable {
     pub order: u32,
 }
 
+/// On a scene's UI root: the scene's `menu_navigation` mode (`Auto` / `On` / `Off`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuNavigationMode(pub MenuNavigation);
+
 /// On a scene's UI root: the scene's `default_focus` button id (only inserted when the id names a real button of the scene).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct MenuDefaultFocus(pub String);
@@ -57,7 +62,7 @@ pub enum FocusOwner {
 }
 
 /// The state of one owner's focus.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct OwnerFocus {
     /// The focused button, if any.
     pub focused: Option<Entity>,
@@ -84,6 +89,11 @@ impl MenuFocus {
     }
     pub fn shared_mut(&mut self) -> &mut OwnerFocus {
         self.owners.entry(FocusOwner::Shared).or_default()
+    }
+    /// Whether the shared owner is in its idle state (nothing focused, hidden, nothing remembered, no overlay seen, no pulse). A read, so asking never
+    /// marks the resource changed.
+    pub fn is_idle(&self) -> bool {
+        self.owners.get(&FocusOwner::Shared).is_none_or(|o| *o == OwnerFocus::default())
     }
 }
 
@@ -132,9 +142,10 @@ pub struct Cand {
     pub empty: bool,
 }
 
-/// The layer rule: with any `Overlay` button present only the overlay's buttons are navigable, otherwise only the `Base` ones.
-pub fn active_layer(layers: impl IntoIterator<Item = MenuLayer>) -> MenuLayer {
-    if layers.into_iter().any(|l| l == MenuLayer::Overlay) { MenuLayer::Overlay } else { MenuLayer::Base }
+/// The layer rule: while an overlay is open (an `OverlayEntity` root exists) only the overlay's buttons are navigable, otherwise only the `Base` ones. An open
+/// overlay without buttons therefore leaves nothing navigable (and nothing consumed).
+pub fn active_layer(overlay_open: bool) -> MenuLayer {
+    if overlay_open { MenuLayer::Overlay } else { MenuLayer::Base }
 }
 
 /// The navigable buttons of `layer`: visible, laid out, and (when `camera` is given) on that UI camera, sorted by position (top to bottom, then
@@ -170,7 +181,7 @@ pub fn navigate(sorted: &[Cand], origin: Entity, direction: CompassOctant) -> Op
     find_best_candidate(origin_area, direction, &areas, &AutoNavigationConfig::default())
 }
 
-// ── Systems ──────────────────────────────────────────────────────────────────────────────────────
+// â”€â”€ Systems â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 type CandQuery<'w, 's> = Query<
     'w,
@@ -186,54 +197,95 @@ type CandQuery<'w, 's> = Query<
     ),
 >;
 
-fn collect_cands(query: &CandQuery) -> Vec<Cand> {
-    query
-        .iter()
-        .map(|(entity, focusable, computed, transform, inherited, node, camera)| {
-            let (scale, _rotation, translation) = transform.to_scale_angle_translation();
-            let inv = computed.inverse_scale_factor();
-            Cand {
-                entity,
-                layer: focusable.layer,
-                position: translation * inv,
-                size: computed.size() * inv * scale,
-                order: focusable.order,
-                camera: camera.and_then(|c| c.get()),
-                visible: inherited.get() && node.display != Display::None,
-                empty: computed.is_empty(),
-            }
-        })
-        .collect()
+fn collect_cands(query: &CandQuery, out: &mut Vec<Cand>) {
+    out.clear();
+    out.extend(query.iter().map(|(entity, focusable, computed, transform, inherited, node, camera)| {
+        let (scale, _rotation, translation) = transform.to_scale_angle_translation();
+        let inv = computed.inverse_scale_factor();
+        Cand {
+            entity,
+            layer: focusable.layer,
+            position: translation * inv,
+            size: computed.size() * inv * scale,
+            order: focusable.order,
+            camera: camera.and_then(|c| c.get()),
+            visible: inherited.get() && node.display != Display::None,
+            empty: computed.is_empty(),
+        }
+    }));
 }
 
-/// Whether menu navigation is active: the `Menu` pause hold is set, or no live player exists (start menu, character select, game over, lobbies, a
-/// flycam-only scene). While a player is in play the d-pad, South and the arrow keys stay gameplay input.
-pub fn in_menu_context(clock: &SimClock, live_players: bool) -> bool {
-    clock.is_held(PauseHold::Menu) || !live_players
+/// Whether menu navigation is active, from the scene's `menu_navigation` mode: `Off` never, `On` always, `Auto` when the `Menu` pause hold is set or when no
+/// live player and no live flycam camera exists (start menu, character select, game over, lobbies). While a player is in play, or a flycam is flying (its
+/// keys are WASD / Space / Q / E), gameplay keeps the d-pad, South and the arrow keys.
+pub fn in_menu_context(clock: &SimClock, live_players: bool, live_flycam: bool, mode: MenuNavigation) -> bool {
+    match mode {
+        MenuNavigation::Off => false,
+        MenuNavigation::On => true,
+        MenuNavigation::Auto => clock.is_held(PauseHold::Menu) || (!live_players && !live_flycam),
+    }
 }
 
-/// Keeps the focus valid and in the active layer, and applies the mouse: a hover moves focus to the hovered button, a mouse move or click hides the ring.
-/// Runs in `CaptureSet::Ui` right before the driver. Presentation only.
+/// The `menu_navigation` mode in force: the overlay scene's while an overlay is open, otherwise the base scene's (`Auto` when the scene has no UI root).
+fn active_mode(modes: &Query<(&MenuNavigationMode, Has<OverlayEntity>)>, overlay_open: bool) -> MenuNavigation {
+    modes.iter().find(|(_, is_overlay)| *is_overlay == overlay_open).map_or(MenuNavigation::Auto, |(m, _)| m.0)
+}
+
+/// How far the mouse must move in one frame (logical pixels, summed) before it hides the ring: below it a bumped desk does not.
+const MOUSE_HIDE_PX: f32 = 2.0;
+
+/// Keeps the focus valid and in the active layer, applies the mouse (a hover moves focus to the hovered button, a mouse move or click hides the ring) and
+/// counts the activation pulse down. Runs in `CaptureSet::Ui` right before the driver. Presentation only.
+///
+/// Outside a menu context it does nothing but a one-time clear on the exit edge (focus, ring and the remembered base focus are dropped), so gameplay frames cost
+/// a few queries and no `Vec` work, and writes are guarded: `MenuFocus` is marked changed only when a field really changes (the visual system and the pulse
+/// depend on that).
 #[allow(clippy::too_many_arguments)]
 pub fn menu_focus_sync_system(
     mut focus: ResMut<MenuFocus>,
+    clock: Res<SimClock>,
+    time: Res<Time<Real>>,
+    live_players: Query<(), With<CharacterController>>,
+    live_flycams: Query<(), With<crate::capabilities::camera::FlycamCameraMode>>,
+    overlay_roots: Query<(), With<OverlayEntity>>,
+    modes: Query<(&MenuNavigationMode, Has<OverlayEntity>)>,
     cands: CandQuery,
     hovered: Query<(Entity, &Interaction, &MenuFocusable), Changed<Interaction>>,
     default_focus_roots: Query<(&MenuDefaultFocus, Has<OverlayEntity>)>,
-    ids: Query<(Entity, &UiNodeId), With<MenuFocusable>>,
+    ids: Query<&UiNodeId, With<MenuFocusable>>,
     mut mouse_motion: MessageReader<MouseMotion>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
+    mut all: Local<Vec<Cand>>,
 ) {
-    let all = collect_cands(&cands);
-    let layer = active_layer(all.iter().map(|c| c.layer));
-    let sorted = navigable_candidates(&all, layer, None);
-    let overlay_open = all.iter().any(|c| c.layer == MenuLayer::Overlay);
-
-    // A mouse move or click hides the ring (the mouse takes over). Signal: any `MouseMotion` message with a movement, or any mouse button
-    // `just_pressed` this frame (touch is not handled in phase 1).
-    let moved = mouse_motion.read().any(|m| m.delta != Vec2::ZERO);
+    // The pulse counts down here (not in the visual system): this system's own write would not re-trigger a `resource_changed` run condition on the visual
+    // system, so the countdown lives where the change is made and the visual system runs on every change including the end of the pulse.
+    if focus.shared().pulse_remaining > 0.0 {
+        let state = focus.shared_mut();
+        state.pulse_remaining = (state.pulse_remaining - time.delta_secs()).max(0.0);
+    }
+    // The mouse messages are drained every frame so a move made outside a menu is not counted later.
+    let moved = mouse_motion.read().map(|m| m.delta.length()).sum::<f32>() > MOUSE_HIDE_PX;
     let clicked = mouse_buttons.get_just_pressed().next().is_some();
-    let state = focus.shared_mut();
+
+    let overlay_open = !overlay_roots.is_empty();
+    let mode = active_mode(&modes, overlay_open);
+    if !in_menu_context(&clock, !live_players.is_empty(), !live_flycams.is_empty(), mode) {
+        // Exit edge: drop the focus, the ring and the remembered base focus (the pulse stops with them).
+        if !focus.is_idle() {
+            *focus.shared_mut() = OwnerFocus::default();
+        }
+        return;
+    }
+
+    collect_cands(&cands, &mut all);
+    let layer = active_layer(overlay_open);
+    let sorted = navigable_candidates(&all, layer, None);
+
+    let before = focus.shared();
+    let mut state = before.clone();
+
+    // A mouse move or click hides the ring (the mouse takes over). Signal: the frame's summed `MouseMotion` over `MOUSE_HIDE_PX`, or any mouse button
+    // `just_pressed` (touch is not handled in phase 1).
     if (moved || clicked) && state.visible {
         state.visible = false;
     }
@@ -257,23 +309,31 @@ pub fn menu_focus_sync_system(
 
     // Focus must be (re)chosen: none, despawned, hidden, or outside the active layer.
     if !state.focused.is_some_and(|f| sorted.iter().any(|c| c.entity == f)) {
-        let want_overlay = layer == MenuLayer::Overlay;
-        let default_id = default_focus_roots.iter().find(|(_, is_overlay)| *is_overlay == want_overlay).map(|(d, _)| d.0.clone());
-        let default_entity = default_id.and_then(|id| ids.iter().find(|(_, n)| n.0 == id).map(|(e, _)| e));
+        // The scene's `default_focus` id is looked up only among the active layer's candidates (an overlay's id may equal a base button's id).
+        let default_id = default_focus_roots.iter().find(|(_, is_overlay)| *is_overlay == overlay_open).map(|(d, _)| d.0.as_str());
+        let default_entity = default_id.and_then(|id| sorted.iter().find(|c| ids.get(c.entity).is_ok_and(|n| n.0 == id)).map(|c| c.entity));
         let remembered = if layer == MenuLayer::Base { state.remembered_base } else { None };
         state.focused = choose_focus(&sorted, remembered, default_entity);
     }
+
+    if state != before {
+        *focus.shared_mut() = state;
+    }
 }
 
-/// The driver: reads the d-pad / South of every connected pad and the arrow keys / Enter / Space, in a menu context only, and acts on the focus.
-/// Right after `global_input_system` and before `unclaimed_gamepad_trigger_system` (so a consumed press never reaches the join trigger).
+/// The driver: reads the d-pad / South of every connected pad and the arrow keys / Enter, in a menu context only, and acts on the focus.
+/// Right after `global_input_system` and before `unclaimed_gamepad_trigger_system` (so a consumed press never reaches the join trigger or a claimed binding).
 /// While the ring is hidden the FIRST navigation input of any kind (a direction or an activate) only shows it. A direction moves focus; an activate
 /// writes the `UiEvent::ButtonPressed` a click writes (never touching `Interaction`) and starts the pulse. Outside a menu context, or with no
-/// navigable button, nothing is consumed: gameplay keeps the d-pad, South and the arrow keys, and a join press on a player-less scene still joins.
+/// navigable button (including an open overlay without buttons), nothing is consumed: gameplay keeps the d-pad, South and the arrow keys, and a join press
+/// on a player-less scene without buttons still joins.
 #[allow(clippy::too_many_arguments)]
 pub fn menu_nav_system(
     clock: Res<SimClock>,
     live_players: Query<(), With<CharacterController>>,
+    live_flycams: Query<(), With<crate::capabilities::camera::FlycamCameraMode>>,
+    overlay_roots: Query<(), With<OverlayEntity>>,
+    modes: Query<(&MenuNavigationMode, Has<OverlayEntity>)>,
     gamepads: Query<(Entity, &Gamepad)>,
     keyboard: Res<ButtonInput<KeyCode>>,
     cands: CandQuery,
@@ -281,16 +341,21 @@ pub fn menu_nav_system(
     mut focus: ResMut<MenuFocus>,
     mut consumed: ResMut<MenuInputConsumed>,
     mut ui_events: MessageWriter<UiEvent>,
+    mut all: Local<Vec<Cand>>,
     #[cfg(feature = "inspector")] inspector_enabled: Option<Res<crate::inspector::InspectorEnabled>>,
 ) {
-    consumed.0.clear();
+    if !consumed.0.is_empty() {
+        consumed.0.clear();
+    }
     #[cfg(feature = "inspector")]
     if let Some(enabled) = inspector_enabled {
         if enabled.0 {
             return;
         }
     }
-    if !in_menu_context(&clock, !live_players.is_empty()) {
+    let overlay_open = !overlay_roots.is_empty();
+    let mode = active_mode(&modes, overlay_open);
+    if !in_menu_context(&clock, !live_players.is_empty(), !live_flycams.is_empty(), mode) {
         return;
     }
 
@@ -323,23 +388,25 @@ pub fn menu_nav_system(
             inputs.push((NavInput::Move(dir), None));
         }
     }
-    if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::NumpadEnter) || keyboard.just_pressed(KeyCode::Space) {
+    // Enter and NumpadEnter activate. Space does not: it is a flycam "up" and a common jump key, and a stray Space must never press a button.
+    if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::NumpadEnter) {
         inputs.push((NavInput::Activate, None));
     }
     if inputs.is_empty() {
         return;
     }
 
-    let all = collect_cands(&cands);
-    let layer = active_layer(all.iter().map(|c| c.layer));
-    let state = focus.shared_mut();
-    let origin_camera = state.focused.and_then(|f| all.iter().find(|c| c.entity == f)).map(|c| c.camera);
+    collect_cands(&cands, &mut all);
+    let layer = active_layer(overlay_open);
+    let shown = focus.shared();
+    let origin_camera = shown.focused.and_then(|f| all.iter().find(|c| c.entity == f)).map(|c| c.camera);
     let sorted = navigable_candidates(&all, layer, origin_camera);
-    // Nothing to drive (a scene without buttons): consume nothing.
+    // Nothing to drive (a scene without buttons, an open overlay without buttons): consume nothing.
     if sorted.is_empty() {
         return;
     }
 
+    let mut state = shown.clone();
     for (input, pad_press) in inputs {
         if let Some(press) = pad_press {
             consumed.0.push(press);
@@ -369,25 +436,21 @@ pub fn menu_nav_system(
             NavInput::Cancel => {} // produced in phase 2
         }
     }
+    if state != shown {
+        *focus.shared_mut() = state;
+    }
 }
 
 /// The focus ring (`Update`): a bright yellow `Outline` on the focused node while the ring is visible, thicker and white for the activation pulse.
-/// This system is the ONLY writer of the `Outline` of a menu button (it never touches `BackgroundColor`: `button_system` owns the colours), and it
-/// writes only when the value changes.
+/// Runs only when `MenuFocus` changed (the sync system counts the pulse down, so the end of the pulse is a change too). This system is the ONLY writer of the
+/// `Outline` of a menu button (it never touches `BackgroundColor`: `button_system` owns the colours), and it writes only when the value changes.
 pub fn menu_focus_visual_system(
-    mut focus: ResMut<MenuFocus>,
-    time: Res<Time<Real>>,
+    focus: Res<MenuFocus>,
     mut commands: Commands,
     buttons: Query<(Entity, Option<&Outline>), With<MenuFocusable>>,
 ) {
-    let (focused, visible, pulsing) = {
-        let state = focus.shared();
-        (state.focused, state.visible, state.pulse_remaining > 0.0)
-    };
-    if pulsing {
-        let state = focus.shared_mut();
-        state.pulse_remaining = (state.pulse_remaining - time.delta_secs()).max(0.0);
-    }
+    let state = focus.shared();
+    let (focused, visible, pulsing) = (state.focused, state.visible, state.pulse_remaining > 0.0);
     for (entity, outline) in &buttons {
         let wanted = (visible && Some(entity) == focused).then(|| {
             if pulsing {
@@ -423,9 +486,8 @@ mod tests {
 
     #[test]
     fn the_layer_rule_picks_the_overlay_only_when_one_is_open() {
-        assert_eq!(active_layer([MenuLayer::Base, MenuLayer::Base]), MenuLayer::Base);
-        assert_eq!(active_layer([MenuLayer::Base, MenuLayer::Overlay]), MenuLayer::Overlay);
-        assert_eq!(active_layer([]), MenuLayer::Base);
+        assert_eq!(active_layer(false), MenuLayer::Base);
+        assert_eq!(active_layer(true), MenuLayer::Overlay);
         let all = [cand(1, MenuLayer::Base, 0.0, 0.0, 0), cand(2, MenuLayer::Overlay, 0.0, 0.0, 1)];
         assert_eq!(navigable_candidates(&all, MenuLayer::Overlay, None).iter().map(|c| c.entity).collect::<Vec<_>>(), vec![e(2)]);
         assert_eq!(navigable_candidates(&all, MenuLayer::Base, None).iter().map(|c| c.entity).collect::<Vec<_>>(), vec![e(1)]);
@@ -486,15 +548,38 @@ mod tests {
     }
 
     #[test]
-    fn menu_context_is_the_menu_hold_or_no_live_player() {
+    fn menu_context_follows_the_scene_mode_the_menu_hold_and_live_players_and_flycams() {
+        use MenuNavigation::*;
         let mut clock = SimClock::default();
-        assert!(in_menu_context(&clock, false), "a player-less scene is a menu context");
-        assert!(!in_menu_context(&clock, true), "playing with a live player and no hold: gameplay keeps the input");
+        assert!(in_menu_context(&clock, false, false, Auto), "a player-less, flycam-less scene is a menu context");
+        assert!(!in_menu_context(&clock, true, false, Auto), "playing with a live player and no hold: gameplay keeps the input");
+        assert!(!in_menu_context(&clock, false, true, Auto), "a live flycam camera counts as play (its keys are WASD / Space / Q / E)");
         clock.hold(PauseHold::Menu);
-        assert!(in_menu_context(&clock, true), "the Menu hold (pause overlay) is a menu context");
+        assert!(in_menu_context(&clock, true, false, Auto), "the Menu hold (pause overlay) is a menu context");
+        assert!(in_menu_context(&clock, true, true, Auto));
+        assert!(!in_menu_context(&clock, true, true, Off), "Off never navigates, even under the Menu hold");
         clock.release(PauseHold::Menu);
         clock.hold(PauseHold::FocusLoss);
-        assert!(!in_menu_context(&clock, true), "only the Menu hold counts, not a focus-loss hold");
+        assert!(!in_menu_context(&clock, true, false, Auto), "only the Menu hold counts, not a focus-loss hold");
+        assert!(in_menu_context(&clock, true, true, On), "On always navigates");
+        assert!(!in_menu_context(&SimClock::default(), false, false, Off));
+    }
+
+    #[test]
+    fn an_owner_focus_is_idle_only_in_its_default_state() {
+        let mut f = MenuFocus::default();
+        assert!(f.is_idle());
+        f.shared_mut().visible = true;
+        assert!(!f.is_idle());
+        *f.shared_mut() = OwnerFocus::default();
+        assert!(f.is_idle());
+    }
+
+    #[test]
+    fn navigable_default_focus_lookup_is_by_the_active_layer_candidates_only() {
+        // choose_focus only sees the layer's sorted candidates: a default entity that is not among them is ignored.
+        let overlay = [cand(10, MenuLayer::Overlay, 0.0, 0.0, 0), cand(11, MenuLayer::Overlay, 0.0, 50.0, 1)];
+        assert_eq!(choose_focus(&overlay, None, Some(e(1))), Some(e(10)), "a base button's entity is not a candidate of the overlay layer");
     }
 
     #[test]

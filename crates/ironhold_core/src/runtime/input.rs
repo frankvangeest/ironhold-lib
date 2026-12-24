@@ -160,6 +160,8 @@ pub fn unclaimed_gamepad_trigger_system(
             if !claimed.contains(entity) { continue; }
             for (button_name, trigger) in claimed_bindings.0.iter() {
                 let Some(button) = InputMap::parse_gamepad_button(button_name) else { continue };
+                // A press the menu focus driver consumed this frame (South on a focused button in a menu context) is not a binding either.
+                if menu_consumed.contains(*entity, button) { continue; }
                 if gamepad.just_pressed(button) && emitted.insert(trigger.as_str()) {
                     ui_events.write(UiEvent::ButtonPressed(trigger.clone()));
                 }
