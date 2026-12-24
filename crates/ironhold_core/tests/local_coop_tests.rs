@@ -9660,11 +9660,58 @@ fn test_orbit_pitch_ignores_resting_right_stick_offsets() {
 
 #[test]
 fn test_orbit_pitch_ramps_from_the_zone_edge_and_full_tilt_is_full_rate() {
-    let edge = pitch_change_with_right_stick((0.0, 0.24));
-    let gentle = pitch_change_with_right_stick((0.0, 0.5));
+    // Just past the radial zone the output is still inside the small axial zone (Y 0.24 -> 0.027 -> 0): nothing. Past both it ramps.
+    assert_eq!(pitch_change_with_right_stick((0.0, 0.24)), 0.0, "inside the axial step");
+    let edge = pitch_change_with_right_stick((0.0, 0.45));
+    let gentle = pitch_change_with_right_stick((0.0, 0.7));
     let full = pitch_change_with_right_stick((0.0, 1.0));
     assert!(edge > 0.0 && edge < gentle && gentle < full, "edge {edge}, gentle {gentle}, full {full}");
-    assert!(edge < full * 0.05, "no jump at the zone edge");
+    assert!(edge < full * 0.15, "no jump at the end of the zones: {edge} vs {full}");
     // Full tilt is the full rate: look_speed 2.0 rad/s times the frame (the harness steps 1/64 s per update).
     assert!((full - 2.0 / 64.0).abs() < 1e-4, "{full}");
+}
+
+/// Third person, the right stick held fully to one side: slop on the other axis (0.12) must not move the pitch, and must not count as look input,
+/// so a `recenter: Moving` camera still swings back after its delay while the character steers.
+#[test]
+fn test_orbit_pitch_and_recenter_ignore_slop_while_the_stick_is_held_sideways() {
+    use ironhold_core::capabilities::animation_resolver::LocomotionState;
+    use ironhold_core::schema::player::{RecenterDef, RecenterWhen};
+    let mut app = setup_test_app();
+    app.update();
+    let gamepad = connect_test_gamepad(&mut app);
+    app.update();
+    let player = app.world_mut().spawn((
+        test_character_controller(),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        GlobalTransform::default(),
+        BoundGamepad(Some(gamepad)),
+        LocomotionState { moving: true, ..Default::default() },
+    )).id();
+    let camera = app.world_mut().spawn((
+        Transform::default(),
+        ActiveCameraMode::Orbit(ironhold_core::capabilities::camera::OrbitState {
+            pitch: 0.5,
+            yaw_offset: 1.0,
+            recenter: RecenterDef { when: RecenterWhen::Moving, delay_secs: 0.1, speed_deg: 90.0 },
+            ..test_orbit_state()
+        }),
+        OrbitCameraMode,
+        CameraTargets(vec![player]),
+    )).id();
+    set_gamepad_axis(&mut app, gamepad, GamepadAxis::RightStickX, 0.9);
+    set_gamepad_axis(&mut app, gamepad, GamepadAxis::RightStickY, 0.12);
+    for _ in 0..30 {
+        app.update();
+    }
+    let o = get_orbit(&app, camera);
+    assert_eq!(o.pitch, 0.5, "slop on Y while the stick is held sideways must not tilt the camera");
+    assert!(o.yaw_offset < 1.0, "recenter still fires: the slop is not look input, got {}", o.yaw_offset);
+    assert!(o.idle_secs > 0.1, "the idle timer keeps running, got {}", o.idle_secs);
+}
+
+/// A slow deliberate diagonal push clears both axial zones: the pitch moves (and, in `first_person_tests`, the translator turns).
+#[test]
+fn test_orbit_pitch_moves_for_a_deliberate_diagonal_push() {
+    assert!(pitch_change_with_right_stick((0.5, 0.5)) > 0.0);
 }

@@ -745,10 +745,10 @@ fn translator_left_stick_ramps_from_the_zone_edge_and_keeps_the_angle() {
 
 #[test]
 fn translator_right_stick_turn_uses_the_zone_only_no_curve() {
-    // (0.30, 0): (0.30 - 0.22) / (0.95 - 0.22) = 0.10959; the look curve would make it 0.0363.
-    let actions = stick_actions((0.0, 0.0), (0.30, 0.0));
+    // (0.6, 0): radial (0.6 - 0.22) / (0.95 - 0.22) = 0.52055, axial (0.52055 - 0.15) / 0.85 = 0.43594; the look curve would make it 0.2878.
+    let actions = stick_actions((0.0, 0.0), (0.6, 0.0));
     let turn = actions.iter().find_map(|a| match a { InputAction::Turn(v) => Some(*v), _ => None }).expect("a Turn");
-    assert!((turn + 0.10959).abs() < 1e-4, "zone only, got {turn}");
+    assert!((turn + 0.43594).abs() < 1e-4, "zone only, got {turn}");
     let actions = stick_actions((0.0, 0.0), (1.0, 0.0));
     assert!(actions.iter().any(|a| matches!(a, InputAction::Turn(v) if (*v + 1.0).abs() < 1e-5)), "full tilt turns at full rate: {actions:?}");
 }
@@ -761,10 +761,27 @@ fn gamepad_get_returns_the_injected_raw_axis_value() {
     app.update();
     let gp = connect_test_gamepad(&mut app);
     app.update();
-    for (axis, value) in [(GamepadAxis::RightStickX, 0.1234_f32), (GamepadAxis::LeftStickY, -0.0789), (GamepadAxis::RightStickY, 0.5)] {
+    // 0.03 and -0.0789 sit inside Bevy's own +-0.05 dead zone: they must still read back raw (the engine zone is the only one).
+    for (axis, value) in [(GamepadAxis::RightStickX, 0.1234_f32), (GamepadAxis::LeftStickY, -0.0789), (GamepadAxis::RightStickY, 0.5), (GamepadAxis::RightStickX, 0.03)] {
         set_gamepad_axis(&mut app, gp, axis, value);
         app.update();
         let got = app.world().get::<bevy::input::gamepad::Gamepad>(gp).expect("gamepad").get(axis);
         assert_eq!(got, Some(value), "{axis:?} must read back exactly as injected");
     }
+}
+
+/// Third person: the right stick has two jobs. Held fully up to tilt the camera, sideways slop must not turn the character.
+#[test]
+fn translator_stick_held_fully_up_with_sideways_slop_does_not_turn() {
+    for slop in [0.10, -0.10, 0.12] {
+        let actions = stick_actions((0.0, 0.0), (slop, 1.0));
+        assert!(!actions.iter().any(|a| matches!(a, InputAction::Turn(v) if *v != 0.0)), "slop {slop} turned the character: {actions:?}");
+    }
+}
+
+/// A slow deliberate diagonal push clears the axial zone on both axes: it turns (and, in `local_coop_tests`, tilts).
+#[test]
+fn translator_a_deliberate_diagonal_push_still_turns() {
+    let actions = stick_actions((0.0, 0.0), (0.5, 0.5));
+    assert!(actions.iter().any(|a| matches!(a, InputAction::Turn(v) if *v < 0.0)), "{actions:?}");
 }
