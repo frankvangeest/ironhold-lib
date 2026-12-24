@@ -13,4 +13,6 @@ Verified traps:
 - Pad players can open the shop/container/dialogue (interact = West) but have no pad way to close them until phase 4. Interim: bind a built-in panel trigger (e.g. `close_shop`) in `global_claimed_gamepad_bindings`.
 - primitive_world game_over buttons are "Try Again"/"Quit Game".
 
+Impl review (worktree menu_focus_core): default_focus shipped (select_male_button, vol_100), docs section docs/20 ~1650. Open: the interim exit example `"East": "close_shop"` collides with the default gamepad_run (East) and claimed_gamepad_collision; suggest Select; the validate msg could list the scene's button ids.
+
 **How to apply:** at the impl review, check default focus on character_select/options, the room8 South consumption, the docs' "mouse-only in v1" list, and a ring that is revealed by the first press without moving. Related: [[pause-is-cosmetic]], [[ui-trigger-wiring]].
