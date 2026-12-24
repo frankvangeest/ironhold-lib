@@ -21,7 +21,7 @@ fn npc_aggro_test_player_controller() -> CharacterController {
             gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
             gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
             gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-            gamepad_deadzone: 0.15, ..InputMap::default()
+            ..InputMap::default()
         },
         is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
         double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -505,7 +505,7 @@ fn test_camera_shake_inserts_component_on_orbit_camera() {
             camera_reset_button: None,
             initial_pitch: 0.5,
             look_speed: 2.0,
-            gamepad_deadzone: 0.15,
+            right_stick_deadzone: 0.22,
             recenter: Default::default(),
             idle_secs: 0.0,
         }),
@@ -583,7 +583,7 @@ fn test_camera_shake_component_removed_after_expiry() {
             camera_reset_button: None,
             initial_pitch: 0.5,
             look_speed: 2.0,
-            gamepad_deadzone: 0.15,
+            right_stick_deadzone: 0.22,
             recenter: Default::default(),
             idle_secs: 0.0,
         }),

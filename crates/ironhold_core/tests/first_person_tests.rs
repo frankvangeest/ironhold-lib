@@ -653,3 +653,118 @@ fn camera_reset_key_and_pad_button_do_nothing_to_a_first_person_camera() {
     hold(&mut app, KeyCode::KeyV, 3);
     assert_eq!(pitch(&app, camera), tilted, "the reset key must not touch a first-person camera");
 }
+
+// ── stick filter (runtime/stick.rs): scaled radial zone on the whole vector ─────────────────
+
+fn look_after(raw: (f32, f32), updates: usize) -> (f32, f32) {
+    let (mut app, player, camera, gp) = first_person_app_with_pad();
+    set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickX, raw.0);
+    set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickY, raw.1);
+    for _ in 0..updates {
+        app.update();
+    }
+    (yaw(&app, player), pitch(&app, camera))
+}
+
+/// The old per-axis 0.15 cut leaked X for (0.16, 0.03) and read the (0.14, 0.14) diagonal as 0.14 on both axes; the radial zone (0.22) is silent
+/// for every resting offset of a worn Xbox 360 stick.
+#[test]
+fn first_person_look_ignores_resting_offsets_the_per_axis_cut_leaked() {
+    for raw in [(0.16, 0.03), (0.14, 0.14), (0.14, 0.05), (-0.16, -0.03), (0.0, 0.2)] {
+        let (yaw, pitch) = look_after(raw, 8);
+        assert_eq!((yaw, pitch), (0.0, 0.0), "a resting offset {raw:?} must not move the first-person look");
+    }
+}
+
+/// Leaving the zone ramps: just past the edge turns barely, a gentle tilt turns less than full tilt (zone plus look curve).
+#[test]
+fn first_person_look_ramps_from_the_edge_of_the_zone() {
+    let full = look_after((1.0, 0.0), 8).0.abs();
+    let gentle = look_after((0.40, 0.0), 8).0.abs();
+    let edge = look_after((0.23, 0.0), 8).0.abs();
+    assert!(full > 0.0 && gentle > 0.0 && edge > 0.0, "{full} {gentle} {edge}");
+    assert!(edge < gentle && gentle < full, "monotonic ramp: edge {edge}, gentle {gentle}, full {full}");
+    assert!(edge < full * 0.05, "no jump at the edge of the zone: {edge} vs full {full}");
+}
+
+// ── translator: left stick Move and right stick Turn through the filter ─────────────────────
+
+fn third_person_pad_app() -> (App, Entity) {
+    let mut app = setup_test_app();
+    pin_one_tick_per_update(&mut app);
+    app.update();
+    let gp = connect_test_gamepad(&mut app);
+    app.update();
+    app.update();
+    app.world_mut().spawn((
+        Transform::default(),
+        controller(inputs_from_ron(ironhold_core::schema::player::ControlScheme::ThirdPerson, "")),
+        BoundGamepad(Some(gp)),
+    ));
+    (app, gp)
+}
+
+fn stick_actions(left: (f32, f32), right: (f32, f32)) -> Vec<InputAction> {
+    let (mut app, gp) = third_person_pad_app();
+    set_gamepad_axis(&mut app, gp, GamepadAxis::LeftStickX, left.0);
+    set_gamepad_axis(&mut app, gp, GamepadAxis::LeftStickY, left.1);
+    set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickX, right.0);
+    set_gamepad_axis(&mut app, gp, GamepadAxis::RightStickY, right.1);
+    app.update();
+    translated(&mut app)
+}
+
+#[test]
+fn translator_ignores_resting_stick_offsets_on_both_sticks() {
+    // Left zone 0.15, right zone 0.22, both radial.
+    let actions = stick_actions((0.10, 0.10), (0.16, 0.03));
+    assert!(!actions.iter().any(|a| matches!(a, InputAction::Move(v) if *v != Vec2::ZERO)), "left resting offset moved the character: {actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, InputAction::Turn(v) if *v != 0.0)), "right resting offset turned the character: {actions:?}");
+    let actions = stick_actions((0.0, 0.0), (0.14, 0.14));
+    assert!(!actions.iter().any(|a| matches!(a, InputAction::Turn(v) if *v != 0.0)), "{actions:?}");
+}
+
+#[test]
+fn translator_left_stick_ramps_from_the_zone_edge_and_keeps_the_angle() {
+    // Just past the 0.15 edge: tiny, not a jump to 0.15.
+    let actions = stick_actions((0.16, 0.0), (0.0, 0.0));
+    let v = actions.iter().find_map(|a| match a { InputAction::Move(v) => Some(*v), _ => None }).expect("a Move");
+    assert!(v.x > 0.0 && v.x < 0.03, "ramps from zero, got {v:?}");
+    // Mid tilt: (0.5, 0) -> (0.5 - 0.15) / (0.95 - 0.15) = 0.4375.
+    let actions = stick_actions((0.5, 0.0), (0.0, 0.0));
+    let v = actions.iter().find_map(|a| match a { InputAction::Move(v) => Some(*v), _ => None }).expect("a Move");
+    assert!((v.x - 0.4375).abs() < 1e-4 && v.y == 0.0, "{v:?}");
+    // A diagonal keeps its angle.
+    let actions = stick_actions((0.6, 0.6), (0.0, 0.0));
+    let v = actions.iter().find_map(|a| match a { InputAction::Move(v) => Some(*v), _ => None }).expect("a Move");
+    assert!((v.x - v.y).abs() < 1e-4 && v.x > 0.0, "{v:?}");
+    // Full tilt is full speed.
+    let actions = stick_actions((0.0, 1.0), (0.0, 0.0));
+    assert!(actions.iter().any(|a| matches!(a, InputAction::Move(v) if (v.y - 1.0).abs() < 1e-5)), "{actions:?}");
+}
+
+#[test]
+fn translator_right_stick_turn_uses_the_zone_only_no_curve() {
+    // (0.30, 0): (0.30 - 0.22) / (0.95 - 0.22) = 0.10959; the look curve would make it 0.0363.
+    let actions = stick_actions((0.0, 0.0), (0.30, 0.0));
+    let turn = actions.iter().find_map(|a| match a { InputAction::Turn(v) => Some(*v), _ => None }).expect("a Turn");
+    assert!((turn + 0.10959).abs() < 1e-4, "zone only, got {turn}");
+    let actions = stick_actions((0.0, 0.0), (1.0, 0.0));
+    assert!(actions.iter().any(|a| matches!(a, InputAction::Turn(v) if (*v + 1.0).abs() < 1e-5)), "full tilt turns at full rate: {actions:?}");
+}
+
+/// Pins the fact the filter relies on: `Gamepad::get` returns the RAW axis value (Bevy's own 0.05 zone only shapes its events), so the engine's zone
+/// is the only one and the zone values are raw stick units. If a Bevy update changes this, this test fails.
+#[test]
+fn gamepad_get_returns_the_injected_raw_axis_value() {
+    let mut app = setup_test_app();
+    app.update();
+    let gp = connect_test_gamepad(&mut app);
+    app.update();
+    for (axis, value) in [(GamepadAxis::RightStickX, 0.1234_f32), (GamepadAxis::LeftStickY, -0.0789), (GamepadAxis::RightStickY, 0.5)] {
+        set_gamepad_axis(&mut app, gp, axis, value);
+        app.update();
+        let got = app.world().get::<bevy::input::gamepad::Gamepad>(gp).expect("gamepad").get(axis);
+        assert_eq!(got, Some(value), "{axis:?} must read back exactly as injected");
+    }
+}

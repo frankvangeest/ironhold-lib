@@ -4429,7 +4429,7 @@ fn test_input_map_default_impl_matches_a_seat_with_no_entry_except_the_controlle
     assert_eq!(from_entry.gamepad_run, from_default.gamepad_run);
     assert_eq!(from_entry.gamepad_interact, from_default.gamepad_interact);
     assert_eq!(from_entry.gamepad_target_next, from_default.gamepad_target_next);
-    assert_eq!(from_entry.gamepad_deadzone, from_default.gamepad_deadzone);
+    assert_eq!((from_entry.left_stick_deadzone, from_entry.right_stick_deadzone), (from_default.left_stick_deadzone, from_default.right_stick_deadzone));
     assert_eq!(from_entry.camera_left, from_default.camera_left);
     assert_eq!(from_entry.run_mode, from_default.run_mode);
     // The one difference, on purpose: `default()` is "engine keys, no controller"; a runtime seat seeds its own controller.

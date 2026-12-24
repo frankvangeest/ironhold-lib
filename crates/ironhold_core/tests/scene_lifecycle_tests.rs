@@ -96,7 +96,7 @@ fn test_input_abstraction_flow() {
                 gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false,
             jump_velocity: 5.94,

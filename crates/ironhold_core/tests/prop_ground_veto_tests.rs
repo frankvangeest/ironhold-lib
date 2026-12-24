@@ -59,7 +59,7 @@ fn input_map() -> InputMap {
         gamepad_run: Some("East".to_string()),
         gamepad_interact: Some("West".to_string()),
         gamepad_target_next: Some("North".to_string()),
-        gamepad_deadzone: 0.15, ..InputMap::default()
+        ..InputMap::default()
     }
 }
 
