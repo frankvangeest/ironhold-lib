@@ -72,6 +72,11 @@ pub struct GameSceneV2 {
     /// using absolute positioning. `position` on each element is ignored in this mode.
     #[serde(default)]
     pub ui_panel: Option<UiPanelDef>,
+    /// The id of the `Button` / `IconButton` that starts focused when a gamepad or keyboard first navigates this scene's menu (see "Gamepad and
+    /// keyboard navigation" in `docs/20_data_formats.md`). Left out: the button focused before (after an overlay closes), else the top-left-most one.
+    /// An overlay scene uses its own field. `ironhold validate` errors on an id that is not a button of the scene.
+    #[serde(default)]
+    pub default_focus: Option<String>,
     /// Tonemapping applied to all cameras spawned for this scene.
     /// Defaults to `AcesFitted` when omitted.
     /// `TonyMcMapface` and `BlenderFilmic` are not available — see `TonemappingOption`.

@@ -4,6 +4,7 @@ pub mod messages;
 pub mod ordering;
 pub mod scene_manager;
 pub mod input;
+pub mod menu_focus;
 pub mod schedule;
 pub mod sim_clock;
 pub mod sim_digest;

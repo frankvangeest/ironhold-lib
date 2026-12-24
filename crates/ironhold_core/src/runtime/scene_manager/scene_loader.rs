@@ -1319,6 +1319,20 @@ pub fn spawn_scene_v2(
         ));
     }
 
+    // `default_focus`: the button that starts focused. Resolved against the scene's own `Button` / `IconButton` ids; an unknown id warns once here and
+    // the focus falls back (remembered base button, then the top-left-most one).
+    let default_focus_id = scene.default_focus.as_ref().and_then(|id| {
+        let is_button = walk_ui_nodes(&scene.ui).any(|n| match n {
+            UiNodeDef::Button(b) => &b.id == id,
+            UiNodeDef::IconButton(b) => &b.id == id,
+            _ => false,
+        });
+        if !is_button {
+            warn!("scene {:?}: default_focus {:?} is not the id of a Button or IconButton of this scene; the focus falls back to the top-left-most button", scene.name, id);
+        }
+        is_button.then(|| id.clone())
+    });
+
     if !scene.ui.is_empty() {
         if let Some(panel_def) = &scene.ui_panel {
             // Panel mode: full-screen flex root → centered panel box → column of elements.
@@ -1339,12 +1353,16 @@ pub fn spawn_scene_v2(
             } else {
                 root_cmd.insert(LevelEntity);
             }
+            if let Some(id) = &default_focus_id {
+                root_cmd.insert(crate::runtime::menu_focus::MenuDefaultFocus(id.clone()));
+            }
             let (pr, pg, pb, pa) = panel_def.background_color;
             let padding = panel_def.padding;
             let gap = panel_def.gap;
             let panel_width = panel_def.width.map(Val::Px).unwrap_or(Val::Auto);
             let panel_height = panel_def.height.map(Val::Px).unwrap_or(Val::Auto);
             let ui_elements = scene.ui.clone();
+            let mut menu_order = 0u32;
             root_cmd.with_children(|parent| {
                 parent
                     .spawn((
@@ -1377,8 +1395,11 @@ pub fn spawn_scene_v2(
                                 assignments: &params.bar_assignments,
                                 bag_slots: params.player_inventory.max_slots,
                                 depth: 1,
+                                menu_layer: menu_layer(is_overlay),
+                                menu_order,
                             };
                             spawn_ui_element_node(parent, el, node, &mut ctx);
+                            menu_order = ctx.menu_order;
                         }
                     });
             });
@@ -1398,6 +1419,10 @@ pub fn spawn_scene_v2(
             } else {
                 root_cmd.insert(LevelEntity);
             }
+            if let Some(id) = &default_focus_id {
+                root_cmd.insert(crate::runtime::menu_focus::MenuDefaultFocus(id.clone()));
+            }
+            let mut menu_order = 0u32;
             root_cmd.with_children(|parent| {
                 for el in &scene.ui {
                     let node = build_child_node(el, true);
@@ -1412,8 +1437,11 @@ pub fn spawn_scene_v2(
                         assignments: &params.bar_assignments,
                         bag_slots: params.player_inventory.max_slots,
                         depth: 1,
+                        menu_layer: menu_layer(is_overlay),
+                        menu_order,
                     };
                     spawn_ui_element_node(parent, el, node, &mut ctx);
+                    menu_order = ctx.menu_order;
                 }
             });
         }
@@ -1867,6 +1895,23 @@ struct UiSpawnCtx<'a> {
     /// Nesting depth of the node being spawned; a top-level node is depth 1 (matches
     /// `walk_ui_nodes`, so spawning and diagnostics cover exactly the same nodes).
     depth: usize,
+    /// The menu-focus layer of the scene being spawned: `Overlay` while spawning an overlay scene (`LoadSceneOverlay` / `ToggleOverlay`), else `Base`.
+    menu_layer: crate::runtime::menu_focus::MenuLayer,
+    /// Counts the menu buttons spawned in this scene (their spawn order, the tie-break of the focus search).
+    menu_order: u32,
+}
+
+impl UiSpawnCtx<'_> {
+    /// The `MenuFocusable` marker for the next menu button (`Button` / `IconButton` arms only), numbering them in spawn order.
+    fn next_menu_focusable(&mut self) -> crate::runtime::menu_focus::MenuFocusable {
+        let order = self.menu_order;
+        self.menu_order += 1;
+        crate::runtime::menu_focus::MenuFocusable { layer: self.menu_layer, order }
+    }
+}
+
+fn menu_layer(is_overlay: bool) -> crate::runtime::menu_focus::MenuLayer {
+    if is_overlay { crate::runtime::menu_focus::MenuLayer::Overlay } else { crate::runtime::menu_focus::MenuLayer::Base }
 }
 
 /// Builds the wrapping `Node` for one child. Panel mode and `Group` children honour
@@ -2039,6 +2084,7 @@ fn spawn_ui_element_node(
                     BorderColor::from(Color::BLACK),
                     BackgroundColor(bg_color),
                     UiAction::Trigger(trigger),
+                    ctx.next_menu_focusable(),
                 ))
                 .with_children(|parent| {
                     parent.spawn((
@@ -2080,6 +2126,7 @@ fn spawn_ui_element_node(
                     BackgroundColor(Color::NONE),
                     UiAction::Trigger(trigger),
                     crate::IconButtonRoot,
+                    ctx.next_menu_focusable(),
                 ))
                 .with_children(|parent| {
                     if let Some(shadow_color) = shadow_color {

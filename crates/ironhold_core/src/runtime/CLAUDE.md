@@ -33,6 +33,12 @@ Consumers of the pad (`input_translator_system` here, and the gamepad readers in
 **never a required `&BoundGamepad`** (a required one silently drops any test-built player missing it from the whole query tuple,
 not just gamepad logic), and look the pad up with `bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok())`.
 
+## Menu focus (`menu_focus.rs`)
+
+Pad and keyboard menu navigation is capture-layer presentation: `menu_nav_system` runs **right after `global_input_system` and before `unclaimed_gamepad_trigger_system`**
+(it records the pad presses it consumed in `MenuInputConsumed`; the join trigger skips them). It acts only in a menu context (`Menu` hold or no `CharacterController`), writes the
+`UiEvent` a click writes, never touches `Interaction` or `BackgroundColor`, and the focus ring `Outline` has one writer (`menu_focus_visual_system`). Details: `docs/dev/menu_focus.md`.
+
 ## Stick reads (`stick.rs`)
 
 **Every stick read goes through `runtime/stick.rs`** (`move_stick`, `stick_filter`, `look_stick`, `split_role_stick`/`split_role_pitch`: a scaled radial zone on the whole stick vector, zone from the seat's
