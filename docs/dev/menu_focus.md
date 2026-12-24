@@ -25,7 +25,7 @@ touches `Interaction`, never writes `BackgroundColor` (`button_system` owns the 
 
 ## The layer rule
 
-The navigable set is the `MenuFocusable` buttons of the active layer: `Overlay` when any overlay button exists, otherwise `Base`. A button outside the
+The navigable set is the `MenuFocusable` buttons of the active layer: `Overlay` while an overlay is open (an `OverlayEntity` root exists, with or without buttons), otherwise `Base`. An open overlay without buttons therefore leaves nothing navigable and nothing consumed. A button outside the
 active layer is never reachable. Candidates are visible (`InheritedVisibility`, not `Display::None`), laid out (non-empty `ComputedNode`) and on the
 origin's UI camera, sorted by position (top to bottom, then left to right) then spawn order. **Never sorted by `Entity`.** `find_best_candidate` picks the
 neighbour; on a tie the first of the sorted slice wins. There is no wrap-around.
@@ -33,27 +33,26 @@ neighbour; on a tie the first of the sorted slice wins. There is no wrap-around.
 ## Menu context
 
 The driver acts only in a menu context: the `Menu` pause hold is set (`PauseGame`, so the pause and game-over overlays) or no live player exists
-(`CharacterController` query empty: start menu, character select, lobbies, a flycam-only scene). While a player is in play and no hold is set,
+(`CharacterController` query empty AND no live flycam camera, `FlycamCameraMode`: start menu, character select, lobbies). A flying flycam counts as play (its keys are WASD / Space / Q / E). While a player is in play and no hold is set,
 gameplay keeps the d-pad, South and the arrow keys and the menu does nothing and consumes nothing (HUD buttons and non-pausing overlays such as `map` and
-`character_stats` stay mouse-only). A scene with no navigable button consumes nothing either.
+`character_stats` stay mouse-only). A scene with no navigable button consumes nothing either. The scene field `menu_navigation: Auto | On | Off` overrides the rule (`On` always, `Off` never, `Auto` as above); it is stored on each scene's UI root (`MenuNavigationMode`), and the open overlay's own mode applies while an overlay is open, otherwise the base scene's.
 
 ## The first input and the ring
 
-While the ring is hidden the first navigation input of any kind (a direction or an activate) only shows the ring. A mouse move (`MouseMotion` with a
-movement) or click (any mouse button `just_pressed`) hides it; a hover (`Interaction::Hovered`) moves the focus to that button. The ring is an `Outline`
+While the ring is hidden the first navigation input of any kind (a direction or an activate) only shows the ring. A mouse move (the frame's summed `MouseMotion` over about 2 px) or click (any mouse button `just_pressed`) hides it; a hover (`Interaction::Hovered`) moves the focus to that button. The ring is an `Outline`
 (3 px, bright yellow; 6 px white for about 0.1 s of `Time<Real>` after an activate) written only by `menu_focus_visual_system` and only on change.
 
 ## Join-press consumption
 
 `unclaimed_gamepad_trigger_system` (global and scene `unclaimed` bindings, one merged map) skips a (pad, button) in `MenuInputConsumed`, so South on a
 focused button does not also trigger a `join` (`local_coop_demo` room8 binds `South: join`). Consumption includes the press that only shows the ring.
-Outside a menu context nothing is consumed and join works as before. Claimed-pad bindings (`global_claimed_gamepad_bindings`, the pause button) are
-not consumed: the menu never eats Start.
+Outside a menu context nothing is consumed and join works as before. Claimed-pad bindings (`global_claimed_gamepad_bindings`) skip a consumed (pad, button) too (South on a focused button does not also fire a claimed South
+binding); a button the menu does not use, such as Start, still fires.
 
 ## Schedule position
 
 `CaptureSet::Ui`, in this order: `global_input_system`, `menu_focus_sync_system`, `menu_nav_system`, `unclaimed_gamepad_trigger_system`,
-`button_system`, ... The driver must come before the join trigger (it records the consumed presses the trigger reads). The visual system is in `Update`.
+`button_system`, ... The driver must come before the join trigger (it records the consumed presses the trigger reads). The visual system is in `Update`, runs only when `MenuFocus` changed, and the sync system counts the pulse down (its own write would not re-trigger a `resource_changed` run condition). Outside a menu context the sync system only clears the focus, ring and remembered base focus once (the exit edge) and writes nothing else, so gameplay frames do not mark `MenuFocus` changed.
 The driver skips while the inspector is open, like `button_system`. `Gamepad::just_pressed` and `ButtonInput::just_pressed` are legal in the capture layer.
 
 ## Focus lifecycle
