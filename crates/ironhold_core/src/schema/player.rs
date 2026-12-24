@@ -624,10 +624,11 @@ pub struct InputMap {
     pub gamepad_target_next: Option<String>,
     /// Gamepad button that resets an Orbit camera behind the character. Default `"RightThumb"` (R3).
     pub gamepad_camera_reset: Option<String>,
-    /// Analog stick input below this magnitude is ignored, to avoid stick drift producing tiny
-    /// unintended movement/turn/camera-pitch. Default `0.15` matches the hardcoded constant every
-    /// scene had before this field existed.
-    pub gamepad_deadzone: f32,
+    /// Dead zone of the left stick (movement): a radial zone measured from the stick centre in raw stick units, rescaled above it
+    /// (`runtime/stick.rs`). Default `0.15`.
+    pub left_stick_deadzone: f32,
+    /// Dead zone of the right stick (camera look and character turn), same shape. Default `0.22` (a worn Xbox 360 stick rests up to ~0.15 off centre).
+    pub right_stick_deadzone: f32,
     /// Keyboard-held camera yaw/pitch turning, independent of every other player's camera —
     /// needed because split-screen scenes disable mouse-orbit per camera (`orbit_button: "None"`,
     /// since one shared mouse can't drive 2+ independently-active Orbit-mode cameras). `None`
@@ -741,8 +742,10 @@ pub struct SeatInputsDef {
     pub gamepad_target_next: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
     pub gamepad_camera_reset: Option<Option<String>>,
-    #[serde(default = "default_gamepad_deadzone")]
-    pub gamepad_deadzone: f32,
+    #[serde(default = "default_left_stick_deadzone")]
+    pub left_stick_deadzone: f32,
+    #[serde(default = "default_right_stick_deadzone")]
+    pub right_stick_deadzone: f32,
     #[serde(default)]
     pub camera_left: Option<String>,
     #[serde(default)]
@@ -815,7 +818,8 @@ impl SeatInputsDef {
             gamepad_interact: None,
             gamepad_target_next: None,
             gamepad_camera_reset: None,
-            gamepad_deadzone: default_gamepad_deadzone(),
+            left_stick_deadzone: default_left_stick_deadzone(),
+            right_stick_deadzone: default_right_stick_deadzone(),
             camera_left: None,
             camera_right: None,
             camera_up: None,
@@ -949,7 +953,8 @@ impl InputMap {
             gamepad_interact,
             gamepad_target_next,
             gamepad_camera_reset,
-            gamepad_deadzone: d.gamepad_deadzone,
+            left_stick_deadzone: d.left_stick_deadzone,
+            right_stick_deadzone: d.right_stick_deadzone,
             camera_left: d.camera_left.clone(),
             camera_right: d.camera_right.clone(),
             camera_up: d.camera_up.clone(),
@@ -977,7 +982,8 @@ fn default_interact_key() -> Option<String> {
 }
 
 fn default_target_next_key() -> Option<String> { Some("Tab".to_string()) }
-fn default_gamepad_deadzone() -> f32 { 0.15 }
+fn default_left_stick_deadzone() -> f32 { crate::runtime::stick::DEFAULT_LEFT_STICK_DEADZONE }
+fn default_right_stick_deadzone() -> f32 { crate::runtime::stick::DEFAULT_RIGHT_STICK_DEADZONE }
 
 impl InputMap {
     pub fn parse_mouse_button(s: &str) -> Option<MouseButton> {
@@ -1516,6 +1522,15 @@ mod seat_inputs_tests {
             }
         }
         assert!(KeyRole::CameraLeft.is_camera() && !KeyRole::TurnLeft.is_camera());
+    }
+
+    #[test]
+    fn the_two_stick_zones_default_and_resolve_and_the_old_field_is_gone() {
+        let d = InputMap::default();
+        assert_eq!((d.left_stick_deadzone, d.right_stick_deadzone), (0.15, 0.22));
+        let m = InputMap::resolve(Some(&entry(r#"(seat: "p1", right_stick_deadzone: 0.3)"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!((m.left_stick_deadzone, m.right_stick_deadzone), (0.15, 0.3), "left out: its own default");
+        assert!(config(r#"(seat: "p1", gamepad_deadzone: 0.2)"#).is_err(), "gamepad_deadzone was removed");
     }
 
     #[test]

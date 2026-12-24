@@ -349,7 +349,6 @@ pub fn input_translator_system(
         // simply means no gamepad input this tick; keyboard bindings are unaffected either way.
         let pad_entity = bound.and_then(|b| b.0);
         let gamepad = pad_entity.and_then(|e| gamepad_query.get(e).ok());
-        let deadzone = controller.inputs.gamepad_deadzone;
 
         let mut move_vec = Vec2::ZERO;
         let mut turn = 0.0;
@@ -376,10 +375,12 @@ pub fn input_translator_system(
 
         // Gamepad, when bound: left stick strafes/moves, right stick turns (a gamepad has separate sticks for move and turn).
         if let Some(gp) = gamepad {
-            let lx = gp.get(GamepadAxis::LeftStickX).unwrap_or(0.0);
-            let ly = gp.get(GamepadAxis::LeftStickY).unwrap_or(0.0);
-            if lx.abs() > deadzone { move_vec.x += lx; }
-            if ly.abs() > deadzone { move_vec.y += ly; }
+            // Every stick read goes through `runtime/stick.rs` (a scaled radial zone on the whole vector), never a per-axis cut.
+            let left = crate::runtime::stick::move_stick(
+                Vec2::new(gp.get(GamepadAxis::LeftStickX).unwrap_or(0.0), gp.get(GamepadAxis::LeftStickY).unwrap_or(0.0)),
+                controller.inputs.left_stick_deadzone,
+            );
+            move_vec += left;
 
             // A player seen through a `FirstPerson` camera gets right-stick look from
             // `first_person_camera_system` (the one owner of that stick); also emitting `Turn`
@@ -387,8 +388,14 @@ pub fn input_translator_system(
             // `InputMap.controls`, because `SetCameraMode` can swap the camera at runtime.
             // `first()`, like `first_person_camera_system`, which only drives a camera's first target.
             let first_person_look = first_person_cameras.iter().any(|t| t.0.first() == Some(&entity));
-            let rx = gp.get(GamepadAxis::RightStickX).unwrap_or(0.0);
-            if !first_person_look && rx.abs() > deadzone { turn -= rx; }
+            if !first_person_look {
+                // The turn uses the zone only (no look curve): steering stays responsive. Y is discarded (it is the camera pitch).
+                let right = crate::runtime::stick::stick_filter(
+                    Vec2::new(gp.get(GamepadAxis::RightStickX).unwrap_or(0.0), gp.get(GamepadAxis::RightStickY).unwrap_or(0.0)),
+                    controller.inputs.right_stick_deadzone,
+                );
+                turn -= right.x;
+            }
         }
 
         // `clamp_length_max` (not `normalize`) so a fully-analog gamepad tilt keeps its

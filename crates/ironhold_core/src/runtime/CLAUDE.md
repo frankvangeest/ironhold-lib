@@ -33,6 +33,13 @@ Consumers of the pad (`input_translator_system` here, and the gamepad readers in
 **never a required `&BoundGamepad`** (a required one silently drops any test-built player missing it from the whole query tuple,
 not just gamepad logic), and look the pad up with `bound.and_then(|b| b.0).and_then(|e| gamepad_query.get(e).ok())`.
 
+## Stick reads (`stick.rs`)
+
+**Every stick read goes through `runtime/stick.rs`** (`move_stick`, `stick_filter`, `look_stick`: a scaled radial zone on the whole stick vector, zone from the seat's
+`left_stick_deadzone` / `right_stick_deadzone`), **never a per-axis `abs() >` cut**: a per-axis cut leaks a resting diagonal offset and jumps at the zone edge. The
+module is pure (no state, exact arithmetic only: the look curve is `m * m.sqrt()`, not `powf`), so the translator can call it inside the fixed tick. `Gamepad::get`
+returns the raw axis value, so this zone is the only one. The character turn (right stick X) uses `stick_filter` (no curve); pitch and first-person look use `look_stick`.
+
 <!-- b:1606.rule -->
 ## Gamepad-triggered hot join (`input.rs`)
 
