@@ -71,6 +71,7 @@
 - [Load-failure screen (S1b-0)](load_failure_screen_pattern.md) — LoadFailed + hardcoded panel accepted; HINTS table; footer-dir-from-first-entry + any-file rules hint traps; new catalog = new `files` row
 - [Scene screen_layout (S1b-2)](screen_layout_scene_field_pattern.md) — co-op layout is a scene enum; shared removed_field_hint; "validate lists every prefab" is false (parse stops at 1st error)
 - [Seat identity (S1b-1a)](seat_identity_s1b1a_pattern.md) — seat: wiring map, outer-keyed hints, project-wide Spawn pooling traps in missing_seat/seat_gap
+- [Stick filter](stick_filter_pattern.md) — runtime/stick.rs radial zone; left/right_stick_deadzone; radial Y leaks into pitch + pauses recenter while steering
 - [Camera reset + PadRole (3P camera B)](camera_reset_padrole_pattern.md) — pad buttons three-state Option; no within-seat pad dup check; reset has no Action
 - [Role fields + KeyRole (3P camera C)](role_fields_keyrole_pattern.md) — strafe/turn/camera_* fields; KeyRole doesn't protect 4 hand-written key lists in CLI/seat_inputs
 - [Camera yaw_offset + recenter (3P camera A)](camera_yaw_offset_recenter_pattern.md) — offset model, CameraConfig serde defaults, click-on-release 5px; no runtime recenter warn

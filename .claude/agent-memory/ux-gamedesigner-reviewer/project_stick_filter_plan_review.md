@@ -13,4 +13,6 @@ Raised:
 - Reference: the XInput docs' recommended dead zones are about 0.24 (left) and 0.265 (right), so 0.22 for the right stick is conservative; 0.15 for the left is below the guidance.
 - A player with a worn pad cannot fix drift in a web build (the value is designer-time RON): the player setting is the real fix (redesign).
 
+Impl (worktree stick_filter): shipped as `left_stick_deadzone` 0.15 / `right_stick_deadzone` 0.22; turn = zone only, pitch/FP look = zone + curve. Docs consistent; open: no way given to MEASURE a resting offset, hint "raise the right stick one" wording.
+
 **How to apply:** at the impl review, check the hint text, the docs symptom recipe ("camera keeps turning after release -> raise the zone in 0.05 steps"), and the decision taken on curve vs zone-only for turning. Related: [[third-person-camera-controls-plan-review]], [[gamepad-input-system]].
