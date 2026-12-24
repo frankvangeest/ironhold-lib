@@ -4756,6 +4756,10 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
     if let Some(config) = project_config {
         let project_file = project_file_name(project_dir);
         for entry in &config.seat_inputs {
+            // The stick dead zones (shared with the runtime seat-entry warnings): outside 0..1, or 0.5 and above (the stick barely responds).
+            for message in entry.stick_zone_problems(&seat_text(entry.seat.index())) {
+                warnings.push(StrictWarning { source_file: project_file.clone(), message, kind: "stick_deadzone_range" });
+            }
             // Every key role, from `KeyRole::ALL`, so a new role cannot be missed.
             let empties: Vec<&str> = KeyRole::ALL.into_iter().filter(|r| entry.written_key(*r) == Some("")).map(|r| r.field()).collect();
             for name in empties {

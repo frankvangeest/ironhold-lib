@@ -146,11 +146,8 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
     // The two stick dead zones (raw stick units, radial): the effective value and whether the seat wrote it.
-    for (field, zone, default) in [
-        ("left_stick_deadzone", inputs.left_stick_deadzone, ironhold_core::runtime::stick::DEFAULT_LEFT_STICK_DEADZONE),
-        ("right_stick_deadzone", inputs.right_stick_deadzone, ironhold_core::runtime::stick::DEFAULT_RIGHT_STICK_DEADZONE),
-    ] {
-        rows.push((field, format!("{zone}"), if zone == default { "default".to_string() } else { "seat_inputs".to_string() }));
+    for (field, zone) in [("left_stick_deadzone", inputs.left_stick_deadzone), ("right_stick_deadzone", inputs.right_stick_deadzone)] {
+        rows.push((field, format!("{zone}"), source_text(field, false)));
     }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));
     // The silent "my stick does nothing" mistake: a seat that writes `gamepad: None` ignores every controller.

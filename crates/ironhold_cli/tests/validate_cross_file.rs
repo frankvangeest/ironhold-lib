@@ -3708,7 +3708,7 @@ fn a_spawned_players_pad_button_on_a_slot_is_flagged() {
 fn the_removed_gamepad_deadzone_field_gets_a_hint_that_names_the_two_new_fields() {
     let (code, stdout) = validate("seat_inputs_removed_gamepad_deadzone");
     assert_eq!(code, 1, "{stdout}");
-    assert!(stdout.contains("gamepad_deadzone") && stdout.contains("split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22)"), "{stdout}");
+    assert!(stdout.contains("gamepad_deadzone") && stdout.contains("split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22)") && stdout.contains("keep about the same zone"), "{stdout}");
 }
 
 #[test]
@@ -3718,4 +3718,20 @@ fn query_bindings_shows_the_effective_stick_zones_and_where_they_came_from() {
     let line = |field: &str| stdout.lines().find(|l| l.trim_start().starts_with(field)).unwrap_or_else(|| panic!("no {field} row:\n{stdout}")).to_string();
     assert!(line("left_stick_deadzone").contains("0.15") && line("left_stick_deadzone").contains("default"), "{}", line("left_stick_deadzone"));
     assert!(line("right_stick_deadzone").contains("0.3") && line("right_stick_deadzone").contains("seat_inputs"), "{}", line("right_stick_deadzone"));
+}
+
+#[test]
+fn query_bindings_marks_a_zone_that_equals_the_default_as_authored_when_written() {
+    let (code, stdout) = query_bindings("seat_inputs_stick_zone_written_default", false);
+    assert_eq!(code, 0, "{stdout}");
+    let line = |field: &str| stdout.lines().find(|l| l.trim_start().starts_with(field)).unwrap_or_else(|| panic!("no {field} row:\n{stdout}")).to_string();
+    assert!(line("left_stick_deadzone").contains("0.15") && line("left_stick_deadzone").contains("seat_inputs"), "written 0.15 is authored: {}", line("left_stick_deadzone"));
+    assert!(line("right_stick_deadzone").contains("0.22") && line("right_stick_deadzone").contains("default"), "{}", line("right_stick_deadzone"));
+}
+
+#[test]
+fn a_very_large_stick_zone_is_a_strict_warning_with_the_reason() {
+    let (code, stdout) = validate_strict("seat_inputs_stick_zone_huge");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("right_stick_deadzone 0.6 is a very large dead zone") && stdout.contains("less than half of the stick's travel"), "{stdout}");
 }
