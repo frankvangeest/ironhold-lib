@@ -3701,3 +3701,21 @@ fn a_spawned_players_pad_button_on_a_slot_is_flagged() {
     assert!(stdout.contains("gamepad_camera_reset RightThumb (R3) is also ActionBar \"hud_bar\" slot \"KeyV\" gamepad_key"), "{stdout}");
     assert_eq!(stdout.matches("hud_bar").count(), 1, "reported once:\n{stdout}");
 }
+
+// ── Stick filter: gamepad_deadzone split into left_stick_deadzone / right_stick_deadzone ────────
+
+#[test]
+fn the_removed_gamepad_deadzone_field_gets_a_hint_that_names_the_two_new_fields() {
+    let (code, stdout) = validate("seat_inputs_removed_gamepad_deadzone");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("gamepad_deadzone") && stdout.contains("split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22)"), "{stdout}");
+}
+
+#[test]
+fn query_bindings_shows_the_effective_stick_zones_and_where_they_came_from() {
+    let (code, stdout) = query_bindings("seat_inputs_stick_zones", false);
+    assert_eq!(code, 0, "{stdout}");
+    let line = |field: &str| stdout.lines().find(|l| l.trim_start().starts_with(field)).unwrap_or_else(|| panic!("no {field} row:\n{stdout}")).to_string();
+    assert!(line("left_stick_deadzone").contains("0.15") && line("left_stick_deadzone").contains("default"), "{}", line("left_stick_deadzone"));
+    assert!(line("right_stick_deadzone").contains("0.3") && line("right_stick_deadzone").contains("seat_inputs"), "{}", line("right_stick_deadzone"));
+}
