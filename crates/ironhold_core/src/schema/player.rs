@@ -624,10 +624,11 @@ pub struct InputMap {
     pub gamepad_target_next: Option<String>,
     /// Gamepad button that resets an Orbit camera behind the character. Default `"RightThumb"` (R3).
     pub gamepad_camera_reset: Option<String>,
-    /// Analog stick input below this magnitude is ignored, to avoid stick drift producing tiny
-    /// unintended movement/turn/camera-pitch. Default `0.15` matches the hardcoded constant every
-    /// scene had before this field existed.
-    pub gamepad_deadzone: f32,
+    /// Dead zone of the left stick (movement): a radial zone measured from the stick centre in raw stick units, rescaled above it
+    /// (`runtime/stick.rs`). Default `0.15`.
+    pub left_stick_deadzone: f32,
+    /// Dead zone of the right stick (camera look and character turn), same shape. Default `0.22` (a worn Xbox 360 stick rests up to ~0.15 off centre).
+    pub right_stick_deadzone: f32,
     /// Keyboard-held camera yaw/pitch turning, independent of every other player's camera —
     /// needed because split-screen scenes disable mouse-orbit per camera (`orbit_button: "None"`,
     /// since one shared mouse can't drive 2+ independently-active Orbit-mode cameras). `None`
@@ -741,8 +742,11 @@ pub struct SeatInputsDef {
     pub gamepad_target_next: Option<Option<String>>,
     #[serde(default, deserialize_with = "written")]
     pub gamepad_camera_reset: Option<Option<String>>,
-    #[serde(default = "default_gamepad_deadzone")]
-    pub gamepad_deadzone: f32,
+    /// `None` = left out (the default zone); written = authored (recorded in `InputMap.sources`).
+    #[serde(default)]
+    pub left_stick_deadzone: Option<f32>,
+    #[serde(default)]
+    pub right_stick_deadzone: Option<f32>,
     #[serde(default)]
     pub camera_left: Option<String>,
     #[serde(default)]
@@ -781,6 +785,25 @@ impl SeatInputsDef {
         }
     }
 
+    /// Problems with the two stick dead zones this entry writes, one message each (shared by the runtime seat-entry warnings and `ironhold validate`):
+    /// outside `0..1` (the filter clamps a zone at 0.99), or `0.5` and above, which leaves less than half of the stick's travel so the stick barely responds.
+    pub fn stick_zone_problems(&self, seat: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for (field, zone) in [("left_stick_deadzone", self.left_stick_deadzone), ("right_stick_deadzone", self.right_stick_deadzone)] {
+            let Some(zone) = zone else { continue };
+            if !(0.0..1.0).contains(&zone) {
+                out.push(format!(
+                    "seat_inputs: seat {seat}: {field} {zone} should be at least 0 and below 1 (stick values only reach 1; the filter treats anything above {MAX_STICK_DEADZONE} as {MAX_STICK_DEADZONE})"
+                ));
+            } else if zone >= 0.5 {
+                out.push(format!(
+                    "seat_inputs: seat {seat}: {field} {zone} is a very large dead zone: it leaves less than half of the stick's travel, so the stick will barely respond (a worn stick usually needs 0.2 to 0.3)"
+                ));
+            }
+        }
+        out
+    }
+
     /// The button name this entry writes for `role` (`Some("")` for an empty string); `None` when left out or written `None`.
     pub fn written_pad(&self, role: PadRole) -> Option<&str> {
         let w = match role {
@@ -815,7 +838,8 @@ impl SeatInputsDef {
             gamepad_interact: None,
             gamepad_target_next: None,
             gamepad_camera_reset: None,
-            gamepad_deadzone: default_gamepad_deadzone(),
+            left_stick_deadzone: None,
+            right_stick_deadzone: None,
             camera_left: None,
             camera_right: None,
             camera_up: None,
@@ -924,6 +948,8 @@ impl InputMap {
         for role in PadRole::ALL {
             sources.entry(role.field()).or_insert(if d.written_pad(role).is_some() { BindingSource::Authored } else { BindingSource::Default });
         }
+        sources.insert("left_stick_deadzone", if d.left_stick_deadzone.is_some() { BindingSource::Authored } else { BindingSource::Default });
+        sources.insert("right_stick_deadzone", if d.right_stick_deadzone.is_some() { BindingSource::Authored } else { BindingSource::Default });
         sources.insert("gamepad", if d.gamepad.is_some() { BindingSource::Authored } else { BindingSource::Default });
         let gamepad_index = match d.gamepad {
             Some(Some(n)) => Some(n.index()),
@@ -949,7 +975,8 @@ impl InputMap {
             gamepad_interact,
             gamepad_target_next,
             gamepad_camera_reset,
-            gamepad_deadzone: d.gamepad_deadzone,
+            left_stick_deadzone: d.left_stick_deadzone.unwrap_or(DEFAULT_LEFT_STICK_DEADZONE),
+            right_stick_deadzone: d.right_stick_deadzone.unwrap_or(DEFAULT_RIGHT_STICK_DEADZONE),
             camera_left: d.camera_left.clone(),
             camera_right: d.camera_right.clone(),
             camera_up: d.camera_up.clone(),
@@ -977,7 +1004,12 @@ fn default_interact_key() -> Option<String> {
 }
 
 fn default_target_next_key() -> Option<String> { Some("Tab".to_string()) }
-fn default_gamepad_deadzone() -> f32 { 0.15 }
+/// Default dead zone of the left stick (movement), in raw stick units (`runtime/stick.rs` re-exports it).
+pub const DEFAULT_LEFT_STICK_DEADZONE: f32 = 0.15;
+/// Default dead zone of the right stick (camera look and character turn), in raw stick units. A worn Xbox 360 stick rests up to about 0.15 off centre.
+pub const DEFAULT_RIGHT_STICK_DEADZONE: f32 = 0.22;
+/// The filter clamps a zone at this value (`runtime/stick.rs`): anything above reads as 0.99.
+pub const MAX_STICK_DEADZONE: f32 = 0.99;
 
 impl InputMap {
     pub fn parse_mouse_button(s: &str) -> Option<MouseButton> {
@@ -1516,6 +1548,20 @@ mod seat_inputs_tests {
             }
         }
         assert!(KeyRole::CameraLeft.is_camera() && !KeyRole::TurnLeft.is_camera());
+    }
+
+    #[test]
+    fn the_two_stick_zones_default_and_resolve_and_the_old_field_is_gone() {
+        let d = InputMap::default();
+        assert_eq!((d.left_stick_deadzone, d.right_stick_deadzone), (0.15, 0.22));
+        assert_eq!((d.sources.get("left_stick_deadzone"), d.sources.get("right_stick_deadzone")), (Some(&BindingSource::Default), Some(&BindingSource::Default)));
+        // A seat that writes the default value still counts as authored (the source is not guessed from the value).
+        let a = InputMap::resolve(Some(&entry(r#"(seat: "p1", left_stick_deadzone: 0.15)"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!(a.sources.get("left_stick_deadzone"), Some(&BindingSource::Authored));
+        assert_eq!(a.sources.get("right_stick_deadzone"), Some(&BindingSource::Default));
+        let m = InputMap::resolve(Some(&entry(r#"(seat: "p1", right_stick_deadzone: 0.3)"#)), ControlScheme::ThirdPerson, 0);
+        assert_eq!((m.left_stick_deadzone, m.right_stick_deadzone), (0.15, 0.3), "left out: its own default");
+        assert!(config(r#"(seat: "p1", gamepad_deadzone: 0.2)"#).is_err(), "gamepad_deadzone was removed");
     }
 
     #[test]

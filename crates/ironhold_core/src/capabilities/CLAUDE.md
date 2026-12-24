@@ -304,7 +304,7 @@ along (Bevy forward is -Z, the camera sits at +Z, so offset 0 is behind). The bu
 (the one presentation-side write to the character, the known replay gap, which must not grow); another `orbit_button` button changes
 `yaw_offset`; every orbit button changes pitch. `CameraConfig.initial_yaw` is relative too. `recenter` (`RecenterDef`, `when` Never/Moving/Always,
 `delay_secs`, `speed_deg`) decays `yaw_offset` to 0 through the pure `recenter_step` after `OrbitState.idle_secs` (time since a look input: offset drag,
-look keys, pad stick Y beyond `gamepad_deadzone`; stick X is `Turn`, not look). `Moving` reads `LocomotionState.moving` (written in FixedUpdate, read here in Update).
+look keys, pad stick Y after `look_stick` with `right_stick_deadzone`; stick X is `Turn`, not look). `Moving` reads `LocomotionState.moving` (written in FixedUpdate, read here in Update).
 Presentation only: nothing here feeds the sim digest. `orbit_state_from_config` is the one builder (spawn and `apply_camera_mode` both use it).
 `click_select_capture_system` decides a left click on release below `SELECT_DRAG_PIXELS` of pointer travel (`ClickGesture`, capture layer, recorded
 in `SimInput`), because the left button also orbits.

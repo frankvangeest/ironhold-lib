@@ -34,7 +34,7 @@ fn test_input_map() -> InputMap {
         gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
         gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
         gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-        gamepad_deadzone: 0.15, ..InputMap::default()
+        ..InputMap::default()
     }
 }
 
@@ -1337,7 +1337,7 @@ mod orbit_offset {
             camera_reset_button: None,
             initial_pitch: 0.5,
             look_speed: 2.0,
-            gamepad_deadzone: 0.15,
+            right_stick_deadzone: 0.22,
             recenter: RecenterDef::default(),
             idle_secs: 0.0,
         };
@@ -1643,7 +1643,7 @@ mod orbit_reset {
             orbit_lmb: true, orbit_rmb: true, character_rotate_lmb: false, character_rotate_rmb: true,
             camera_left_key: None, camera_right_key: None, camera_up_key: None, camera_down_key: None,
             camera_reset_key: Some(KeyCode::KeyV), camera_reset_button: None, initial_pitch: 0.5,
-            look_speed: 2.0, gamepad_deadzone: 0.15, recenter: RecenterDef::default(), idle_secs: 3.0,
+            look_speed: 2.0, right_stick_deadzone: 0.22, recenter: RecenterDef::default(), idle_secs: 3.0,
         };
         f(&mut o);
         o

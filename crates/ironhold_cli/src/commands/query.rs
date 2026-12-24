@@ -145,6 +145,10 @@ fn binding_rows(inputs: &ironhold_core::schema::player::InputMap) -> Vec<(&'stat
         let (field, v) = (role.field(), inputs.pad_field(role));
         rows.push((field, key(v), source_text(field, v.is_some())));
     }
+    // The two stick dead zones (raw stick units, radial): the effective value and whether the seat wrote it.
+    for (field, zone) in [("left_stick_deadzone", inputs.left_stick_deadzone), ("right_stick_deadzone", inputs.right_stick_deadzone)] {
+        rows.push((field, format!("{zone}"), source_text(field, false)));
+    }
     rows.push(("run_mode", format!("{:?}", inputs.run_mode), source_text("run_mode", true)));
     // The silent "my stick does nothing" mistake: a seat that writes `gamepad: None` ignores every controller.
     rows.push((

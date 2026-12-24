@@ -260,7 +260,7 @@ fn test_player_jump_emits_game_event() {
                 gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false,
             jump_velocity: 5.94,
@@ -608,7 +608,7 @@ fn test_target_indicator_spawns_on_set_target_and_despawns_on_clear() {
                 gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -665,7 +665,7 @@ fn test_character_controller_for_ring_tests() -> CharacterController {
             gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
             gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
             gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-            gamepad_deadzone: 0.15, ..InputMap::default()
+            ..InputMap::default()
         },
         is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
         double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -829,7 +829,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -850,7 +850,7 @@ fn test_target_indicator_tints_rings_per_player_when_multiplayer() {
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -952,7 +952,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -973,7 +973,7 @@ fn test_target_indicator_ring_not_double_despawned_when_target_dies_and_owner_re
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
@@ -1043,7 +1043,7 @@ fn test_set_target_and_clear_target_actions_mirror_into_primary_player() {
                 target_next: Some("Tab".to_string()), gamepad_index: None, camera_left: None, camera_right: None, camera_up: None, camera_down: None,
                 gamepad_jump: Some("South".to_string()), gamepad_run: Some("East".to_string()),
                 gamepad_interact: Some("West".to_string()), gamepad_target_next: Some("North".to_string()),
-                gamepad_deadzone: 0.15, ..InputMap::default()
+                ..InputMap::default()
             },
             is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
             double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,

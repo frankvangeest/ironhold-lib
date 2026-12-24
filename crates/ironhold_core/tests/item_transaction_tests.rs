@@ -1774,7 +1774,7 @@ use ironhold_core::capabilities::action_bar::{
 fn bar_player() -> CharacterController {
     CharacterController {
         walk_speed: 5.0, run_speed: 8.0, rot_speed: 2.0,
-        inputs: InputMap { gamepad_deadzone: 0.15, ..InputMap::default() },
+        inputs: InputMap::default(),
         is_running: false, jump_velocity: 5.94, double_jump_enabled: false,
         double_jump_velocity: 5.94, jumps_used: 0, max_jumps: 1,
         collider_radius: 0.4, ground_cast_length: 0.3, max_walkable_slope_deg: 45.0, coyote_time_secs: 0.1,

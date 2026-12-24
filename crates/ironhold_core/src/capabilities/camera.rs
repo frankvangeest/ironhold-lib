@@ -192,9 +192,9 @@ pub struct OrbitState {
     /// Angular rate (rad/sec) for keyboard-held camera look. Sourced from
     /// `CameraConfig.look_speed`.
     pub look_speed: f32,
-    /// Analog stick deadzone for camera pitch, pre-resolved at spawn from the player's own
-    /// `InputMap.gamepad_deadzone`.
-    pub gamepad_deadzone: f32,
+    /// Right-stick dead zone for camera pitch, pre-resolved at spawn from the player's own
+    /// `InputMap.right_stick_deadzone` (`DEFAULT_RIGHT_STICK_DEADZONE` when the camera has no owning player).
+    pub right_stick_deadzone: f32,
     /// Recenter tuning, from `CameraConfig.recenter`.
     pub recenter: RecenterDef,
     /// Seconds since the last look input (orbit drag, camera look keys, right stick Y); drives
@@ -320,24 +320,32 @@ pub fn camera_orbit_system(
 
         // Gamepad camera pitch via right-stick-Y — independent of the mouse-orbit gate above,
         // same rationale as keyboard look above (split-screen disables mouse-orbit per camera).
-        // Right-stick-Y is otherwise unused (only right-stick-X drives InputAction::Turn), so
-        // this is a net-new axis with no conflict. Sign is NOT inverted: pushing the stick up
+        // The right stick has two jobs in third person: X is `Turn` (the character, `input_translator_system`), Y is this
+        // pitch. Each reader goes through `split_role_*`: the radial zone, then a small scaled axial zone on the one component it uses, so
+        // holding the stick fully sideways to turn does not leak slop into the pitch (and the other way round). The pitch keeps the look curve.
+        // Sign is NOT inverted: pushing the stick up
         // (positive GamepadAxis::RightStickY, confirmed by this codebase's existing LeftStickY
         // usage in input_translator_system, where a forward/up push produces move_vec.y > 0
         // matching the keyboard "forward" key) increases pitch toward max_pitch, exactly like
         // the keyboard camera_up key above — direction pinned by a regression test, not asserted
         // from hardware feel.
-        // Resolved live via the owning player's `BoundGamepad` (through `CameraTargets`) instead
-        // of a value pre-resolved onto this component at spawn time — a spawn-frozen copy would
-        // otherwise silently diverge from `BoundGamepad` the moment the player's binding resolves
-        // or their pad reconnects to a different slot. See `planning/features/
-        // gamepad_player_binding_hardening.md`.
+        // The PAD is resolved live via the owning player's `BoundGamepad` (through `CameraTargets`),
+        // never copied onto this component at spawn time: a spawn-frozen pad would silently diverge from
+        // `BoundGamepad` the moment the player's binding resolves or their pad reconnects to a different
+        // slot (see `planning/features/gamepad_player_binding_hardening.md`). The dead ZONE, by contrast, is
+        // spawn-resolved onto `OrbitState.right_stick_deadzone` (redesign candidate: resolve it live too).
         let gamepad = bound_q.get(target).ok()
             .and_then(|bound| bound.0)
             .and_then(|e| gamepad_query.get(e).ok());
         if let Some(gp) = gamepad {
-            let stick_y = gp.get(GamepadAxis::RightStickY).unwrap_or(0.0);
-            if stick_y.abs() > orbit.gamepad_deadzone {
+            // The whole right-stick vector goes through the filter (radial zone, axial step on Y, look curve): a per-axis cut leaks
+            // a resting diagonal offset. Only Y is used here; X is `Turn`. `look_input` is set only when the pitch is non-zero after the
+            // axial step, so a stick held sideways (slop on Y) does not reset the recenter timer.
+            let stick_y = crate::runtime::stick::split_role_pitch(
+                Vec2::new(gp.get(GamepadAxis::RightStickX).unwrap_or(0.0), gp.get(GamepadAxis::RightStickY).unwrap_or(0.0)),
+                orbit.right_stick_deadzone,
+            );
+            if stick_y != 0.0 {
                 orbit.pitch = (orbit.pitch + stick_y * orbit.look_speed * dt)
                     .clamp(orbit.min_pitch, orbit.max_pitch);
                 // Stick Y is camera look; stick X is `Turn` (the character), not look input.
@@ -770,10 +778,12 @@ pub fn first_person_camera_system(
                 .and_then(|b| b.0)
                 .and_then(|e| gamepad_query.get(e).ok());
             if let Some(gp) = gamepad {
-                let rx = gp.get(GamepadAxis::RightStickX).unwrap_or(0.0);
-                let ry = gp.get(GamepadAxis::RightStickY).unwrap_or(0.0);
-                if rx.abs() > inputs.gamepad_deadzone { yaw_rate -= rx; }
-                if ry.abs() > inputs.gamepad_deadzone { pitch_rate += ry; }
+                let look = crate::runtime::stick::look_stick(
+                    Vec2::new(gp.get(GamepadAxis::RightStickX).unwrap_or(0.0), gp.get(GamepadAxis::RightStickY).unwrap_or(0.0)),
+                    inputs.right_stick_deadzone,
+                );
+                yaw_rate -= look.x;
+                pitch_rate += look.y;
             }
         }
         let vertical = if fp.invert_y { -1.0 } else { 1.0 };

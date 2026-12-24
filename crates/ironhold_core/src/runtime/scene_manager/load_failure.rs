@@ -130,6 +130,8 @@ pub enum HintCase {
     SeatStrafeMouseButtonRemoved,
     /// `look_left` ... `look_down` inside a `seat_inputs:` entry (renamed `camera_*`).
     SeatLookRenamedToCamera,
+    /// `gamepad_deadzone:` inside a `seat_inputs:` entry (split into `left_stick_deadzone` / `right_stick_deadzone`).
+    SeatGamepadDeadzoneSplit,
 }
 
 pub struct Hint {
@@ -213,6 +215,11 @@ pub const HINTS: &[Hint] = &[
         docs: "docs/20_data_formats.md, Players and seats",
     },
     Hint {
+        case: HintCase::SeatGamepadDeadzoneSplit,
+        text: "removed: split into left_stick_deadzone (default 0.15) and right_stick_deadzone (default 0.22); write your old value into both to keep about the same zone, or raise right_stick_deadzone if the camera keeps turning after you let go",
+        docs: "docs/20_data_formats.md, Players and seats",
+    },
+    Hint {
         case: HintCase::SeatLookRenamedToCamera,
         text: "renamed to camera_left, camera_right, camera_up, camera_down",
         docs: "docs/20_data_formats.md, Players and seats",
@@ -280,6 +287,7 @@ pub const SEAT_HINTS: &[(&str, &str, HintCase)] = &[
     ("look_right", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
     ("look_up", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
     ("look_down", "SeatInputsDef", HintCase::SeatLookRenamedToCamera),
+    ("gamepad_deadzone", "SeatInputsDef", HintCase::SeatGamepadDeadzoneSplit),
     ("join_prefab_keys", "GameSceneV2", HintCase::JoinPrefabKeysMovedToSeats),
 ];
 
@@ -792,6 +800,7 @@ mod tests {
             HintCase::SeatLeftRightRemoved,
             HintCase::SeatStrafeMouseButtonRemoved,
             HintCase::SeatLookRenamedToCamera,
+            HintCase::SeatGamepadDeadzoneSplit,
         ] {
             let h = HINTS.iter().find(|h| h.case == case).expect("every case has an entry");
             assert!(h.text.is_ascii(), "hint text must be ASCII: {}", h.text);
@@ -896,6 +905,7 @@ mod tests {
             let (f8, o8) = p("strafe_mouse_button: None");
             let (f9, o9) = p("look_left: \"KeyZ\"");
             let (f10, o10) = p("look_down: \"KeyV\"");
+            let (f11, o11) = p("gamepad_deadzone: 0.2");
             vec![
                 (f1, o1, "keys and controller now live in the project's seat_inputs"),
                 (f2, o2, "write components.controls on the prefab"),
@@ -907,6 +917,7 @@ mod tests {
                 (f8, o8, "A/D) always strafe"),
                 (f9, o9, "renamed to camera_left, camera_right"),
                 (f10, o10, "renamed to camera_left, camera_right"),
+                (f11, o11, "split into left_stick_deadzone"),
             ]
         };
         for (found, outer, text) in cases {

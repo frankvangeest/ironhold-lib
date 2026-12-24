@@ -102,9 +102,7 @@ pub fn seat_entry_warnings(entry: &SeatInputsDef) -> Vec<String> {
             out.push(format!("seat_inputs: seat {seat}: {field} {name:?} is not a key name, so that action will never fire"));
         }
     }
-    if !(0.0..1.0).contains(&entry.gamepad_deadzone) {
-        out.push(format!("seat_inputs: seat {seat}: gamepad_deadzone {} should be at least 0 and below 1 (stick values only reach 1)", entry.gamepad_deadzone));
-    }
+    out.extend(entry.stick_zone_problems(&seat));
     out
 }
 
@@ -122,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_clean_entry_has_no_warnings() {
-        assert!(seat_entry_warnings(&entry(r#"(seat: "p2", forward: "ArrowUp", camera_left: "Comma", gamepad_deadzone: 0.2)"#)).is_empty());
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p2", forward: "ArrowUp", camera_left: "Comma", left_stick_deadzone: 0.2, right_stick_deadzone: 0.3)"#)).is_empty());
     }
 
     #[test]
@@ -134,10 +132,22 @@ mod tests {
     }
 
     #[test]
+    fn each_stick_zone_is_range_checked_on_its_own() {
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 0.0, right_stick_deadzone: 0.3)"#)).is_empty());
+        let big = seat_entry_warnings(&entry(r#"(seat: "p1", right_stick_deadzone: 0.6)"#));
+        assert_eq!(big.len(), 1, "{big:?}");
+        assert!(big[0].contains("right_stick_deadzone 0.6") && big[0].contains("less than half") && big[0].contains("barely respond"), "{big:?}");
+        assert!(seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 0.49)"#)).is_empty());
+        let w = seat_entry_warnings(&entry(r#"(seat: "p1", left_stick_deadzone: 1.0, right_stick_deadzone: -0.1)"#));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w.iter().any(|m| m.contains("left_stick_deadzone 1")) && w.iter().any(|m| m.contains("right_stick_deadzone -0.1")), "{w:?}");
+    }
+
+    #[test]
     fn bad_names_and_deadzones_are_reported_once_each() {
-        let w = seat_entry_warnings(&entry(r#"(seat: "p3", forward: "KeyWW", camera_up: "KeyCC", turn_left: "Nope", gamepad_deadzone: 1.5, gamepad_jump: "Cross")"#));
+        let w = seat_entry_warnings(&entry(r#"(seat: "p3", forward: "KeyWW", camera_up: "KeyCC", turn_left: "Nope", right_stick_deadzone: 1.5, gamepad_jump: "Cross")"#));
         assert_eq!(w.len(), 5, "{w:?}");
         assert!(w.iter().all(|m| m.contains("seat p3") && m.is_ascii()), "{w:?}");
-        assert!(w.iter().any(|m| m.contains("camera_up")) && w.iter().any(|m| m.contains("turn_left")) && w.iter().any(|m| m.contains("gamepad_deadzone")));
+        assert!(w.iter().any(|m| m.contains("camera_up")) && w.iter().any(|m| m.contains("turn_left")) && w.iter().any(|m| m.contains("right_stick_deadzone")));
     }
 }

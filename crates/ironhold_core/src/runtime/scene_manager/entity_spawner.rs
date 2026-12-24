@@ -1421,7 +1421,7 @@ fn orbit_state_from_config(cam: &CameraConfig, inputs: Option<&InputMap>) -> Orb
         camera_reset_button: inputs.and_then(|i| i.pad_button(crate::schema::player::PadRole::CameraReset)),
         initial_pitch: cam.initial_pitch,
         look_speed: cam.look_speed,
-        gamepad_deadzone: inputs.map_or(0.15, |i| i.gamepad_deadzone),
+        right_stick_deadzone: inputs.map_or(crate::runtime::stick::DEFAULT_RIGHT_STICK_DEADZONE, |i| i.right_stick_deadzone),
         recenter: cam.recenter,
         idle_secs: 0.0,
     }
