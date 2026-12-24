@@ -23,6 +23,7 @@
     // this demo uses; a sample entry showing the gamepad fields (they already match their defaults) and how to opt out:
     // seat_inputs: [
     //     (seat: "p1", gamepad_jump: "South", gamepad_run: "East", gamepad_interact: "West", gamepad_target_next: "North",
-    //      gamepad_deadzone: 0.15),            // write `gamepad: None` to make this seat keyboard-only
+    //      left_stick_deadzone: 0.15, right_stick_deadzone: 0.22),   // radial stick zones (raw units); raise the right one if the camera drifts
+    //                                                                // write `gamepad: None` to make this seat keyboard-only
     // ],
 )
