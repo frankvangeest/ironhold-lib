@@ -363,6 +363,7 @@ Phase C of the third-person camera controls made the keys the same in every cont
 | `strafe_mouse_button` | **Removed.** `strafe_left`/`strafe_right` (A/D) always strafe. Hold the right mouse button to turn the character with the camera, or the left button to orbit the camera only |
 | `look_left`, `look_right`, `look_up`, `look_down` | **Renamed** `camera_left`, `camera_right`, `camera_up`, `camera_down` (`CameraConfig.look_speed` keeps its name) |
 | default A/D = turn, Left mouse + A/D = strafe | A/D strafe, Q/E turn, in both control schemes; no mouse button changes a key |
+| `gamepad_deadzone` | **Removed** (a leftover one fails to load with a hint). Split into `left_stick_deadzone` (0.15) and `right_stick_deadzone` (0.22), now a scaled radial zone, see [Stick dead zones](#stick-dead-zones) |
 
 Migrating a seat: a `left`/`right` that turned becomes `turn_left`/`turn_right`; since a key left out is the same default for every seat, write `strafe_left: None, strafe_right: None` for every seat other than the one that plays on A/D.
 
@@ -2410,7 +2411,8 @@ See `local_coop_demo`'s `player_capsule_blue`/`player_capsule_red` prefabs (`pre
 | `gamepad_run` | `Option<String>` | `"East"` (`None` = unbound) | Gamepad button to run (toggle or hold, see `run_mode`) — Xbox **B** / PlayStation **Circle**. |
 | `gamepad_interact` | `Option<String>` | `"West"` (`None` = unbound) | Gamepad button to interact with the nearest `interactable` in range — Xbox **X** / PlayStation **Square**, the genre-conventional "use/interact/action" face button. Works in local co-op (each player's own gamepad button is checked independently). |
 | `gamepad_target_next` | `Option<String>` | `"North"` (`None` = unbound) | Gamepad button to cycle Tab-targeting — Xbox **Y** / PlayStation **Triangle**, the genre-conventional "cycle/secondary" face button. To rebind to a shoulder button instead (some games' convention), use `"RightTrigger"` — see the valid button names below. (`"RightThumb"`, R3, is the default of `gamepad_camera_reset`: use it here only after writing `gamepad_camera_reset: None`.) |
-| `gamepad_deadzone` | `f32` | `0.15` | Analog stick input below this magnitude (movement, turn, and camera pitch) is ignored, to avoid stick drift producing tiny unintended input. |
+| `left_stick_deadzone` | `f32` | `0.15` | Dead zone of the **left** stick (movement), a **radial** zone measured from the stick's centre in raw stick units (0 to 1). Inside it the stick reads zero; above it the output ramps smoothly from 0. See [Stick dead zones](#stick-dead-zones). Replaces the old `gamepad_deadzone`. |
+| `right_stick_deadzone` | `f32` | `0.22` | Dead zone of the **right** stick (camera look, character turn and first-person look), same shape. A worn Xbox 360 stick rests up to about 0.15 off centre, hence the larger default. |
 | `camera_left` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit left). Unbound by default. Renamed from `look_left`. See the "Keyboard camera look" note below `CameraConfig`'s `look_speed` field. |
 | `camera_right` | `Option<String>` | `None` | Keyboard-held camera yaw (orbit right). |
 | `camera_up` | `Option<String>` | `None` | Keyboard-held camera pitch (toward overhead). |
@@ -2466,6 +2468,12 @@ Look comes from the mouse, the right stick (X turns the player, Y pitches the ca
 **`capture_cursor` and pointer lock.** With `capture_cursor: true` the first click on the game grabs and hides the mouse (a browser needs that click as a gesture), mouse look only turns the player while the mouse really is captured, and the mouse is released while the game is paused (so the pause menu is clickable) and when the camera leaves first person. After a pause, one click captures it again. In a browser the lock can also be taken away without the game's say-so: pressing **Escape** while the mouse is captured releases it, and the page never sees that key press. The engine then raises the **`cursor.lock_lost`** event (a game event, so a `global_on` rule can react to it) and shows the cursor again; `first_person_starter` maps it to `PauseGame`. The event only exists on the web (the web runner, `ironhold_web`, reports the browser's real lock state; a native build knows its own grab and never loses it that way). With no rule bound to it nothing else happens: the game keeps running with the cursor visible and mouse look off until the next click captures again. The capturing click is always the **left** mouse button, and any left click while unpaused captures, including a click on an in-game HUD button.
 
 **Aim targeting (`aim_target`).** A first-person game has no mouse cursor to pick a target with, so `aim_target: (range: 40.0, radius_deg: 3.0, require_line_of_sight: true)` makes the **crosshair** pick it: every frame the player's target (`PlayerTarget`, the thing `{target}` means) becomes the `targetable: true` entity nearest the centre of the screen that is within `radius_deg` of the view axis (an angle, so it covers the same share of the view on a phone and on a 4K screen) and `range` metres away, and, with `require_line_of_sight`, only if a ray from the camera reaches it (a wall in between hides it; sensors and the player's own body are ignored). All three fields are optional (the values shown are the defaults). Nothing else changes: `{target}`, the `target.changed` / `target.cleared` events, the `target_name` / `target_id` variables (bind a `Label` to `target_name` for a crosshair readout) and the action-bar slots' `{target}` gating all follow the crosshair target. While a camera has `aim_target`, mouse-click and Tab selection are off for its player (a left click is a shot, not a selection). The aim point is the entity's origin plus its `select_aim_height` (default 1.0 m: right for a character whose origin is at its feet; give a prefab whose origin is its centre `select_aim_height: 0.0`). A target hidden with `SetEntityVisible` (a dead one), or not shown yet (its model is still loading), is skipped. A hidden target keeps its collider, so with `require_line_of_sight` it still blocks the ray to anything behind it. `radius_deg` is an angle from the view axis to the entity's aim point, so a tall target stood very close can be missed at its feet or head: raise the radius or the aim height. A slot with `mouse_button` ignores clicks on its own HUD box. `ironhold validate --strict` warns when a scene has an `aim_target` camera but no placed `targetable` entity. A complete example (the camera, a fire slot, a target with health that goes down and respawns): `assets/projects/first_person_starter`.
+
+#### Stick dead zones
+
+A stick never rests exactly at its centre. Every stick read goes through one **scaled radial** filter: the zone is a circle around the stick's centre (not a cut on each axis), measured in **raw stick units** (a stick at full tilt is 1.0). Inside the zone the stick reads exactly zero. Above it the output ramps smoothly from 0, so there is no jump at the edge of the zone, and the direction is kept. A tilt of 0.95 or more reads as full tilt (1.0), so a worn stick that cannot reach the rim still gets full speed. `left_stick_deadzone` (default 0.15) is the movement stick; `right_stick_deadzone` (default 0.22) is the right stick. The camera look (orbit pitch and first-person look) additionally eases small tilts (finer aim near the centre, full speed at the rim); the character turn on the right stick uses the zone only, so steering stays responsive.
+
+How to measure and fix: if your stick rests at 0.12, set the zone above that. **The camera or the character keeps turning after you let go: raise `right_stick_deadzone` in 0.05 steps. A character that creeps on its own: raise `left_stick_deadzone`.** The old `gamepad_deadzone` field was removed (a leftover one fails to load with a hint); write its value into both new fields to keep the old zone.
 
 #### How a controller gets assigned to a seat ✅
 
@@ -2558,7 +2566,7 @@ keyboard key-name validation:
 > (LT/RT, L2/R2) themselves, read here as a digital press/release past a threshold. Easy to get
 > backwards from the name alone — the table above lists the correct physical button for each.
 
-Example `seat_inputs:` entry wiring every gamepad field (movement/turn are always active when a controller is read; the fields below only change which button/deadzone is used):
+Example `seat_inputs:` entry wiring every gamepad field (movement/turn are always active when a controller is read; the fields below only change which button/dead zone is used):
 ```ron
 seat_inputs: [(
   seat: "p2",
@@ -2570,7 +2578,8 @@ seat_inputs: [(
   gamepad_interact: "West",
   gamepad_target_next: "North",
   gamepad_camera_reset: "RightThumb",   // R3; every gamepad_* button can be `None` to unbind it
-  gamepad_deadzone: 0.15,
+  left_stick_deadzone: 0.15,    // radial zones, raw stick units, see "Stick dead zones"
+  right_stick_deadzone: 0.22,
 )],
 ```
 

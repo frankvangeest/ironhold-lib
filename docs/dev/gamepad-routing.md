@@ -61,8 +61,7 @@ positional lookup anymore.
 Button/axis mapping is fully RON-configurable via `InputMap` — `gamepad_jump`/`gamepad_run`/
 `gamepad_interact`/`gamepad_target_next`/`gamepad_camera_reset: Option<String>` (`None` = unbound; three-state in the seat entry like the keys; read through the typed `InputMap::pad_button(PadRole)`, an exhaustive match, parsed via `InputMap::parse_gamepad_button`,
 mirroring `parse_key`'s validation seam — an unrecognized name `warn!`s and no-ops rather than
-crashing) and `gamepad_deadzone: f32`, all defaulting to the same values every scene had hardcoded
-before this field existed (`South`/`East`/`West`/`North`/`0.15`). Left stick moves/strafes, right
+crashing) and the two stick zones `left_stick_deadzone: f32` (0.15) / `right_stick_deadzone: f32` (0.22). Every stick read goes through `runtime/stick.rs` (a scaled radial zone on the whole vector: `move_stick` for the left stick, `stick_filter` for the character turn, `look_stick` = zone plus the `m * m.sqrt()` curve for orbit pitch and first-person look); `Gamepad::get` returns the raw axis value, so the engine zone is the only one. The buttons default to `South`/`East`/`West`/`North`. Left stick moves/strafes, right
 stick X turns, right stick Y drives camera pitch — independent of the keyboard keys
 (A/D strafe and Q/E turn; a gamepad has separate sticks for move and turn). `gamepad_interact`/`gamepad_target_next` fold into
 `interactable_system`'s/`tab_targeting_system`'s existing per-player `keyboard || gamepad`

@@ -171,6 +171,7 @@ Sample `watch` output (each save prints the changed file and a result):
 | `left:` or `right:` inside a `seat_inputs:` entry | parse error with a hint: removed, write `turn_left`/`turn_right` (Q/E by default) for keys that turn the character or `strafe_left`/`strafe_right` (A/D by default) for keys that move it sideways | the project does not load | follow the hint |
 | `strafe_mouse_button:` inside a `seat_inputs:` entry | parse error with a hint: removed, A/D always strafe; hold the right mouse button to turn with the camera, the left to orbit it | the project does not load | follow the hint |
 | `look_left`, `look_right`, `look_up` or `look_down` inside a `seat_inputs:` entry | parse error with a hint: renamed `camera_left`, `camera_right`, `camera_up`, `camera_down` | the project does not load | rename them |
+| `gamepad_deadzone:` inside a `seat_inputs:` entry | parse error with a hint: removed, split into `left_stick_deadzone` (default 0.15) and `right_stick_deadzone` (default 0.22) | the project does not load | write the old value into both, or raise the right one if the camera keeps turning after you let go |
 
 (The three hints above fire only for a `seat_inputs:` entry in the project file; `InputMap` is never written in RON and prefab `inputs:` is gone.)
 
