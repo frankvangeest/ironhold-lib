@@ -3735,3 +3735,21 @@ fn a_very_large_stick_zone_is_a_strict_warning_with_the_reason() {
     assert_eq!(code, 1, "{stdout}");
     assert!(stdout.contains("right_stick_deadzone 0.6 is a very large dead zone") && stdout.contains("less than half of the stick's travel"), "{stdout}");
 }
+
+// ── Menu focus: the scene's `default_focus` must name a Button / IconButton ─────────────────────
+
+#[test]
+fn an_unknown_or_non_button_default_focus_is_an_error() {
+    let (code, stdout) = validate("bad_default_focus_unknown");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("default_focus \"nope_button\" is not the id of a Button or IconButton"), "{stdout}");
+    let (code, stdout) = validate("bad_default_focus_not_a_button");
+    assert_eq!(code, 1, "a Label id is not a button:\n{stdout}");
+    assert!(stdout.contains("default_focus \"title_label\""), "{stdout}");
+}
+
+#[test]
+fn a_default_focus_naming_a_nested_button_is_clean() {
+    let (code, stdout) = validate_strict("default_focus_valid");
+    assert_eq!(code, 0, "{stdout}");
+}

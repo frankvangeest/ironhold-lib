@@ -3881,6 +3881,27 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
         });
     }
 
+    // `default_focus` (menu focus): the id of the button that starts focused must name a `Button` / `IconButton` of the same scene. Design-time
+    // counterpart of the scene-load `warn!` (an unknown id makes the focus fall back to the top-left-most button). Walks the whole UI tree.
+    for (scene_path, scene) in scenes {
+        let Some(id) = &scene.default_focus else { continue };
+        let is_button = walk_ui_nodes(&scene.ui).any(|n| match n {
+            UiNodeDef::Button(b) => &b.id == id,
+            UiNodeDef::IconButton(b) => &b.id == id,
+            _ => false,
+        });
+        if !is_button {
+            errors.push(CrossFileError {
+                source_file: scene_path.clone(),
+                message: format!(
+                    "default_focus {id:?} is not the id of a Button or IconButton in this scene's ui (nested Groups included); at run time the focus \
+                     falls back to the top-left-most button. Write the id of a button, e.g. default_focus: \"play_button\""
+                ),
+                error_type: "unknown_default_focus",
+            });
+        }
+    }
+
     errors
 }
 
