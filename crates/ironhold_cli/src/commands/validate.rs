@@ -3885,17 +3885,18 @@ fn cross_file_checks(project: LoadedProject) -> Vec<CrossFileError> {
     // counterpart of the scene-load `warn!` (an unknown id makes the focus fall back to the top-left-most button). Walks the whole UI tree.
     for (scene_path, scene) in scenes {
         let Some(id) = &scene.default_focus else { continue };
-        let is_button = walk_ui_nodes(&scene.ui).any(|n| match n {
-            UiNodeDef::Button(b) => &b.id == id,
-            UiNodeDef::IconButton(b) => &b.id == id,
-            _ => false,
-        });
-        if !is_button {
+        let button_ids: Vec<&str> = walk_ui_nodes(&scene.ui).filter_map(|n| match n {
+            UiNodeDef::Button(b) => Some(b.id.as_str()),
+            UiNodeDef::IconButton(b) => Some(b.id.as_str()),
+            _ => None,
+        }).collect();
+        if !button_ids.contains(&id.as_str()) {
+            let valid = if button_ids.is_empty() { "this scene has no Button or IconButton".to_string() } else { format!("the buttons of this scene are: {}", button_ids.join(", ")) };
             errors.push(CrossFileError {
                 source_file: scene_path.clone(),
                 message: format!(
                     "default_focus {id:?} is not the id of a Button or IconButton in this scene's ui (nested Groups included); at run time the focus \
-                     falls back to the top-left-most button. Write the id of a button, e.g. default_focus: \"play_button\""
+                     falls back to the top-left-most button. Write the id of a button ({valid})"
                 ),
                 error_type: "unknown_default_focus",
             });
@@ -5114,6 +5115,52 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
                     }
                 }
             }
+        }
+    }
+
+    // Menu focus (gamepad and keyboard navigation of buttons), `--strict`:
+    //  * `duplicate_button_id`: two `Button` / `IconButton` with one id in a scene (`default_focus` and the validate checks resolve by id; the first wins).
+    //  * `menu_key_binding_overlap`: a scene with buttons whose `scene_key_bindings` or the project's `global_key_bindings` bind Enter, NumpadEnter or an
+    //    arrow key: in a menu those keys also press / move the focused button, so the binding would fire as well. Key names are compared through
+    //    `InputMap::parse_key` (so `"Enter"` and any spelling it accepts count).
+    for (scene_path, scene) in scenes {
+        let button_ids: Vec<&str> = walk_ui_nodes(&scene.ui).filter_map(|n| match n {
+            UiNodeDef::Button(b) => Some(b.id.as_str()),
+            UiNodeDef::IconButton(b) => Some(b.id.as_str()),
+            _ => None,
+        }).collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for id in &button_ids {
+            if seen.contains(id) {
+                if !warnings.iter().any(|w| w.kind == "duplicate_button_id" && w.source_file == *scene_path && w.message.contains(&format!("{id:?}"))) {
+                    warnings.push(StrictWarning {
+                        source_file: scene_path.clone(),
+                        message: format!("two buttons in this scene have the id {id:?}; default_focus and navigation by id use the first one. Give each button its own id"),
+                        kind: "duplicate_button_id",
+                    });
+                }
+            } else {
+                seen.push(id);
+            }
+        }
+        if button_ids.is_empty() { continue }
+        let nav_key = |name: &str| InputMap::parse_key(name).map(|kc| format!("{kc:?}")).is_some_and(|k| {
+            matches!(k.as_str(), "Enter" | "NumpadEnter" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight")
+        });
+        let mut keys: Vec<(String, &str)> = scene.scene_key_bindings.keys().filter(|k| nav_key(k)).map(|k| (k.clone(), "scene_key_bindings")).collect();
+        if let Some(config) = project_config {
+            let mut globals: Vec<&String> = config.global_key_bindings.keys().filter(|k| nav_key(k)).collect();
+            globals.sort();
+            keys.extend(globals.into_iter().map(|k| (k.clone(), "global_key_bindings")));
+        }
+        for (key, table) in keys {
+            warnings.push(StrictWarning {
+                source_file: scene_path.clone(),
+                message: format!(
+                    "{table} binds {key:?}, and this scene has buttons: in a menu (gamepad / keyboard navigation) Enter and the arrow keys also press and move the focused button, so the binding fires as well. Use other keys for those bindings"
+                ),
+                kind: "menu_key_binding_overlap",
+            });
         }
     }
 
