@@ -1647,6 +1647,26 @@ ui: [
 
 Other things to know: a top-level `Group` in a scene with `ui_panel:` flows like any other child of the panel; without `ui_panel:` it sits at its `position:`. Layout mistakes are reported both by `ironhold validate` and by a `UI layout [...]` warning in the console when the scene loads.
 
+#### Gamepad and keyboard navigation
+
+A game can be played from a gamepad or the keyboard through its menus with **no RON**. In a menu, the d-pad (or the arrow keys) moves a yellow **focus ring** between the `Button` / `IconButton` widgets, and `A` (South) or `Enter` / `Space` presses the focused one. The press is exactly what a mouse click produces, `ui.button_pressed:<trigger>`, so every state machine works unchanged (the focused button's own `action`).
+
+- **The ring.** It is hidden until the first pad or keyboard navigation input; that first input (a direction or a press) only shows the ring and does nothing else. The next direction moves it (nothing wraps around); a press activates and the ring flashes (thicker and white for about 0.1 s). Moving or clicking the mouse hides the ring; hovering a button moves the focus to it. Layout decides the neighbours: the nearest button in the pressed direction.
+- **Where it works.** Only in a menu: while the game is paused by `PauseGame` (the pause and game-over overlays), or when no player exists (start menu, character select, lobbies, a flycam-only scene). While a player is in play the d-pad, `A` and the arrow keys stay gameplay input and no ring appears.
+- **Overlays.** While an overlay (`LoadSceneOverlay` / `ToggleOverlay`) is open only its buttons can be reached; when it closes the focus goes back to the button that had it.
+- **Which button starts focused.** The scene's optional `default_focus: "<button id>"` (the `id` of a `Button` or `IconButton` of that scene, written without `Some`):
+
+  ```ron
+  (schema_version: 2, name: "character_select",
+   default_focus: "select_male_button",   // a character, not "< Back"
+   ui: [ ... ])
+  ```
+
+  Left out: the button that was focused before (after an overlay closes), else the top-left-most button. An overlay scene has its own field. `ironhold validate` errors on an id that is not a button of the scene.
+- **Join and the pad.** In a menu, a pad press the menu uses (`A` on a focused button, or the press that only shows the ring) does not also fire `scene_unclaimed_gamepad_bindings` / `global_unclaimed_gamepad_bindings` (for example a `South: "join"`). Outside a menu, join works as before.
+
+**Mouse-only in this version** (the d-pad, `A` and the arrows do nothing there): HUD buttons while a player is in play; non-pausing overlays such as the `map` and `character_stats` panels; the shop, inventory and container panels and their close buttons; dialogue choices; the slot menu. Interim exit for a pad player: bind a button of a joined pad to the panel's own close trigger in the project file, for example `global_claimed_gamepad_bindings: { "East": "close_shop" }` (`close_inventory` and `close_container` for the other two). Phase 2 adds `cancel` (East / Escape), stick navigation and per-button overrides.
+
 ### UI Panel (`UiPanelDef`) ✅
 
 When a scene includes a `ui_panel` block, all `ui` elements are arranged in a vertically-flowing centered panel instead of using absolute positioning. Elements with `absolute: true` are still positioned relative to the panel's top-left corner.
