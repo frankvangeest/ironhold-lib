@@ -60,7 +60,18 @@ Frank's S1b-1b play-test: the `primitive_world` start and pause menus cannot be 
 3. **D3 Default focus:** optional scene field `default_focus` in phase 1, fallback remembered base focus, then `default_focus`, then top-left. A text heuristic ("skip Back") rejected as fragile.
 4. **D4 South vs join:** the menu consumes the press (required by `local_coop_demo` room8).
 5. **D5 Feedback and focus memory:** pad / keyboard activation pulses the focus ring (about 0.1 s, not `BackgroundColor`); an overlay close restores the previously focused base button.
-6. **D6 Keyboard and exits:** arrows and Enter / Space in phase 1; shop and container close move into phase 2 with `cancel`; phase 1 documents the interim exit (a `global_claimed_gamepad_bindings` entry such as `"East": "close_shop"`).
+6. **D6 Keyboard and exits:** arrows and Enter / Space in phase 1; shop and container close move into phase 2 with `cancel`; phase 1 documents the interim exit (a `global_claimed_gamepad_bindings` entry such as `"East": "close_shop"`). **Amended by R1/R4 below:** Space is not an activate key; the interim exit example uses `Select`.
+
+### Step-4 review decisions (Frank, 2026-12-24: "i accept the recommendations")
+
+Review: alignment, architect, debug-detective, UX, wasm-perf, one cross-read round. Blocker found: flycam-only scenes counted as a menu context, so Space (activate key and default flycam "up") pressed a scene's only button (Quit in `terrain_demo`, `custom_materials`).
+
+- **R1 (amends D2): `menu_navigation: Auto | On | Off` joins phase 1** (optional scene field, default `Auto`; `Auto` = Menu hold, or no live player and no live flycam camera; `Off` never navigates; `On` always; an overlay's field applies while it is the active layer). Phase 2 keeps stick navigation and `cancel`.
+- **R2: a button-less overlay blocks navigation.** "Overlay open" is decided by `OverlayEntity` roots; with no overlay button nothing is navigable and nothing is consumed (a non-blocking overlay uses `menu_navigation: On` on the base scene or `Off`).
+- **R3: keyboard-bound keys:** document that a key bound in `scene_key_bindings` / `global_key_bindings` to Enter or an arrow also presses the focused button, plus a `validate --strict` warning for a scene with buttons that binds one. Claimed pad bindings skip a menu-consumed press (like the unclaimed ones).
+- **R4: interim exit example is `"Select": "close_shop"`** (East is the default run button). Phase 2 `cancel` must claim its button only while a window is open.
+- Fixes without a question: a live flycam counts as play; Space dropped as activate (Enter, NumpadEnter, South stay); on leaving the menu context clear focus, hide the ring and drop `remembered_base`; sync early-outs outside a menu context with guarded writes (no `shared_mut()` unless a field changes), pulse countdown moved into the sync system, visual system `run_if` changed; `default_focus` id looked up only in the active layer; mouse-move threshold about 2 px; validate message lists the valid ids; validate `--strict` warning for duplicate button ids in a scene; docs: first press only shows the ring; test for the unknown-`default_focus` warning.
+- Backlog (not this feature): input table across layers (incl. keys), `MenuRole` bindings, styled button states, `default_focus` that follows state, per-layer focus stack, layer marker components (phase 4), skip clipped buttons, `vol_100` start following the current preset.
 
 ## Tasks
 
@@ -95,7 +106,7 @@ Frank's S1b-1b play-test: the `primitive_world` start and pause menus cannot be 
 | `3rd_person_game_demo` (pad) | `start_menu`, `character_select` (default focus is a character, not "< Back"), `options` (6 buttons across rows: geometry order feels right, `default_focus` button), `pause` |
 | `local_coop_demo` room8 (two pads) | pause overlay open, a free pad presses South: the button activates, nobody joins; while playing, the d-pad / South do gameplay input |
 | `local_coop_demo`, `first_person_starter` pause | Resume reachable by pad; any player's pad navigates in v1 (phase 3 adds an owner) |
-| `3rd_person_game_demo` merchant / container (pad) | open with West: documented as mouse-only in v1; the documented `global_claimed_gamepad_bindings` exit works |
+| `3rd_person_game_demo` merchant / container (pad) | open with West: documented as mouse-only in v1; add `global_claimed_gamepad_bindings: { "Select": "close_shop" }` to the demo's project RON locally (not shipped), then Select closes the shop |
 | `ui_demo` (5 buttons) | geometry navigation between buttons of a flat layout (menu context applies only without a player) |
 | mouse | click and hover unchanged; hover moves the focus; the ring hides on a mouse move |
 | web build with a real pad | no phantom duplicate pad moves focus twice; the first press after the page wakes only shows the ring |
