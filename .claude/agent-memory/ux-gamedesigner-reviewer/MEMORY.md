@@ -50,6 +50,7 @@
 - [Deterministic replay](project_deterministic_replay_plan_review.md) — impl checks list
 - [static_scene_mode](project_static_scene_mode_plan_review.md) — keep ?static=1 out of designer docs
 - [real_pause](project_real_pause_plan_review.md) — open doc items; LoadScene way-out
+- [Menu focus core plan review](project_menu_focus_core_plan_review.md) — default focus hits "< Back"; room8 South join; shop dead end
 - [Pause is cosmetic](project_pause_is_cosmetic.md) — HISTORICAL; no UI focus/nav concept (still true)
 - [max_frame_delta_secs](project_max_fixed_delta_secs.md) — renamed; validate ~0.03..60s
 - [web_audio_unlock](project_web_audio_unlock_plan_review.md) — note not a linkable heading
