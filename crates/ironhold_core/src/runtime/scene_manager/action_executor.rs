@@ -1365,11 +1365,21 @@ pub fn action_executor_system(
                 }
             }
             Action::ResumeGame => {
+                // While a Replace load is pending the old world keeps ticking until the new scene is up; resuming now would unpause it (Main Menu
+                // from the pause menu). The load releases the pause itself when it completes, and a failed load ends in the error screen.
+                if scene_state.replace_load.is_pending() {
+                    info!("ResumeGame ignored: a scene load is pending (the load releases the pause when it completes)");
+                    continue;
+                }
                 if scene_state.sim_clock.is_held(crate::runtime::sim_clock::PauseHold::Menu) {
                     scene_state.sim_clock.release(crate::runtime::sim_clock::PauseHold::Menu);
                 }
             }
             Action::TogglePause => {
+                if scene_state.replace_load.is_pending() {
+                    info!("TogglePause ignored: a scene load is pending");
+                    continue;
+                }
                 scene_state.sim_clock.toggle(crate::runtime::sim_clock::PauseHold::Menu);
             }
             Action::OpenInventory => {

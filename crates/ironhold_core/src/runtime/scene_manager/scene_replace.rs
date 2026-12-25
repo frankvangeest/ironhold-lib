@@ -44,6 +44,39 @@ pub fn mark_replace_load_announced_system(mut replace: ResMut<ReplaceLoad>) {
     }
 }
 
+/// A Replace load whose scene file cannot be loaded (missing, or a RON error) enters the fatal error screen (`AppState::LoadFailed`, through
+/// `report_load_failure`) and clears the pending state, so nothing waits on a teardown that will never come (a paused player is not stuck behind
+/// the `ResumeGame` / `TogglePause` block, and the app does not sit in `LoadingScene` forever). Only a handle from the asset server can read
+/// `Failed`; an in-memory scene (tests) never does. Overlay loads are not covered: a failed overlay just does not appear.
+pub fn detect_failed_scene_load_system(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    scene_handle: Option<Res<crate::runtime::scene_manager::SceneHandleV2>>,
+    load_mode: Res<crate::runtime::scene_manager::PendingSceneLoadMode>,
+    mut replace_load: ResMut<ReplaceLoad>,
+    state: Res<State<crate::schema::AppState>>,
+    mut next_state: ResMut<NextState<crate::schema::AppState>>,
+    mut debug: ResMut<crate::DebugState>,
+    project_root: Res<crate::ProjectRoot>,
+    config_path: Res<crate::ProjectConfigPath>,
+) {
+    use crate::runtime::scene_manager::load_failure::{classify_failure, report_load_failure, FailureKind, LoadFailure, ProjectContext};
+    if !replace_load.is_pending() || *load_mode != crate::runtime::scene_manager::PendingSceneLoadMode::Replace {
+        return;
+    }
+    let Some(handle) = scene_handle else { return };
+    let bevy::asset::LoadState::Failed(error) = asset_server.load_state(&handle.0) else { return };
+    let path = asset_server.get_path(&handle.0).map(|p| p.path().to_string_lossy().into_owned()).unwrap_or_else(|| "<unknown>".to_string());
+    let ctx = ProjectContext::new(&project_root.0, &config_path.0);
+    let mut entry = classify_failure("scene", "", &path, &error, &ctx);
+    if entry.kind == FailureKind::NotFound {
+        // The project-file hint of `classify_failure` does not fit a scene.
+        entry.hint = Some("check the scene path in the LoadScene action or the project's initial_scene; paths are relative to the project folder and upper/lower case matters on the web".to_string());
+    }
+    report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries: vec![entry], project: ctx });
+    *replace_load = ReplaceLoad::Idle;
+}
+
 /// Throws away what the scene being replaced has set in motion and that lives in a queue instead of an entity: the delayed events, the queued
 /// spawns (and with them the reserved player slots) and the particle effects (queued and live). **One helper, two call sites:** the `LoadScene` arm of the executor and the Replace
 /// teardown of `spawn_scene_v2`. It takes plain references because both systems already hold some of these resources inside other `SystemParam`

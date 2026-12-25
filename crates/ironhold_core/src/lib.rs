@@ -334,6 +334,8 @@ impl Plugin for GamePlugin {
                 // It is also the Replace-load auto-resume writer of SimClock and rewrites the key/gamepad bindings, so it
                 // runs before every input system of the frame (Scene -> Game; the UI systems run even earlier, in the capture layer).
                 spawn_scene_v2,
+                // A Replace load whose scene file failed enters the error screen and clears the pending state (`scene_replace.rs`).
+                crate::runtime::scene_manager::detect_failed_scene_load_system,
             ).chain_ignore_deferred().in_set(crate::runtime::schedule::EmitSet::Scene))
             // Scene + UI + input
             .add_systems(Update, (

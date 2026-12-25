@@ -38,7 +38,7 @@ pub use entity_fsm_interpreter::*;
 pub use scene_ready_order::SceneReadyWatermark;
 pub use seat_inputs::{seat_player, SeatFill, SeatInputs};
 pub use open_seats::{OpenSeat, OpenSeats};
-pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
+pub use scene_replace::{detect_failed_scene_load_system, mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
 
