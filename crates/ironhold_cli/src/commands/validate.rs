@@ -18,7 +18,7 @@ use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, PadRole, Re
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
-use ironhold_core::schema::{Action, ModelFixesAsset, ProjectConfig, StateMachineAsset};
+use ironhold_core::schema::{Action, FsmTransition, ModelFixesAsset, ProjectConfig, StateMachineAsset};
 use ironhold_core::runtime::scene_manager::load_failure::removed_field_hint;
 use ironhold_core::runtime::scene_manager::open_seats::{check_open_seats, OpenSeatProblem};
 
@@ -1355,26 +1355,48 @@ enum RuleScope {
     State(String),
 }
 
-/// The shared trigger-to-actions resolver of the Quit checks: every action that runs when `event` arrives, with the scope it runs in. Covers
-/// `global_on`, a state's `on:`, and a transition on the event: the target state's `entry_actions` (scope: the transition's `from`, or
-/// global) and the source state's `exit_actions` (scope: that state). Behavior files are not scanned.
+/// The shared trigger-to-actions resolver of the Quit checks: every action that runs when `event` arrives, with the scope in which the machine
+/// stands **when the action runs**, which is where `app.quit_unsupported` is read next (the FSM has already moved to a transition's target by then).
+/// Covers `global_on`, a state's `on:` and the transitions on the event: a transition's `entry_actions` and the `exit_actions` of its source state(s)
+/// all run in `State(t.to)`, and a `global_on` / `on:` rule whose event also triggers a transition runs in the transition's target(s) too (plus the
+/// state it was in, when some state it applies in has no transition). Behavior files are not scanned.
 fn resolve_event_actions<'a>(fsm: &'a StateMachineAsset, event: &str) -> Vec<(RuleScope, &'a Action)> {
+    let transitions: Vec<&FsmTransition> = fsm.transitions.iter().filter(|t| t.on == event).collect();
     let mut out = Vec::new();
+    // Scopes a binding's actions run in. `state` is the binding's own state (`None` for `global_on`).
+    let binding_scopes = |state: Option<&str>| -> Vec<RuleScope> {
+        let applicable: Vec<&&FsmTransition> = transitions.iter().filter(|t| state.is_none() || t.from.is_none() || t.from.as_deref() == state).collect();
+        let own = state.map_or(RuleScope::Global, |n| RuleScope::State(n.to_string()));
+        if applicable.is_empty() {
+            return vec![own];
+        }
+        let mut scopes: Vec<RuleScope> = applicable.iter().map(|t| RuleScope::State(t.to.clone())).collect();
+        // `global_on` applies in every state: one without a transition stays where it is. A state binding is covered when its transition is from-less or from it.
+        let covered = state.is_some() || applicable.iter().any(|t| t.from.is_none());
+        if !covered {
+            scopes.push(own);
+        }
+        scopes
+    };
     for b in fsm.global_on.iter().filter(|b| b.event == event) {
-        out.extend(b.do_actions.iter().map(|a| (RuleScope::Global, a)));
+        for scope in binding_scopes(None) {
+            out.extend(b.do_actions.iter().map(|a| (scope.clone(), a)));
+        }
     }
     for st in &fsm.states {
         for b in st.on.iter().filter(|b| b.event == event) {
-            out.extend(b.do_actions.iter().map(|a| (RuleScope::State(st.name.clone()), a)));
+            for scope in binding_scopes(Some(&st.name)) {
+                out.extend(b.do_actions.iter().map(|a| (scope.clone(), a)));
+            }
         }
     }
-    for t in fsm.transitions.iter().filter(|t| t.on == event) {
+    for t in &transitions {
+        let scope = RuleScope::State(t.to.clone());
         if let Some(target) = fsm.states.iter().find(|s| s.name == t.to) {
-            let scope = t.from.clone().map_or(RuleScope::Global, RuleScope::State);
             out.extend(target.entry_actions.iter().map(|a| (scope.clone(), a)));
         }
         for source in fsm.states.iter().filter(|s| t.from.as_ref().is_none_or(|f| *f == s.name)) {
-            out.extend(source.exit_actions.iter().map(|a| (RuleScope::State(source.name.clone()), a)));
+            out.extend(source.exit_actions.iter().map(|a| (scope.clone(), a)));
         }
     }
     out
@@ -1399,7 +1421,7 @@ fn has_quit_unsupported_handler(fsm: &StateMachineAsset, scope: &RuleScope) -> b
 /// `--strict` Quit checks on `Button` / `IconButton`s (they use `resolve_event_actions`, so a Quit reached through a transition counts):
 ///  * `quit_button_unhandled`: the button runs Quit, has no `requires_quit: true`, and some Quit scope has no `app.quit_unsupported` handler
 ///    (a global handler, or one in the same state). On the web Quit cannot close the tab and only emits that event.
-///  * `requires_quit_without_quit`: `requires_quit: true` on a button that never runs Quit (it would vanish on the web for no reason).
+///  * `requires_quit_without_quit`: `requires_quit: true` on a button that no rule in `state_machine.ron` runs Quit for (it would vanish on the web for no reason; behavior files are not scanned).
 ///  * `default_focus_requires_quit`: a scene's `default_focus` is a `requires_quit` button (it does not exist on the web).
 /// Strict-only: a native-only project has no problem. Keys and pad buttons bound to Quit and behavior files are not looked at.
 fn quit_button_warnings(
@@ -1432,7 +1454,7 @@ fn quit_button_warnings(
                 if requires_quit {
                     out.push(StrictWarning {
                         source_file: scene_path.clone(),
-                        message: format!("button {id:?} has requires_quit: true but never runs Quit, so it would disappear on the web; remove requires_quit or bind Quit"),
+                        message: format!("button {id:?} has requires_quit: true but no rule in state_machine.ron runs Quit, so it would disappear on the web; remove requires_quit or bind Quit"),
                         kind: "requires_quit_without_quit",
                     });
                 }

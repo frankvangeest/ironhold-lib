@@ -59,8 +59,12 @@ pub fn detect_failed_scene_load_system(
     mut debug: ResMut<crate::DebugState>,
     project_root: Res<crate::ProjectRoot>,
     config_path: Res<crate::ProjectConfigPath>,
+    level: Query<Entity, With<crate::runtime::scene_manager::LevelEntity>>,
+    overlays: Query<Entity, With<crate::runtime::scene_manager::OverlayEntity>>,
+    music: Query<Entity, With<crate::runtime::scene_manager::BackgroundMusic>>,
+    mut focus: ResMut<crate::runtime::menu_focus::MenuFocus>,
 ) {
-    use crate::runtime::scene_manager::load_failure::{classify_failure, report_load_failure, FailureKind, LoadFailure, ProjectContext};
+    use crate::runtime::scene_manager::load_failure::{classify_scene_failure, report_load_failure, LoadFailure, ProjectContext};
     if !replace_load.is_pending() || *load_mode != crate::runtime::scene_manager::PendingSceneLoadMode::Replace {
         return;
     }
@@ -68,13 +72,17 @@ pub fn detect_failed_scene_load_system(
     let bevy::asset::LoadState::Failed(error) = asset_server.load_state(&handle.0) else { return };
     let path = asset_server.get_path(&handle.0).map(|p| p.path().to_string_lossy().into_owned()).unwrap_or_else(|| "<unknown>".to_string());
     let ctx = ProjectContext::new(&project_root.0, &config_path.0);
-    let mut entry = classify_failure("scene", "", &path, &error, &ctx);
-    if entry.kind == FailureKind::NotFound {
-        // The project-file hint of `classify_failure` does not fit a scene.
-        entry.hint = Some("check the scene path in the LoadScene action or the project's initial_scene; paths are relative to the project folder and upper/lower case matters on the web".to_string());
-    }
+    let entry = classify_scene_failure(&path, &error, &ctx);
     report_load_failure(&mut commands, &mut next_state, &state, &mut debug, LoadFailure { entries: vec![entry], project: ctx });
     *replace_load = ReplaceLoad::Idle;
+    // The old world must not stay alive behind the error screen: its buttons would still answer a click, Enter or South (re-running a LoadScene,
+    // resuming or quitting the hidden game), and its music would keep playing. Same sweep as a Replace teardown (`try_despawn`: a widget's
+    // children are `LevelEntity` siblings too). Done here and not on `OnEnter(LoadFailed)`: a startup failure has no old world, and the test
+    // harness's own project failure must not wipe entities a test spawned.
+    for entity in level.iter().chain(overlays.iter()).chain(music.iter()) {
+        commands.entity(entity).try_despawn();
+    }
+    *focus = crate::runtime::menu_focus::MenuFocus::default();
 }
 
 /// Throws away what the scene being replaced has set in motion and that lives in a queue instead of an entity: the delayed events, the queued

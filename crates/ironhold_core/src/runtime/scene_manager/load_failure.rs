@@ -243,7 +243,7 @@ pub const HINTS: &[Hint] = &[
 /// The seat hints (`player_index`, `owner_player`) are keyed on `outer` alone and work in every file kind (`SEAT_HINTS`).
 ///
 /// The split/party hints need three keys, all required: `file_kind` (what is being parsed: `"prefab_catalog"` is the project field name the error
-/// screen already has, `"scene"` is passed by `validate` only, the error screen does not cover scenes yet), `found` in
+/// screen already has, `"scene"` is passed by `validate` and by `classify_scene_failure`, the error screen's entry for a failed `LoadScene`), `found` in
 /// `{split, party}` and `outer` (the innermost struct RON reports): `{PrefabComponents, CameraConfig}` for a prefab
 /// catalog (`camera_mode: Orbit((split: ..))` also reports `CameraConfig`), `GameSceneV2` for a scene. Matching on
 /// `found` alone would put a wrong hint on any other struct that gains a same-named field.
@@ -428,6 +428,32 @@ pub fn classify_failure(
     }
 }
 
+/// The scene a Replace `LoadScene` could not load (`detect_failed_scene_load_system`). `classify_failure`'s project-file hints do not fit a scene, so the
+/// hint is replaced: a not-found scene points at the path, and a removed field gets the scene-keyed hint `validate` shows (`removed_field_hint("scene", ..)`).
+pub fn classify_scene_failure(asset_path: &str, error: &AssetLoadError, ctx: &ProjectContext) -> LoadFailureEntry {
+    let mut entry = classify_failure("scene", "", asset_path, error, ctx);
+    entry.hint = match entry.kind {
+        FailureKind::NotFound => Some("check the scene path in the LoadScene action or the project's initial_scene; paths are relative to the project folder and upper/lower case matters on the web".to_string()),
+        FailureKind::Parse => match error {
+            AssetLoadError::AssetLoaderError(e) => e.error().downcast_ref::<RonLoadError>().and_then(scene_hint),
+            _ => None,
+        },
+        _ => None,
+    };
+    entry
+}
+
+/// The scene-keyed removed-field hint of a RON parse error (`None` for any other error).
+pub fn scene_hint(error: &RonLoadError) -> Option<String> {
+    match error {
+        RonLoadError::Ron(spanned) => match &spanned.code {
+            ron::Error::NoSuchStructField { found, outer, .. } => removed_field_hint("scene", found, outer.as_deref()),
+            _ => None,
+        },
+        RonLoadError::Io(_) => None,
+    }
+}
+
 /// The entry for a sibling file that had not settled when the settle timeout hit.
 pub fn still_loading_entry(what: &'static str, field: &'static str, asset_path: &str) -> LoadFailureEntry {
     LoadFailureEntry {
@@ -608,8 +634,14 @@ pub enum PanelLineKind {
 
 /// The panel's lines, ASCII only, in order. Pure so a test can read every line without a UI.
 pub fn panel_lines(failure: &LoadFailure) -> Vec<(PanelLineKind, String)> {
+    // A failed `LoadScene` while a game was running is not a startup failure: its entries are all `scene`.
+    let title = if !failure.entries.is_empty() && failure.entries.iter().all(|e| e.what == "scene") {
+        "A scene could not be loaded, so the game stopped"
+    } else {
+        "The game cannot start: a project file is missing or has an error"
+    };
     let mut lines = vec![
-        (PanelLineKind::Title, "The game cannot start: a project file is missing or has an error".to_string()),
+        (PanelLineKind::Title, title.to_string()),
         (PanelLineKind::Instruction, "Fix the file, save it, then reload this page.".to_string()),
         (PanelLineKind::Instruction, "(If the error stays after your fix, do a hard reload.)".to_string()),
     ];
@@ -710,6 +742,9 @@ pub fn spawn_load_failure_panel(
             },
             BackgroundColor(PANEL_BG),
             GlobalZIndex(i32::MAX - 1),
+            // Swallow clicks: Node's FocusPolicy defaults to Pass, and without an Interaction the Block is never evaluated (see the overlay backdrop in `scene_loader.rs`).
+            bevy::ui::FocusPolicy::Block,
+            Interaction::default(),
             DespawnOnExit(AppState::LoadFailed),
         ))
         .with_children(|root| {
@@ -1129,4 +1164,28 @@ mod tests {
         assert_eq!(designer_path("projects/a/a.project.ron"), "assets/projects/a/a.project.ron");
         assert_eq!(designer_path("projects\\a\\b.ron"), "assets/projects/a/b.ron");
     }
+
+    #[test]
+    fn a_removed_scene_field_shows_the_scene_hint_on_the_error_screen_entry() {
+        let err = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str::<crate::schema::GameSceneV2>("(schema_version: 2, name: \"x\", entities: [], ui: [], split: Shared)")
+            .err()
+            .expect("split on a scene does not parse");
+        let hint = scene_hint(&RonLoadError::Ron(err)).expect("a scene hint for split:");
+        assert!(hint.contains("split / party are not scene fields") && hint.is_ascii(), "{hint}");
+        // An error that is not a removed field has no hint.
+        let other = ron::Options::default().from_str::<crate::schema::GameSceneV2>("(").err().unwrap();
+        assert!(scene_hint(&RonLoadError::Ron(other)).is_none());
+    }
+
+    #[test]
+    fn a_scene_failure_has_its_own_title_and_a_startup_failure_keeps_the_old_one() {
+        let scene = LoadFailure { entries: vec![still_loading_entry("scene", "", "projects/demo/scenes/a.scene.ron")], project: ctx() };
+        let startup = LoadFailure { entries: vec![still_loading_entry("state machine", "state_machine_path", "p/x.ron")], project: ctx() };
+        let title = |f: &LoadFailure| panel_lines(f).into_iter().find(|(k, _)| *k == PanelLineKind::Title).unwrap().1;
+        assert_eq!(title(&scene), "A scene could not be loaded, so the game stopped");
+        assert_eq!(title(&startup), "The game cannot start: a project file is missing or has an error");
+    }
 }
+
