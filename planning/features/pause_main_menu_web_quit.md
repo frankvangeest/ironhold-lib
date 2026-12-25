@@ -1,6 +1,6 @@
 # Feature: "Main Menu" in pause and game-over menus, a web-safe `Quit`, and `ClearInventory`
 
-_Status: Ready (plan-review done 2026-12-25: architect + UX, one cross-read round; Frank accepted all recommendations on 2026-12-25)_
+_Status: In Progress (branch `feature/pause_main_menu_web_quit`; plan-review done 2026-12-25: architect + UX, one cross-read round; Frank accepted all recommendations on 2026-12-25)_
 _Planned at: `d7b337b` (2026-12-25)_
 
 Sources: Frank's `menu_focus_core` playtest, 2026-12-25 ("in the pause menu it says quit, but if that is done the game freezes; a quit option should go back to the starting menu"). Backlog item: "Pause / game-over 'Main Menu' and a web-safe `Quit`".
