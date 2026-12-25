@@ -22,7 +22,7 @@ use ironhold_core::schema::{Action, AppState, GameSceneV2, ProjectConfig, Projec
 use ironhold_core::{GameVariables, QuitSupport};
 
 mod support;
-use support::setup_test_app;
+use support::{force_app_state, setup_test_app};
 
 // ── harness ──────────────────────────────────────────────────────────────────────────────────
 
@@ -135,6 +135,23 @@ fn finish_replace_load(app: &mut App, scene: GameSceneV2) {
         }
     }
     frames(app, 3);
+}
+
+/// A click whose rule runs `LoadScene`, answered like a real load: the frame that turns the Replace load pending is followed at once by the
+/// new scene's in-memory handle, before the asset server could report the (missing) file as failed (that is the error-screen path, tested
+/// separately). Asserts the click did ask for a Replace load.
+fn click_and_load(app: &mut App, trigger: &str, scene: GameSceneV2) {
+    app.world_mut().resource_mut::<Messages<UiEvent>>().write(UiEvent::ButtonPressed(trigger.to_string()));
+    let mut requested = false;
+    for _ in 0..12 {
+        app.update();
+        if app.world().resource::<ReplaceLoad>().is_pending() {
+            requested = true;
+            break;
+        }
+    }
+    assert!(requested, "the {trigger} button asked for a Replace load");
+    finish_replace_load(app, scene);
 }
 
 fn scene_ready(app: &mut App, path: &str) {
@@ -408,9 +425,7 @@ fn main_menu_from_pause_returns_to_the_start_menu_and_a_second_start_is_clean() 
     let (mut app, player) = paused_primitive_world();
     let resumed_before = seen_count(&app, "game.resumed");
 
-    click(&mut app, "pause_main_menu");
-    assert!(app.world().resource::<ReplaceLoad>().is_pending() || *app.world().resource::<State<AppState>>().get() == AppState::LoadingScene, "the Main Menu button asked for a Replace load");
-    finish_replace_load(&mut app, scene_from("start_menu", "", r#"Button((id: "start_game_button", text: "Play", action: "ui.start_game", size: (300.0, 65.0))),"#));
+    click_and_load(&mut app, "pause_main_menu", scene_from("start_menu", "", r#"Button((id: "start_game_button", text: "Play", action: "ui.start_game", size: (300.0, 65.0))),"#));
     scene_ready(&mut app, "scenes/start_menu.scene.ron");
 
     assert_eq!(app.world().resource::<LogicState>().0, "menu", "scene.ready:start_menu took the FSM to the start menu");
@@ -449,8 +464,7 @@ fn main_menu_from_game_over_also_loads_the_start_menu() {
     let mut app = app();
     app.world_mut().insert_resource(real_state_machine("primitive_world"));
     app.world_mut().resource_mut::<LogicState>().0 = "game_over".to_string();
-    click(&mut app, "game_over_main_menu");
-    assert!(app.world().resource::<ReplaceLoad>().is_pending() || *app.world().resource::<State<AppState>>().get() == AppState::LoadingScene);
+    click_and_load(&mut app, "game_over_main_menu", scene_from("start_menu", "", ""));
 }
 
 #[test]
@@ -459,9 +473,7 @@ fn the_3rd_person_pause_menu_has_a_working_main_menu_binding() {
     app.world_mut().insert_resource(real_state_machine("3rd_person_game_demo"));
     app.world_mut().resource_mut::<LogicState>().0 = "paused".to_string();
     run(&mut app, Action::PauseGame);
-    click(&mut app, "pause_main_menu");
-    assert!(app.world().resource::<ReplaceLoad>().is_pending() || *app.world().resource::<State<AppState>>().get() == AppState::LoadingScene);
-    finish_replace_load(&mut app, scene_from("start_menu", "", ""));
+    click_and_load(&mut app, "pause_main_menu", scene_from("start_menu", "", ""));
     scene_ready(&mut app, "scenes/start_menu.scene.ron");
     assert_eq!(app.world().resource::<LogicState>().0, "menu");
     assert!(!paused(&app));
@@ -485,4 +497,69 @@ fn the_3rd_person_run_start_empties_the_bag_of_the_last_run() {
     assert_eq!(bag_total(&app), 0, "Main Menu then Play gives an empty bag");
     assert_eq!(stat_now(&app, "gold"), 200.0, "gold is back at its stats.ron base");
     assert_eq!(stat_now(&app, "player_mana"), 60.0);
+}
+
+// ── a failed scene load, and Resume / TogglePause while a load is pending ─────────────────────
+
+/// Runs real frames (the asset server reads in the background) until the app is in `state`, at most 5 s.
+fn wait_for_state(app: &mut App, state: AppState) -> AppState {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        app.update();
+        let now = app.world().resource::<State<AppState>>().get().clone();
+        if now == state || std::time::Instant::now() >= deadline {
+            return now;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn failure_paths(app: &App) -> Vec<String> {
+    app.world().resource::<ironhold_core::runtime::scene_manager::LoadFailure>().entries.iter().map(|e| e.path.clone()).collect()
+}
+
+#[test]
+fn a_replace_load_of_a_missing_scene_enters_the_error_screen_and_clears_the_pending_state() {
+    let mut app = app();
+    force_app_state(&mut app, AppState::InGame);
+    run(&mut app, Action::LoadScene("scenes/does_not_exist.scene.ron".to_string()));
+    let reached = wait_for_state(&mut app, AppState::LoadFailed);
+    assert_eq!(reached, AppState::LoadFailed, "a scene that cannot be loaded ends on the error screen, not in LoadingScene forever");
+    assert_eq!(*app.world().resource::<ReplaceLoad>(), ReplaceLoad::Idle, "no pending state leaks out of the failure");
+    let paths = failure_paths(&app);
+    assert!(paths.len() == 1 && paths[0].ends_with("scenes/does_not_exist.scene.ron"), "the entry names the scene: {paths:?}");
+    assert!(app.world().resource::<ironhold_core::DebugState>().load_error.contains("scene failed to load"));
+}
+
+#[test]
+fn main_menu_from_pause_with_an_unloadable_start_menu_ends_on_the_error_screen() {
+    let mut app = app();
+    force_app_state(&mut app, AppState::InGame);
+    app.world_mut().insert_resource(real_state_machine("primitive_world"));
+    app.world_mut().resource_mut::<LogicState>().0 = "paused".to_string();
+    run(&mut app, Action::PauseGame);
+    assert!(paused(&app));
+    click(&mut app, "pause_main_menu");
+    // The harness has no asset files, so the real LoadScene("scenes/start_menu.scene.ron") fails.
+    assert_eq!(wait_for_state(&mut app, AppState::LoadFailed), AppState::LoadFailed);
+    assert_eq!(*app.world().resource::<ReplaceLoad>(), ReplaceLoad::Idle);
+    assert!(failure_paths(&app).iter().any(|p| p.ends_with("scenes/start_menu.scene.ron")));
+}
+
+#[test]
+fn resume_and_toggle_pause_are_ignored_while_a_replace_load_is_pending_and_work_after_it() {
+    let mut app = app();
+    run(&mut app, Action::PauseGame);
+    assert!(app.world().resource::<SimClock>().is_held(PauseHold::Menu));
+    app.world_mut().insert_resource(ReplaceLoad::Requested);
+    run(&mut app, Action::ResumeGame);
+    assert!(app.world().resource::<SimClock>().is_held(PauseHold::Menu), "ResumeGame does nothing while a scene load is pending");
+    run(&mut app, Action::TogglePause);
+    assert!(app.world().resource::<SimClock>().is_held(PauseHold::Menu), "and neither does TogglePause");
+    app.world_mut().insert_resource(ReplaceLoad::Idle);
+    run(&mut app, Action::ResumeGame);
+    assert!(!app.world().resource::<SimClock>().is_held(PauseHold::Menu), "once the load is done (or failed) Resume works again");
+    app.world_mut().insert_resource(ReplaceLoad::Announced);
+    run(&mut app, Action::TogglePause);
+    assert!(!app.world().resource::<SimClock>().is_held(PauseHold::Menu), "TogglePause cannot pause while a load is pending either");
 }
