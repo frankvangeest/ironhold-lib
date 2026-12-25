@@ -3773,3 +3773,23 @@ fn enter_or_an_arrow_in_a_key_binding_of_a_scene_with_buttons_is_a_strict_warnin
     let (code, stdout) = validate_strict("menu_key_binding_other_key_is_clean");
     assert_eq!(code, 0, "{stdout}");
 }
+
+// ── Web-safe Quit: a Quit button needs `requires_quit: true` or an `app.quit_unsupported` rule ───
+
+#[test]
+fn a_quit_button_without_requires_quit_or_a_binding_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_quit_button_unhandled");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("button \"quit_button\" runs Quit") && stdout.contains("requires_quit: true"), "{stdout}");
+    // Plain validate stays clean: the warning is strict-only.
+    let (code, stdout) = validate("strict_quit_button_unhandled");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn a_quit_button_with_requires_quit_or_an_unsupported_binding_is_clean() {
+    let (code, stdout) = validate_strict("quit_button_requires_quit_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("quit_button_with_unsupported_binding_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+}
