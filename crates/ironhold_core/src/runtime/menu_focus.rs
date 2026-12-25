@@ -231,7 +231,7 @@ fn active_mode(modes: &Query<(&MenuNavigationMode, Has<OverlayEntity>)>, overlay
     modes.iter().find(|(_, is_overlay)| *is_overlay == overlay_open).map_or(MenuNavigation::Auto, |(m, _)| m.0)
 }
 
-/// How far the mouse must move in one frame (logical pixels, summed) before it hides the ring: below it a bumped desk does not.
+/// How far the mouse must move in one frame (raw `MouseMotion` device counts, summed; not scaled by DPI) before it hides the ring: below it a bumped desk does not.
 const MOUSE_HIDE_PX: f32 = 2.0;
 
 /// Keeps the focus valid and in the active layer, applies the mouse (a hover moves focus to the hovered button, a mouse move or click hides the ring) and
@@ -462,10 +462,10 @@ pub fn menu_focus_visual_system(
         match (wanted, outline) {
             (Some(w), Some(o)) if o.width == w.width && o.color == w.color && o.offset == w.offset => {}
             (Some(w), _) => {
-                commands.entity(entity).insert(w);
+                commands.entity(entity).try_insert(w);
             }
             (None, Some(_)) => {
-                commands.entity(entity).remove::<Outline>();
+                commands.entity(entity).try_remove::<Outline>();
             }
             (None, None) => {}
         }
