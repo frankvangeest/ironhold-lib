@@ -13,4 +13,8 @@ Positions taken:
 - `local_coop_demo` / `first_person_starter` start in gameplay (no start menu), so "Main Menu" would mean "restart": leave them out.
 - Playtest must check that score, stats and the player's bag reset on a second run after Main Menu (the bag is a project-level resource).
 
-**How to apply:** at the impl review, check the event and field names in the docs/20 action table and the Button table, the demo bindings, and the reset-on-return checks. Related: [[menu-focus-core-plan-review]], [[real-pause-plan-review]].
+Impl review (2026-12-25): field shipped as `requires_quit` (not `hide_on_web`). Open findings raised then, verify before repeating: run-start reset lists missed the global `gold` stat (3rd_person) and active modifiers / mana (primitive_world); `ClearInventory` has no docs/20 row; "no layout gap" is untrue for `position:`-placed buttons; web Escape -> quit in three flycam demos does nothing and strict validate only scans buttons.
+
+**Why it matters:** `LoadedStats` (values and active modifiers) is global, so "a clean run" always needs a stat-by-stat check against `stats.ron`.
+
+**How to apply:** for any "new run" work, diff the reset list against stats.ron, modifiers, variables, bag, bar assignments. Also check the event and field names in the docs/20 action table and the Button table, the demo bindings, and the reset-on-return checks. Related: [[menu-focus-core-plan-review]], [[real-pause-plan-review]].

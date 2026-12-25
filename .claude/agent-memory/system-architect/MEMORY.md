@@ -101,3 +101,4 @@
 - [Load-failure screen facts](load_failure_screen_facts.md) — S1b-0: harness enters LoadFailed at varying frame; force_app_state leaks panel; wasm 403/404=NotFound
 - [Camera layout to scene (S1b-2) review](camera_layout_to_scene_review.md) — ron NoSuchStructField `outer` = innermost struct; split/party readers; p2 collapse truth
 - [Replay seam facts](replay_seam_facts.md) — Beta 0.5 replay plan rounds 1-4 + P2 digest code review (single-use DebugIter, LatestDigest overwrite, P5 gaps)
+- [Quit support + ClearInventory facts](quit_support_clear_inventory_facts.md) — no player entity at run-start rules; gold survives a run; runner flag polarity + replay

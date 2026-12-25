@@ -78,4 +78,5 @@
 - [Camera yaw_offset + recenter (3P camera A)](camera_yaw_offset_recenter_pattern.md) — offset model, CameraConfig serde defaults, click-on-release 5px; no runtime recenter warn
 - [Demo prefab rename/merge (S1b-1d)](demo_prefab_rename_merge_pattern.md) — per-room inert-gain audit recipe; what still couples to a prefab key
 - [Open seats (S1b-1c)](open_seats_s1b1c_pattern.md) — seats:/OpenSeats/JoinPlayerBySeat; Spawn-into-open-seat gets full-window camera; joiner id unaddressable
+- [Web Quit + fresh run](web_quit_fresh_run_pattern.md) — run-start rules run before the player exists; modifiers survive a load; Quit paths validate misses
 - [Seat inputs (S1b-1b)](seat_inputs_s1b1b_pattern.md) — seat_inputs/resolve/seat_player wiring; FP remap OK; lost-`\` message, 30.0 triplicated, Spawn pooling into hard errors
