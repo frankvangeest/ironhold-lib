@@ -8488,6 +8488,8 @@ fn test_s1a_a_replace_load_drops_reserved_slots_at_the_arm_and_live_ones_at_the_
         q.push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
     }
     app.update();
+    // The path does not exist, and a failed Replace load now ends on the error screen within a few frames: keep this load pending.
+    app.world_mut().insert_resource(SceneHandleV2(Handle::default()));
     let table: Vec<u32> = app.world().resource::<PlayerSlots>().iter().map(|(s, _)| s).collect();
     assert_eq!(app.world().resource::<PlayerSlots>().get(2), None, "the reserved slot of the dropped queued spawn is released at the arm; table {table:?}");
     assert!(
@@ -8592,6 +8594,8 @@ fn test_s1a_the_replace_teardown_clears_live_slots_so_the_new_scene_keeps_its_nu
     // collector reserves, and both new players would be moved to slots 2 and 3 (with the duplicate warning).
     app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
     app.update();
+    // The path does not exist, and a failed Replace load now ends on the error screen within a few frames: keep this load pending.
+    app.world_mut().insert_resource(SceneHandleV2(Handle::default()));
     let scene: GameSceneV2 = parse_scene(
         r#"(schema_version: 2, ui: [], entities: [
             (id: "p0", prefab: "test_player_1", transform: (translation: (0.0, 0.5, 0.0), rotation_euler_deg: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0))),
@@ -8660,6 +8664,8 @@ fn test_s1a_a_terrain_deferred_reservation_survives_the_loadscene_arm_and_an_old
     // A `LoadScene` request: the old world (with its still-pending terrain players) keeps ticking until the teardown.
     app.world_mut().resource_mut::<ActionQueue>().push(Action::LoadScene("scenes/does_not_exist.ron".to_string()));
     app.update();
+    // The path does not exist, and a failed Replace load now ends on the error screen within a few frames: keep this load pending.
+    app.world_mut().insert_resource(SceneHandleV2(Handle::default()));
     assert!(
         matches!(app.world().resource::<PlayerSlots>().get(0), Some(SlotState::Reserved { deferred: true })),
         "the arm must not drop the reservations of a placeholder that is still alive"

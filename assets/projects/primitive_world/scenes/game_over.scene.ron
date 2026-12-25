@@ -2,6 +2,9 @@
   schema_version: 2,
   name: "game_over",
 
+  // Pad / keyboard focus starts on Try Again, never on the destructive buttons below it.
+  default_focus: "retry_button",
+
   entities: [],
 
   ui_panel: (
@@ -31,10 +34,18 @@
       size: (300.0, 60.0),
     )),
     Button((
+      id: "game_over_main_menu_button",
+      text: "Main Menu",
+      action: "ui.game_over_main_menu",
+      size: (300.0, 60.0),
+    )),
+    Button((
       id: "game_over_quit_button",
       text: "Quit Game",
       action: "ui.game_over_quit",
       size: (300.0, 60.0),
+      // Not shown where the app cannot quit (the web build).
+      requires_quit: true,
     )),
   ],
 )

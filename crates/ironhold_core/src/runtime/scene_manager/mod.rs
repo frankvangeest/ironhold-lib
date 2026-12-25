@@ -38,7 +38,7 @@ pub use entity_fsm_interpreter::*;
 pub use scene_ready_order::SceneReadyWatermark;
 pub use seat_inputs::{seat_player, SeatFill, SeatInputs};
 pub use open_seats::{OpenSeat, OpenSeats};
-pub use scene_replace::{mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
+pub use scene_replace::{detect_failed_scene_load_system, mark_replace_load_announced_system, reset_scene_bound_queues, ReplaceLoad, ReplaceTeardownParams};
 
 // ─── Resources ────────────────────────────────────────────────────────────────
 
@@ -742,6 +742,8 @@ pub struct SceneV2Params<'w> {
     pub bar_assignments: Res<'w, crate::capabilities::bar_assign::ActionBarAssignments>,
     /// The bag's size (panel slots past it are spawned faded; a panel smaller than the bag logs a warning).
     pub player_inventory: Res<'w, crate::capabilities::inventory::PlayerInventory>,
+    /// `requires_quit` buttons are not spawned when this says the runner cannot quit.
+    pub quit_support: Res<'w, crate::QuitSupport>,
     pub loaded_item_catalog: Res<'w, crate::capabilities::inventory::LoadedItemCatalog>,
     /// `spawn_scene_v2` is already at Bevy's 16-top-level-param `SystemParam` ceiling, so a
     /// player's `stat_label`/`world_stat_bar` widget queue (`DynamicStatUiQueue`) is bundled
@@ -770,6 +772,13 @@ pub struct SceneV2Params<'w> {
     pub replace: ReplaceTeardownParams<'w>,
     pub ui_messages: Res<'w, Messages<crate::runtime::messages::UiEvent>>,
     pub game_messages: Res<'w, Messages<crate::runtime::messages::GameEvent>>,
+}
+
+/// What `Action::Quit` needs: the exit message and whether this runner can quit at all (`QuitSupport`).
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct QuitParams<'w> {
+    pub exit: MessageWriter<'w, AppExit>,
+    pub support: Res<'w, crate::QuitSupport>,
 }
 
 /// Bundles scene-load state resources to keep `action_executor_system` under Bevy's 16-param limit.

@@ -47,7 +47,8 @@ fn install_pointer_lock_reporting() {
 /// - `static=1` holds the simulation from the first frame (browser-test harness) and is honoured **only together with
 ///   `testing=1`**, so a shared link can never leave a player in a frozen-looking game.
 fn read_url_params() -> AppOptions {
-    let mut options = AppOptions::default();
+    // A browser tab cannot close itself: `Quit` emits `app.quit_unsupported` instead of freezing the page.
+    let mut options = AppOptions { quit_support: ironhold_core::QuitSupport(false), ..AppOptions::default() };
     let Some(window) = web_sys::window() else { return options };
     let Ok(search) = window.location().search() else { return options };
     // Always a factory (even with no address parameters) so a real endpoint without a key says so on screen.

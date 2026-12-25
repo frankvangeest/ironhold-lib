@@ -152,6 +152,7 @@ pub(crate) fn rewrite_self(action: Action, spawn_id: &str) -> Action {
             | Action::CloseShop
             | Action::CloseContainer
             | Action::TakeAllFromContainer
+            | Action::ClearInventory
             | Action::JoinPlayer
             | Action::JoinPlayerBySeat(_)
             | Action::SignIn
@@ -295,6 +296,7 @@ pub(crate) fn rewrite_target(action: Action, target_id: &str) -> Action {
             | Action::CloseShop
             | Action::CloseContainer
             | Action::TakeAllFromContainer
+            | Action::ClearInventory
             | Action::JoinPlayer
             | Action::JoinPlayerBySeat(_)
             | Action::SignIn

@@ -100,6 +100,21 @@ pub struct AppOptions {
     /// `debug` is shorthand for the per-action trace. See `resolve_log_filter` and `docs/dev/browser_tests.md`, "Seeing the action trace".
     /// A `RUST_LOG` environment variable replaces the whole filter (Bevy's `LogPlugin` reads it first).
     pub log_filter: Option<String>,
+    /// Whether `Action::Quit` can close this app: `QuitSupport(true)` for the native runner, `QuitSupport(false)` for the browser (a tab
+    /// cannot close itself, and exiting the frame loop only freezes the page). Inserted as the resource; the default is `true`.
+    pub quit_support: QuitSupport,
+}
+
+/// Whether `Action::Quit` can close the app (set by the runner through `AppOptions::quit_support`; `GamePlugin` inserts `true` when a runner did not). When `false`, `Quit` emits the
+/// `app.quit_unsupported` event instead of exiting, and a `Button` with `requires_quit: true` is not spawned. Defaults to `true`, so a
+/// test app that does not insert it behaves like a native run.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuitSupport(pub bool);
+
+impl Default for QuitSupport {
+    fn default() -> Self {
+        QuitSupport(true)
+    }
 }
 
 /// Live game state exposed to the DOM (WASM) and available to tests.
@@ -202,6 +217,7 @@ impl Plugin for GamePlugin {
         }
 
         app.init_state::<AppState>()
+            .init_resource::<QuitSupport>()
             .init_resource::<DebugState>()
             .init_resource::<PipelineWarmup>()
             .init_resource::<crate::runtime::sim_clock::SimClock>()
@@ -318,6 +334,8 @@ impl Plugin for GamePlugin {
                 // It is also the Replace-load auto-resume writer of SimClock and rewrites the key/gamepad bindings, so it
                 // runs before every input system of the frame (Scene -> Game; the UI systems run even earlier, in the capture layer).
                 spawn_scene_v2,
+                // A Replace load whose scene file failed enters the error screen and clears the pending state (`scene_replace.rs`).
+                crate::runtime::scene_manager::detect_failed_scene_load_system,
             ).chain_ignore_deferred().in_set(crate::runtime::schedule::EmitSet::Scene))
             // Scene + UI + input
             .add_systems(Update, (
@@ -1083,11 +1101,11 @@ pub fn resolve_log_filter(spec: Option<&str>) -> String {
 }
 
 pub fn start_app(project_path: Option<String>, scene_override: Option<String>) {
-    start_app_with(AppOptions { project_path, scene_override, run_mode: RunMode::Live, backend_factory: None, backend_endpoint: None, log_filter: None });
+    start_app_with(AppOptions { project_path, scene_override, run_mode: RunMode::Live, backend_factory: None, backend_endpoint: None, log_filter: None, quit_support: QuitSupport(true) });
 }
 
 pub fn start_app_with(options: AppOptions) {
-    let AppOptions { project_path, scene_override, run_mode, backend_factory, backend_endpoint, log_filter } = options;
+    let AppOptions { project_path, scene_override, run_mode, backend_factory, backend_endpoint, log_filter, quit_support } = options;
     let asset_path = if cfg!(target_arch = "wasm32") {
         "assets".to_string()
     } else {
@@ -1159,6 +1177,7 @@ pub fn start_app_with(options: AppOptions) {
         ));
     }
     app.insert_resource(run_mode);
+    app.insert_resource(quit_support);
     if let Some(endpoint) = backend_endpoint {
         app.insert_resource(crate::runtime::backend::BackendEndpointOverride(endpoint));
     }

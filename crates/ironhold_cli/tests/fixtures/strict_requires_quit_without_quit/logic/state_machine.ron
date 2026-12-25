@@ -1,0 +1,7 @@
+(
+    schema_version: 1,
+    global_on: [
+        (event: "ui.button_pressed:play", do_actions: [Log("play")]),
+        (event: "ui.button_pressed:quit", do_actions: [Log("not a quit")]),
+    ],
+)

@@ -3773,3 +3773,73 @@ fn enter_or_an_arrow_in_a_key_binding_of_a_scene_with_buttons_is_a_strict_warnin
     let (code, stdout) = validate_strict("menu_key_binding_other_key_is_clean");
     assert_eq!(code, 0, "{stdout}");
 }
+
+// ── Web-safe Quit: a Quit button needs `requires_quit: true` or an `app.quit_unsupported` rule ───
+
+#[test]
+fn a_quit_button_without_requires_quit_or_a_binding_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_quit_button_unhandled");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("button \"quit_button\" runs Quit") && stdout.contains("requires_quit: true"), "{stdout}");
+    // Plain validate stays clean: the warning is strict-only.
+    let (code, stdout) = validate("strict_quit_button_unhandled");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn a_quit_button_with_requires_quit_or_an_unsupported_binding_is_clean() {
+    let (code, stdout) = validate_strict("quit_button_requires_quit_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+    let (code, stdout) = validate_strict("quit_button_with_unsupported_binding_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn requires_quit_on_a_button_that_never_runs_quit_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_requires_quit_without_quit");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("button \"quit_button\" has requires_quit: true but no rule in state_machine.ron runs Quit, so it would disappear on the web"), "{stdout}");
+    // The positive case (a Quit button with requires_quit) stays clean.
+    let (code, stdout) = validate_strict("quit_button_requires_quit_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn a_default_focus_on_a_requires_quit_button_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_default_focus_requires_quit");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("default_focus \"quit_button\" has requires_quit: true, so it does not exist on the web"), "{stdout}");
+}
+
+#[test]
+fn a_quit_reached_through_a_transition_counts_as_running_quit() {
+    // The button's trigger takes a transition into a state whose entry_actions run Quit.
+    let (code, stdout) = validate_strict("strict_quit_via_transition");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("button \"quit_button\" runs Quit, which does nothing in a browser"), "{stdout}");
+}
+
+#[test]
+fn an_unsupported_handler_counts_only_globally_or_in_the_quit_rules_own_state() {
+    let (code, stdout) = validate_strict("quit_button_same_state_handler_is_clean");
+    assert_eq!(code, 0, "a handler in the same state is enough:\n{stdout}");
+    let (code, stdout) = validate_strict("quit_button_transition_handler_is_clean");
+    assert_eq!(code, 0, "a transition from the same state on app.quit_unsupported is a handler too:\n{stdout}");
+    let (code, stdout) = validate_strict("strict_quit_handler_in_wrong_state");
+    assert_eq!(code, 1, "a handler in another state never fires where the Quit runs:\n{stdout}");
+    assert!(stdout.contains("runs Quit, which does nothing in a browser"), "{stdout}");
+}
+
+#[test]
+fn the_unsupported_handler_is_read_in_the_state_the_machine_is_in_after_a_transition() {
+    // The FSM has already moved to the transition's target when `app.quit_unsupported` is read.
+    for clean in ["quit_via_transition_handler_in_target_is_clean", "quit_rule_with_same_event_transition_handler_in_target_is_clean"] {
+        let (code, stdout) = validate_strict(clean);
+        assert_eq!(code, 0, "{clean}: a handler in the target state is enough:\n{stdout}");
+    }
+    for warns in ["strict_quit_via_transition_handler_only_in_source", "strict_quit_rule_with_same_event_transition_handler_only_in_source"] {
+        let (code, stdout) = validate_strict(warns);
+        assert_eq!(code, 1, "{warns}: a handler only in the source state never fires:\n{stdout}");
+        assert!(stdout.contains("runs Quit, which does nothing in a browser"), "{stdout}");
+    }
+}

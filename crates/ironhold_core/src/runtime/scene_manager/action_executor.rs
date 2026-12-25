@@ -24,7 +24,7 @@ pub fn action_executor_system(
     mut action_queue: ResMut<ActionQueue>,
     asset_server: Res<AssetServer>,
     mut next_state: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
+    mut quit: super::QuitParams,
     mut scene_events: MessageWriter<SceneEvent>,
     mut animation_requests: Query<(&mut AnimationRequests, Option<&SpawnId>)>,
     project_root: Res<ProjectRoot>,
@@ -142,8 +142,18 @@ pub fn action_executor_system(
                 );
             }
             Action::Quit => {
-                info!("Executing Action::Quit");
-                exit.write(AppExit::Success);
+                // No `cfg` here: the runner says whether the app can close (`QuitSupport`).
+                if quit.support.0 {
+                    info!("Executing Action::Quit");
+                    quit.exit.write(AppExit::Success);
+                } else {
+                    // A browser tab cannot close itself; exiting would only freeze the frame loop. Tell the rules instead.
+                    info!("Action::Quit ignored: this runner cannot quit; emitting app.quit_unsupported");
+                    game_events.write(GameEvent::Trigger("app.quit_unsupported".to_string()));
+                }
+            }
+            Action::ClearInventory => {
+                super::item_actions::clear_inventory(&mut scene_state);
             }
             Action::Log(msg) => {
                 info!("Action::Log: {}", msg);
@@ -1355,11 +1365,21 @@ pub fn action_executor_system(
                 }
             }
             Action::ResumeGame => {
+                // While a Replace load is pending the old world keeps ticking until the new scene is up; resuming now would unpause it (Main Menu
+                // from the pause menu). The load releases the pause itself when it completes, and a failed load ends in the error screen.
+                if scene_state.replace_load.is_pending() {
+                    info!("ResumeGame ignored: a scene load is pending (the load releases the pause when it completes)");
+                    continue;
+                }
                 if scene_state.sim_clock.is_held(crate::runtime::sim_clock::PauseHold::Menu) {
                     scene_state.sim_clock.release(crate::runtime::sim_clock::PauseHold::Menu);
                 }
             }
             Action::TogglePause => {
+                if scene_state.replace_load.is_pending() {
+                    info!("TogglePause ignored: a scene load is pending");
+                    continue;
+                }
                 scene_state.sim_clock.toggle(crate::runtime::sim_clock::PauseHold::Menu);
             }
             Action::OpenInventory => {

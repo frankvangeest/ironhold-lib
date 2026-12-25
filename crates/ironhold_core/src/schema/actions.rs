@@ -9,6 +9,9 @@ pub enum Action {
     /// new scene frozen. To start a scene paused, run `PauseGame` from its `scene.ready:<scene>` rule. Example:
     /// `LoadScene("scenes/main.scene.ron")`.
     LoadScene(String),
+    /// Closes the app. Only the native runner can: a browser tab cannot close itself, so on the web (`QuitSupport(false)`) `Quit` does
+    /// nothing but emit the event `app.quit_unsupported` (once per action), which a rule may bind (for example to `LoadScene` the start menu).
+    /// Give a Quit `Button` `requires_quit: true` so it is not shown where quitting is impossible.
     Quit,
     Log(String),
     /// Spawn a prefab by ID.
@@ -501,6 +504,11 @@ pub enum Action {
     /// No-op if no container is open. Only what fits is taken: the rest stays in the container and
     /// `inventory.full:player` is emitted. Emits `container.looted:{entity_id}` once the container is empty.
     TakeAllFromContainer,
+    /// Empties the player's bag (the `PlayerInventory`; no player entity is needed, so it works in a run-start rule that fires before the
+    /// player spawns). All or nothing through the item transaction primitive, so it never half-clears. Leaves the action bar assignments,
+    /// stats (gold included) and every other inventory alone, emits no event, and does nothing on an empty bag. Use it in a run-start
+    /// rule so a new run does not keep the last run's loot.
+    ClearInventory,
     /// Fill the **lowest free open seat** of the current scene (its `seats:` list) with a new player at runtime, growing the
     /// `Grid` split-screen layout live (up to `MAX_SPLIT_PLAYERS`) -- no scene reload, existing players and cameras untouched. The prefab
     /// and spawn point come from the seat's `seats:` entry (spawn point default `player_{n}_start`, falling back to the primary player's
@@ -595,7 +603,7 @@ impl Action {
             | Action::OpenShop(_) | Action::CloseShop | Action::BuyItem(_) | Action::UseItem(_)
             | Action::SellItem { .. } | Action::DestroyItem { .. }
             | Action::AssignBarSlot { .. } | Action::ClearBarSlot { .. }
-            | Action::OpenContainer(_) | Action::CloseContainer | Action::TakeAllFromContainer
+            | Action::OpenContainer(_) | Action::CloseContainer | Action::TakeAllFromContainer | Action::ClearInventory
             | Action::ToggleOwnNameplate | Action::JoinPlayer | Action::JoinPlayerBySeat(_)
             | Action::SignIn | Action::SignOut | Action::SubmitScore { .. } | Action::FetchLeaderboard { .. }
             | Action::ListLobbies | Action::CreateLobby { .. } | Action::JoinLobby { .. } | Action::LeaveLobby

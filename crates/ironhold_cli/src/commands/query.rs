@@ -730,6 +730,7 @@ fn action_kind(a: &Action) -> &'static str {
         Action::OpenContainer(_) => "OpenContainer",
         Action::CloseContainer => "CloseContainer",
         Action::TakeAllFromContainer => "TakeAllFromContainer",
+        Action::ClearInventory => "ClearInventory",
         Action::ToggleOwnNameplate => "ToggleOwnNameplate",
         Action::JoinPlayer => "JoinPlayer",
         Action::JoinPlayerBySeat(_) => "JoinPlayerBySeat",

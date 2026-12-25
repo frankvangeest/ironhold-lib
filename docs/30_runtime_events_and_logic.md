@@ -45,7 +45,7 @@ This section is factual and reflects what exists right now.
 - ✅ An action executor applies actions; notably:
   - `LoadScene(path)` loads a scene asset and transitions to `LoadingScene`.
   - `LoadSceneOverlay(path)` / `UnloadOverlay` load/unload overlay scenes (e.g. pause menu).
-  - `Quit` requests app exit (writes `AppExit::Success`).
+  - `Quit` closes the game on a native build (writes `AppExit::Success`); on the web it only emits `app.quit_unsupported` (see [Menus on the web](#menus-on-the-web)).
   - `Spawn { prefab, id, position, spawn_point, yaw_deg }` / `Despawn(id)` spawn/remove prefab instances by ID; spawn is paced (max 2 per 1/64 s step, so up to 128 per second on every machine) to cap WASM pipeline-compile stalls; a slow machine that runs several steps in one frame creates more spawns per frame (30 fps: 4), and after a stall up to 32 (see `max_frame_delta_secs` in `docs/20_data_formats.md`).
   - `PreloadPrefab(key)` loads a prefab's GLB early (fire on `scene.ready`) to prevent the first-spawn decode stall on WASM.
   - `PlayAnimation(clip)` plays an animation on available controllers.
@@ -125,6 +125,7 @@ The name is used as-is in the rules pipeline — the caller is responsible for n
 - `"audio.unmuted"` — emitted by `ToggleMute` when transitioning to unmuted ✅
 - `"game.paused"` — emitted when the game becomes paused (`PauseGame`/`TogglePause` took effect); only on a real change, so a second `PauseGame` emits nothing ✅
 - `"cursor.lock_lost"` — a first-person camera with `capture_cursor: true` had the mouse captured and the browser took it back (the player pressed Escape, which the page cannot see as a key press). Web only (a native build never loses the grab this way). Emitted once per loss, and the engine shows the cursor again; with no rule bound to it the game keeps running with mouse look off until the next click. Typical rule: `( event: "cursor.lock_lost", do_actions: [ PauseGame ] )`, with the menu itself opened by a `game.paused` rule so that two pause requests in one frame cannot open it twice. See `docs/20_data_formats.md`, "Control schemes" ✅
+- `"app.quit_unsupported"` — emitted by `Quit` when the runner cannot close the app (the web build: a browser tab cannot close itself), once per `Quit`, instead of exiting. Bind it, for example to `LoadScene` the start menu; a native run never emits it. See [Menus on the web](#menus-on-the-web) ✅
 - `"game.resumed"` — emitted when the game stops being paused (`ResumeGame`/`TogglePause`, or the automatic resume on a Replace-mode `LoadScene`) ✅
 - `"audio.volume_changed"` — emitted by `SetVolume` after the active fraction changes ✅ (the audio system also keeps the `audio_volume_percent` `GameVariables` entry in sync — bind a `Label` to it, no rule needed; mute is not auto-written)
 - `"dialogue.started:{npc_id}"` — dialogue panel opened for the NPC with the given spawn ID; emitted by `Action::StartDialogue` ✅
@@ -261,7 +262,7 @@ Once you need modes, a menu → playing → paused flow could look like this:
                 // "playing" is re-entered, e.g. on unpause — see the initial_state gotcha below
                 // for the general version of this trap).
                 ( event: "ui.button_pressed:start_game", do_actions: [ LoadScene("scenes/main.scene.ron") ] ),
-                ( event: "ui.button_pressed:quit", do_actions: [ Quit ] ),
+                ( event: "ui.button_pressed:quit", do_actions: [ Quit ] ),   // give the Quit button `requires_quit: true` (see "Menus on the web")
             ],
         ),
         ( name: "playing" ),
@@ -334,7 +335,7 @@ Things to know when you author one:
 - **"Main menu" from the pause menu.** A Replace-mode `LoadScene` un-pauses, but the FSM stays in `paused` until the new
   scene's `scene.ready` transition moves it, so give that scene an any-state transition
   (`( on: "scene.ready:start_menu", to: "menu" )`). Otherwise `playing`'s rules never fire again and the pause key acts
-  strangely.
+  strangely. Full example: [Main Menu: leaving a run](#main-menu-leaving-a-run).
 - **Your rules and some UI keep running.** The UI is not paused: the overlay's full-screen backdrop blocks clicks on the HUD
   underneath, but a key in `global_key_bindings` bound to a gameplay trigger, a rule in `global_on`, and any panel drawn above
   the backdrop (inventory, shop, chest) still work. Bind gameplay triggers in the `playing` state's `on:` (not `global_on`),
@@ -361,6 +362,54 @@ Things to know when you author one:
   (it sits across the seams of a split-screen grid). A player can still hot-join while paused and spawns frozen.
 - **Online play (later):** `PauseGame` may only open your menu there (the host decides whether the simulation stops). Build your
   pause UI around the `game.paused`/`game.resumed` events, not around the action itself, and your content needs no changes.
+
+### Menus on the web
+
+A browser tab cannot close itself, so `Quit` cannot end a web game. The runner tells the engine whether quitting works, and designers get three tools:
+
+- **`Quit` on the web does not freeze the page.** It emits `app.quit_unsupported` (once per `Quit`) and nothing else. A rule may bind that event (for example `LoadScene("scenes/start_menu.scene.ron")`). A native build still closes the window. Do not run `Quit` from the `app.quit_unsupported` rule: it would emit the event again every step.
+- **`requires_quit: true`** on a `Button` / `IconButton`: in the web build the button is not spawned at all, so a web player never sees a dead Quit button. Set it on every Quit button. It hides **buttons, not keys**: a key bound to `Quit` (an `"Escape": "quit"` entry) does nothing on the web unless you bind `app.quit_unsupported`.
+- **`ironhold validate --strict`** warns about a Quit button with neither `requires_quit: true` nor an `app.quit_unsupported` rule in `global_on` or in the state the game is in when the `Quit` runs (the target state, for a `Quit` reached through a transition) (`quit_button_unhandled`), about `requires_quit: true` on a button that never runs `Quit` (`requires_quit_without_quit`) and about a `default_focus` that names a `requires_quit` button (`default_focus_requires_quit`). It checks `state_machine.ron` only, not behavior files, keys or pad buttons.
+
+### Main Menu: leaving a run
+
+The web player's way out of a run is a **Main Menu** button in the pause (and game-over) menu that loads the start menu. `primitive_world` and `3rd_person_game_demo` do exactly this. The three parts:
+
+```ron
+// scenes/pause.scene.ron: the overlay. Focus starts on Resume, never on a destructive button.
+default_focus: "resume_button",
+ui: [
+  Button((id: "resume_button",    text: "Resume",    action: "ui.resume",          size: (260.0, 60.0))),
+  Button((id: "main_menu_button", text: "Main Menu", action: "ui.pause_main_menu", size: (260.0, 60.0))),
+  // Last, so a button placed with position: leaves no hole when it is left out on the web.
+  Button((id: "quit_button",      text: "Quit Game", action: "ui.pause_quit",      size: (260.0, 60.0), requires_quit: true)),
+],
+
+// logic/state_machine.ron: the "paused" state's on: list.
+( event: "ui.button_pressed:pause_main_menu", do_actions: [ LoadScene("scenes/start_menu.scene.ron") ] ),
+( event: "ui.button_pressed:pause_quit",      do_actions: [ Quit ] ),
+
+// logic/state_machine.ron: transitions. Any state, so the pause menu's FSM state is left when the start menu is up.
+( on: "scene.ready:start_menu", to: "menu" ),
+```
+
+Keep Main Menu a `LoadScene` in `on:`, **not** a transition straight to the start-menu state: a transition would run the paused state's `ResumeGame` before the load and unpause the old world. A Replace-mode load releases the pause and removes the overlay by itself; the `scene.ready:start_menu` transition then takes the FSM back to the menu state (its `exit_actions` run too, harmlessly). Once Main Menu is pressed, the pause key and Resume do nothing until the start menu appears (`ResumeGame` and `TogglePause` are ignored while a `LoadScene` is pending). If the start menu cannot be loaded (a wrong path), the game ends on the error screen instead of hanging. A game-over menu works the same way (`game_over`'s `on:` list). This replaces the older "main menu from the pause menu" bullet under [Pausing the game](#pausing-the-game).
+
+### Starting a fresh run
+
+A scene load keeps everything that lives outside the scene, so Main Menu then Play would carry the last run into the next one. What survives a `LoadScene`: **variables** (score, flags), **shared stats** from `stats.ron` (health, mana and any currency such as `gold`), **active modifiers** (timed buffs), the **player's bag** and the **action bar assignments**. (The full table is under [Buying, selling and what survives a scene load](20_data_formats.md#buying-selling-and-what-survives-a-scene-load).) Reset what your game needs in the `scene.ready:<first level>` rule, the run start:
+
+```ron
+( event: "scene.ready:main", do_actions: [
+    RemoveModifier(modifier_key: "poison"),      // every timed buff the game has
+    SetStat(key: "player_health", value: 100.0), // every shared stat, to its base in stats.ron
+    SetStat(key: "gold",          value: 200.0),
+    SetVariable("score", "0"),
+    ClearInventory,                              // the bag (no event; needs no player entity)
+] ),
+```
+
+**Tip:** go through `stats.ron` line by line: every shared stat needs a `SetStat` and every timed buff a `RemoveModifier` (a no-op when it is not active). `ClearInventory` leaves the action bar assignments alone on purpose (they are the player's own choices; an assigned item that is gone just dims). The start menu should also set its own music: `StopMusic` in the start menu state's `entry_actions` (a run's music keeps playing across scene loads).
 
 ### Per-event evaluation order
 For each event, in this order:
@@ -719,7 +768,7 @@ Applies actions to the world. Key design points:
 - `LoadSceneOverlay(String)` — loads a `.scene.ron` as an overlay (e.g. pause menu); automatically spawns a transparent full-screen backdrop beneath the overlay UI that blocks pointer events — base-scene buttons are not clickable through the overlay
 - `UnloadOverlay` — despawns all overlay entities (including the backdrop)
 - `ToggleOverlay(String)` — opens overlay if none is active, closes if one is; `ironhold_cli validate` checks this path exists on disk too
-- `Quit` — writes `AppExit::Success`
+- `Quit` — closes the game; on the web it only emits `app.quit_unsupported`
 - `Log(String)` — emits an `info!` log line
 - `Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn (processed max 2 per 1/64 s step by `drain_spawn_queue_system`, up to 128 per second on every machine); `id` auto-generated if omitted, and supports `{self}`/`{target}` substitution plus `{new_id}` — a fresh counter value resolved at spawn time so a repeated `{self}` (e.g. a monster that always respawns under the same id) doesn't force the same derived id every time; see the `{new_id}` substitution note below for what it does and doesn't guarantee; `position: (x,y,z)` sets an explicit world position; `spawn_point: "name"` looks up a named point from the scene's `spawn_points` map; defaults to world origin when neither is given; `yaw_deg: f` rotates around the Y axis in degrees
 - `PreloadPrefab(String)` — loads a prefab's GLB model and stores the handle in `PreloadedGlbHandles`; fire on `scene.ready` to eliminate the WASM GLB-decode stall on first spawn (handles cleared on `LoadScene`)
@@ -761,6 +810,7 @@ Applies actions to the world. Key design points:
 - `AssignBarSlot(bar: "main_bar", slot: "8", item_key: "health_potion")` - puts the item on an `assignable` action bar slot (`bar` is the bar's `id`, `slot` the slot's `key`); the assignment is kept across scenes. Refused with `action_bar.assign_failed:{slot}` for an unknown or non-assignable slot of the scenes loaded now, or an item with no `use:` block, a currency item or an unknown one. Success: `action_bar.slot_assigned:{slot}` and `action_bar.slot_assigned:{slot}:{item_key}`.
 - `ClearBarSlot(bar: "main_bar", slot: "8")` - empties an `assignable` slot (an authored default stays off). Success: `action_bar.slot_cleared:{slot}`.
 - `OpenContainer(entity_id)` / `CloseContainer` - show / hide the `ContainerPanel` for the entity's `Inventory` (emits `container.opened:{id}` / `container.closed`). Opening a second container while one is open re-targets the panel.
+- `ClearInventory` - empties the player's bag (all or nothing, through the item transaction; no player entity is needed); the action bar assignments, stats (gold included) and other inventories are untouched, and it emits no event (an empty bag does nothing). Use it in a run-start rule so a new run does not keep the last run's loot (see [Starting a fresh run](#starting-a-fresh-run)).
 - `TakeAllFromContainer` - moves everything from the open container to the player: what fits is taken and the rest stays in the container (`inventory.full:player`); currency items credit their stat; `container.looted:{id}` fires only once the container is empty. No-op if no container is open.
 - `PauseGame` / `ResumeGame` / `TogglePause` — hold / release / flip the simulation (see [Pausing the game](#pausing-the-game)). `PauseGame` is a request: `game.paused` is emitted only when the game becomes paused, and `game.resumed` when it stops being paused (including the automatic resume on a Replace-mode `LoadScene`). No-ops if already in that state.
 - `SignIn` / `SignOut` — start or end the online session (`backend.ron`); answers `backend.signed_in` / `backend.signed_out`, or `backend.sign_in_failed` / `backend.unreachable` / `backend.offline` / `backend.busy`. Keeps `backend.status`, `backend.display_name` and `backend.last_error` up to date (see [Online events](#online-events-backend))

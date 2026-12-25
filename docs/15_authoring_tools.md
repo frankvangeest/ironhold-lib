@@ -12,7 +12,8 @@ engine**. Elsewhere in these docs it also appears as `ironhold_cli validate …`
 > **error screen** that names the file, the line and column and what the parser said (see
 > [The error screen](#the-error-screen-project-file-and-catalogs)); a typo in a scene, a behavior or a dialogue file is only
 > logged in the console and that file is ignored. Before the error screen existed, a broken `.project.ron` left
-> a black canvas. One known cause is left: a `?scene=` name in the page address that does not exist still leaves a
+> a black canvas. A scene that a `LoadScene` action loads (the pause menu's Main Menu, a Retry) and that cannot be loaded (file
+> missing, RON error) also ends on the error screen, with the entry labelled `scene`. One known cause is left: a `?scene=` name in the page address that does not exist still leaves a
 > black canvas (the console has the error); if you see one, open the console.
 > Everything the tool checks is also described in [20_data_formats.md](20_data_formats.md).
 
@@ -149,6 +150,9 @@ Sample `watch` output (each save prints the changed file and a result):
 | a `SetUiVisible` whose target is, or contains, a dialogue/inventory/shop/container panel or an `ActionBar` | `set_ui_visible_unhideable_target` | panels open and close with their own actions, and an `ActionBar`'s keys would keep firing while hidden (an `ActionBar` itself cannot be hidden yet) | target a `Group` that does not contain them; move the bar/panel outside it |
 | a `Label`/`Button` with `font_size` <= 0 | `invalid_font_size` | renders nothing | use a positive size |
 | a scene's `default_focus` that is not the id of a `Button` / `IconButton` of that scene | `unknown_default_focus` | the pad focus falls back to the top-left-most button (one warning at load) | write the id of a button of that scene (the message lists them) |
+| a `Button` / `IconButton` whose rule runs `Quit` (directly, or through a transition into a state whose `entry_actions` run it) with neither `requires_quit: true` nor an `app.quit_unsupported` rule in `global_on` or in the state the game is in when the `Quit` runs (for a `Quit` reached through a transition, the transition's target state) (`--strict`) | `quit_button_unhandled` | in a browser `Quit` cannot close the tab, so the button does nothing | add `requires_quit: true` to the button (the web build then leaves it out), or add a rule for `app.quit_unsupported` |
+| `requires_quit: true` on a button that no rule in `state_machine.ron` runs `Quit` for (`--strict`; behavior files are not scanned) | `requires_quit_without_quit` | the button disappears on the web for no reason | remove `requires_quit`, or bind `Quit` |
+| a scene's `default_focus` that names a `requires_quit: true` button (`--strict`) | `default_focus_requires_quit` | the button does not exist on the web, so the focus falls back | choose another button |
 | two `Button` / `IconButton` with one id in a scene (`--strict`) | `duplicate_button_id` | `default_focus` and id lookups use the first one | give each button its own id |
 | a scene with buttons whose `scene_key_bindings` or the project's `global_key_bindings` bind Enter, NumpadEnter or an arrow key (`--strict`) | `menu_key_binding_overlap` | in a menu those keys also press and move the focused button, so the binding fires as well | use other keys for those bindings |
 | a `label_depth_scale.min_scale` outside `[0.0, 1.0]` | `label_depth_scale_min_scale_out_of_range` | labels scale incorrectly | use a value in range |
@@ -355,6 +359,7 @@ rules_path / rules were removed: point state_machine_path at a state_machine.ron
 Optional: ironhold validate assets/projects/<name> checks every file at once.
 ```
 
+- A scene that a `LoadScene` action could not load (missing file, RON error) shows the same panel (title "A scene could not be loaded, so the game stopped"; the old level, overlay and music are removed behind it) with the scene's path (`scene failed to load` in the console), so a Main Menu button with a wrong path does not leave the player stuck. The game's first scene (`initial_scene`, `?scene=`) is not covered by this.
 - The path is where the file lives in the repository (`assets/` plus the asset path). A catalog failure adds a line
   `named by <field>` (for example `named by state_machine_path`), the field of `.project.ron` that points at the file.
 - The message line is one of `line N, col M: <what the parser said>` (the file was read but RON rejected it),

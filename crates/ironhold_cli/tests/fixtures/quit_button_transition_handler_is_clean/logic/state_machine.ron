@@ -1,0 +1,14 @@
+(
+    schema_version: 1,
+    initial_state: "menu",
+    states: [
+        (name: "menu", on: [
+            (event: "ui.button_pressed:play", do_actions: [Log("play")]),
+            (event: "ui.button_pressed:quit", do_actions: [Quit]),
+        ]),
+        (name: "notice"),
+    ],
+    transitions: [
+        (from: "menu", on: "app.quit_unsupported", to: "notice"),
+    ],
+)

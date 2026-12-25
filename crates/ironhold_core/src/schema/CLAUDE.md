@@ -55,6 +55,9 @@ or `{self}`/`{target}` stays a literal string in that field with no error:
 (`capabilities/dialogue.rs`, for dialogue-choice actions) and `action_needs_target` (`capabilities/action_bar.rs`,
 decides whether an action-bar slot needs a target). `{new_id}` is the one exception: it exists only on
 `Spawn.id` and is resolved by the executor, not here (see `runtime/scene_manager/CLAUDE.md`).
+A new field-less `Action` (like `Quit`, `ClearInventory`) still goes in the "no string fields" group of both `rewrite_*` fns,
+`Action::is_presentation_only` (exhaustive), the `query.rs` name map in `ironhold_cli`, and the docs action tables.
+`Button` / `IconButton` `requires_quit` (a plain `bool`, no `Some`): the loader skips the node when `QuitSupport` is false; `Node.display` stays `SetUiVisible`'s alone.
 
 <!-- b:108.ref -->
 ## `scene.ui` is walked with `walk_ui_nodes`

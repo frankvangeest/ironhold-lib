@@ -1,0 +1,11 @@
+(
+    schema_version: 1,
+    initial_state: "menu",
+    states: [
+        (name: "menu", on: [(event: "ui.button_pressed:play", do_actions: [Log("play")])]),
+        (name: "closing", entry_actions: [Quit]),
+    ],
+    transitions: [
+        (from: "menu", on: "ui.button_pressed:quit", to: "closing"),
+    ],
+)

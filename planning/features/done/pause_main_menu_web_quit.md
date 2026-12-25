@@ -1,6 +1,6 @@
 # Feature: "Main Menu" in pause and game-over menus, a web-safe `Quit`, and `ClearInventory`
 
-_Status: Ready (plan-review done 2026-12-25: architect + UX, one cross-read round; Frank accepted all recommendations on 2026-12-25)_
+_Status: Done (2026-12-26, playtest passed 2026-12-26; plan-review 2026-12-25: architect + UX, one cross-read round; step-4 reviews: alignment, architect, debug-detective, UX plus a targeted re-review; decisions D1-D11 answered 2026-12-25)_
 _Planned at: `d7b337b` (2026-12-25)_
 
 Sources: Frank's `menu_focus_core` playtest, 2026-12-25 ("in the pause menu it says quit, but if that is done the game freezes; a quit option should go back to the starting menu"). Backlog item: "Pause / game-over 'Main Menu' and a web-safe `Quit`".
@@ -49,14 +49,26 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 5. **D5 Strict warning for an unhandled `Quit`:** yes.
 6. Menus: "Main Menu" in the three overlays, no confirm dialog in v1, `local_coop_demo` / `first_person_starter` left out.
 
+### Review-round decisions (Frank, 2026-12-25: accepted all recommendations)
+
+- **D4 (corrected):** the pause-key window after Main Menu is not 1-2 frames: it lasts as long as the scene fetch (the old world keeps ticking until the new scene is loaded).
+- **D6:** block `ResumeGame` and `TogglePause` while a Replace load is pending, closing that window. Implemented (after D10); the docs say "Once Main Menu is pressed, the pause key and Resume do nothing until the start menu appears".
+- **D7:** typed runner field `AppOptions.quit_support: QuitSupport` (one default, `true`), plus a `QuitParams` system param in the executor. Done.
+- **D8:** one shared trigger-to-actions resolver for the strict Quit checks, plus the `requires_quit_without_quit` and `default_focus_requires_quit` warnings; an `app.quit_unsupported` handler counts only when global or in the Quit rule's own state; behavior files are not scanned; keys bound to `Quit` are docs-only. Done.
+- **D9 (replay):** no code now. A replay must record `QuitSupport` in its header, and playback never writes `AppExit` (noted in `beta_0_5_deterministic_replay.md`). Redesign candidates below stay logged.
+- **ClearInventory (review):** needs no player entity (the bag is the `PlayerInventory` resource; a run-start rule fires before the player spawns).
+- **D10 (Frank, 2026-12-25, Option B):** a failed Replace scene load enters the existing `AppState::LoadFailed` error screen (`detect_failed_scene_load_system` -> `report_load_failure`, entry labelled `scene`) and resets `ReplaceLoad` to `Idle`, so D6 cannot trap a paused player. Before this, `ReplaceLoad` returned to `Idle` only when `spawn_scene_v2` finished a teardown and a failed scene asset was not detected at all. Not covered: the first scene, overlay loads.
+
+- **D11 (re-review fixes G1-G5, 2026-12-25):** (G1) a failed scene load now removes the old world (level, overlay, music, menu focus) in `detect_failed_scene_load_system` (not on every `OnEnter(LoadFailed)`: the test harness's own project failure must not wipe a test's entities) and the error panel blocks clicks, so nothing behind it answers input; (G2) the strict Quit handler scope is the state the machine is in after a transition (the target), also for `on:` / `global_on` rules whose event triggers a transition; (G3) a scene failure's hint uses the scene file kind, so the `split:` / `party:` hint shows; (G4) a failed scene load has its own panel title; (G5) `requires_quit_without_quit` says "no rule in state_machine.ron" (behavior files are not scanned).
+
 ## Tasks
 
-- [ ] `AppOptions.quit_supported` + `QuitSupport`; native runner true, web runner false; `Quit` arm splits; `app.quit_unsupported` event
-- [ ] `requires_quit` on `Button` / `IconButton` (schema, loader skip, docs); strict validate warning with fixtures
-- [ ] `Action::ClearInventory` (executor through the txn path, four substitution sites, `query`, docs)
-- [ ] RON: Main Menu buttons + bindings (3 scenes, 2 state machines), `default_focus`, `requires_quit: true` on the demo Quit buttons, `3rd_person_game_demo` run-start reset, start menu music check; `ron_lint` / `ron_validation` re-run
-- [ ] Tests (below), docs (docs/20 `Quit` and `ClearInventory` rows, `Button` / `IconButton` tables, docs/30 event list: `app.quit_unsupported`, a "Menus on the web" note, `schema/CLAUDE.md`, `runtime/scene_manager/CLAUDE.md` only if short)
-- [ ] Playtest mapping verified by grep (below)
+- [x] `AppOptions.quit_supported` + `QuitSupport`; native runner true, web runner false; `Quit` arm splits; `app.quit_unsupported` event
+- [x] `requires_quit` on `Button` / `IconButton` (schema, loader skip, docs); strict validate warning with fixtures
+- [x] `Action::ClearInventory` (executor through the txn path, four substitution sites, `query`, docs)
+- [x] RON: Main Menu buttons + bindings (3 scenes, 2 state machines), `default_focus`, `requires_quit: true` on the demo Quit buttons, `3rd_person_game_demo` run-start reset, start menu music check; `ron_lint` / `ron_validation` re-run
+- [x] Tests (below), docs (docs/20 `Quit` and `ClearInventory` rows, `Button` / `IconButton` tables, docs/30 event list: `app.quit_unsupported`, a "Menus on the web" note, `schema/CLAUDE.md`, `runtime/scene_manager/CLAUDE.md` only if short)
+- [x] Playtest mapping verified by grep (below)
 
 ## Tests
 
@@ -81,13 +93,20 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 |---|---|
 | `primitive_world` (web, keyboard and pad) | pause -> Main Menu returns to the start menu with its own music; Play again is a clean run (score, health, variables); game over -> Main Menu; no Quit button on web (start menu, pause, game over) |
 | `3rd_person_game_demo` (web) | pause (Resume, Toggle Mute, Main Menu; no Quit on web) -> Main Menu; character select and play again: bag empty, health, music as expected; start menu has no Quit on web |
-| `terrain_demo` / `custom_materials` / `quick_scene` / `dynamic_animation_control` (web) | no Quit button on web |
+| `terrain_demo` / `custom_materials` / `quick_scene` (web) | no Quit button on web |
+| `dynamic_animation_control` (web) | has no Quit button; pressing Escape (bound to `Quit`) does not freeze the page |
+| `primitive_world` (web) | temporarily break the start menu path in `state_machine.ron` and press Main Menu: the error screen names the scene instead of hanging |
+| `primitive_world` / `3rd_person_game_demo` (web) | gold and an active shrine buff / poison across Main Menu then Play: `3rd_person_game_demo` gold is back to 200, `primitive_world` has no poison / overheal left and mana is 80; Main Menu then Escape / Resume before the start menu appears does nothing (D6) |
 | native build (`cargo run -p ironhold_native`, any demo) | Quit buttons shown and close the window |
 | `validate --strict` on a scratch scene | a plain Quit button warns |
 
-Known and accepted (D4): pressing the pause key in the 1-2 frames right after Main Menu can release the pause before the teardown.
+Main Menu then Escape / Resume does nothing until the start menu appears (D6).
 
 ## Redesign candidates (not in this feature)
+
+- One `InGame`-only gate for all designer input (buttons, icon buttons, menu focus, keys), instead of the `LoadFailed` sweep of G1.
+- A Replace-load loading state with a timeout and a "try again" choice (a hung or failed load today ends on the terminal error screen).
+- Extend the scene error screen to `initial_scene`, `?scene=` and overlay loads.
 
 - A session / new-run concept (`ResetRun`: variables, stats, bag, bar assignments to project defaults), replacing per-project reset lists.
 - A confirm dialog widget ("Leave the run? Yes / No").

@@ -18,7 +18,7 @@ use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, PadRole, Re
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
-use ironhold_core::schema::{Action, ModelFixesAsset, ProjectConfig, StateMachineAsset};
+use ironhold_core::schema::{Action, FsmTransition, ModelFixesAsset, ProjectConfig, StateMachineAsset};
 use ironhold_core::runtime::scene_manager::load_failure::removed_field_hint;
 use ironhold_core::runtime::scene_manager::open_seats::{check_open_seats, OpenSeatProblem};
 
@@ -1343,6 +1343,129 @@ fn item_event_rule_warnings(
     }
     for (path, fsm) in behaviors {
         scan(&mut out, path, fsm, true);
+    }
+    out
+}
+
+/// Where a rule runs: in every state (`global_on`, a transition with no `from`) or only while the machine is in one state (that state's `on:`,
+/// a transition `from` it, its `exit_actions`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RuleScope {
+    Global,
+    State(String),
+}
+
+/// The shared trigger-to-actions resolver of the Quit checks: every action that runs when `event` arrives, with the scope in which the machine
+/// stands **when the action runs**, which is where `app.quit_unsupported` is read next (the FSM has already moved to a transition's target by then).
+/// Covers `global_on`, a state's `on:` and the transitions on the event: a transition's `entry_actions` and the `exit_actions` of its source state(s)
+/// all run in `State(t.to)`, and a `global_on` / `on:` rule whose event also triggers a transition runs in the transition's target(s) too (plus the
+/// state it was in, when some state it applies in has no transition). Behavior files are not scanned.
+fn resolve_event_actions<'a>(fsm: &'a StateMachineAsset, event: &str) -> Vec<(RuleScope, &'a Action)> {
+    let transitions: Vec<&FsmTransition> = fsm.transitions.iter().filter(|t| t.on == event).collect();
+    let mut out = Vec::new();
+    // Scopes a binding's actions run in. `state` is the binding's own state (`None` for `global_on`).
+    let binding_scopes = |state: Option<&str>| -> Vec<RuleScope> {
+        let applicable: Vec<&&FsmTransition> = transitions.iter().filter(|t| state.is_none() || t.from.is_none() || t.from.as_deref() == state).collect();
+        let own = state.map_or(RuleScope::Global, |n| RuleScope::State(n.to_string()));
+        if applicable.is_empty() {
+            return vec![own];
+        }
+        let mut scopes: Vec<RuleScope> = applicable.iter().map(|t| RuleScope::State(t.to.clone())).collect();
+        // `global_on` applies in every state: one without a transition stays where it is. A state binding is covered when its transition is from-less or from it.
+        let covered = state.is_some() || applicable.iter().any(|t| t.from.is_none());
+        if !covered {
+            scopes.push(own);
+        }
+        scopes
+    };
+    for b in fsm.global_on.iter().filter(|b| b.event == event) {
+        for scope in binding_scopes(None) {
+            out.extend(b.do_actions.iter().map(|a| (scope.clone(), a)));
+        }
+    }
+    for st in &fsm.states {
+        for b in st.on.iter().filter(|b| b.event == event) {
+            for scope in binding_scopes(Some(&st.name)) {
+                out.extend(b.do_actions.iter().map(|a| (scope.clone(), a)));
+            }
+        }
+    }
+    for t in &transitions {
+        let scope = RuleScope::State(t.to.clone());
+        if let Some(target) = fsm.states.iter().find(|s| s.name == t.to) {
+            out.extend(target.entry_actions.iter().map(|a| (scope.clone(), a)));
+        }
+        for source in fsm.states.iter().filter(|s| t.from.as_ref().is_none_or(|f| *f == s.name)) {
+            out.extend(source.exit_actions.iter().map(|a| (scope.clone(), a)));
+        }
+    }
+    out
+}
+
+/// Whether the project answers `app.quit_unsupported` where a `Quit` runs in `scope`: a global rule always does, a state rule only in that state.
+fn has_quit_unsupported_handler(fsm: &StateMachineAsset, scope: &RuleScope) -> bool {
+    const EVENT: &str = "app.quit_unsupported";
+    let global = fsm.global_on.iter().any(|b| b.event == EVENT) || fsm.transitions.iter().any(|t| t.on == EVENT && t.from.is_none());
+    if global {
+        return true;
+    }
+    match scope {
+        RuleScope::Global => false,
+        RuleScope::State(name) => {
+            fsm.states.iter().any(|s| &s.name == name && s.on.iter().any(|b| b.event == EVENT))
+                || fsm.transitions.iter().any(|t| t.on == EVENT && t.from.as_deref() == Some(name.as_str()))
+        }
+    }
+}
+
+/// `--strict` Quit checks on `Button` / `IconButton`s (they use `resolve_event_actions`, so a Quit reached through a transition counts):
+///  * `quit_button_unhandled`: the button runs Quit, has no `requires_quit: true`, and some Quit scope has no `app.quit_unsupported` handler
+///    (a global handler, or one in the same state). On the web Quit cannot close the tab and only emits that event.
+///  * `requires_quit_without_quit`: `requires_quit: true` on a button that no rule in `state_machine.ron` runs Quit for (it would vanish on the web for no reason; behavior files are not scanned).
+///  * `default_focus_requires_quit`: a scene's `default_focus` is a `requires_quit` button (it does not exist on the web).
+/// Strict-only: a native-only project has no problem. Keys and pad buttons bound to Quit and behavior files are not looked at.
+fn quit_button_warnings(
+    scenes: &[(String, GameSceneV2)],
+    state_machine: Option<(&str, &StateMachineAsset)>,
+) -> Vec<StrictWarning> {
+    let mut out = Vec::new();
+    for (scene_path, scene) in scenes {
+        for node in walk_ui_nodes(&scene.ui) {
+            let (id, action, requires_quit) = match node {
+                UiNodeDef::Button(b) => (&b.id, &b.action, b.requires_quit),
+                UiNodeDef::IconButton(b) => (&b.id, &b.action, b.requires_quit),
+                _ => continue,
+            };
+            if scene.default_focus.as_deref() == Some(id.as_str()) && requires_quit {
+                out.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!("default_focus {id:?} has requires_quit: true, so it does not exist on the web; choose another button"),
+                    kind: "default_focus_requires_quit",
+                });
+            }
+            let Some((_, fsm)) = state_machine else { continue };
+            let trigger = action.strip_prefix("ui.").unwrap_or(action);
+            let quit_scopes: Vec<RuleScope> = resolve_event_actions(fsm, &format!("ui.button_pressed:{trigger}"))
+                .into_iter()
+                .filter(|(_, a)| matches!(a, Action::Quit))
+                .map(|(scope, _)| scope)
+                .collect();
+            if quit_scopes.is_empty() {
+                if requires_quit {
+                    out.push(StrictWarning {
+                        source_file: scene_path.clone(),
+                        message: format!("button {id:?} has requires_quit: true but no rule in state_machine.ron runs Quit, so it would disappear on the web; remove requires_quit or bind Quit"),
+                        kind: "requires_quit_without_quit",
+                    });
+                }
+            } else if !requires_quit && quit_scopes.iter().any(|scope| !has_quit_unsupported_handler(fsm, scope)) {
+                out.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!("button {id:?} runs Quit, which does nothing in a browser: add requires_quit: true to the button (it is then left out on the web), or add a rule for app.quit_unsupported"),
+                    kind: "quit_button_unhandled",
+                });
+            }
+        }
     }
     out
 }
@@ -5781,6 +5904,7 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     warnings.extend(pause_checks(project));
     warnings.extend(item_event_rule_warnings(state_machine, behaviors));
+    warnings.extend(quit_button_warnings(scenes, state_machine));
     warnings.extend(inventory_bag_warnings(project.project_dir, project.project_config, project.scenes));
     warnings.extend(action_slot_item_warnings(project.item_catalog, project.scenes));
     warnings.extend(sub_step_duration_warnings(actions, project.scenes));
