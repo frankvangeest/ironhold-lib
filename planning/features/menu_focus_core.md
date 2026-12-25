@@ -96,7 +96,7 @@ Review: alignment, architect, debug-detective, UX, wasm-perf, one cross-read rou
 - Given gameplay with a live player and no menu, when I press the d-pad, South or arrow keys, then no ring appears and gameplay input is unchanged.
 - Given `local_coop_demo` room8 with the pause overlay open, when a free pad presses South, then the focused button activates and nobody joins.
 - Given a mouse, when I click or hover a button, then it behaves as today (hover also moves focus) and the ring hides on a mouse move.
-- Only two `assets/projects/` files change (`default_focus` in `3rd_person_game_demo` `character_select` and `options`).
+- Only three `assets/projects/` files change: `default_focus` in `3rd_person_game_demo` `character_select` and `options`, and (added after the first playtest, 2026-12-25, Frank: yes) `global_claimed_gamepad_bindings: { "Start": "toggle_pause" }` in `3rd_person_game_demo.project.ron` (that project had no pad pause, so its pause menu could not be reached with a pad).
 
 ## Playtest mapping (verify each by playing; not from memory)
 
