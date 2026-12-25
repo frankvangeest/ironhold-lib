@@ -59,6 +59,8 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 - **ClearInventory (review):** needs no player entity (the bag is the `PlayerInventory` resource; a run-start rule fires before the player spawns).
 - **D10 (Frank, 2026-12-25, Option B):** a failed Replace scene load enters the existing `AppState::LoadFailed` error screen (`detect_failed_scene_load_system` -> `report_load_failure`, entry labelled `scene`) and resets `ReplaceLoad` to `Idle`, so D6 cannot trap a paused player. Before this, `ReplaceLoad` returned to `Idle` only when `spawn_scene_v2` finished a teardown and a failed scene asset was not detected at all. Not covered: the first scene, overlay loads.
 
+- **D11 (re-review fixes G1-G5, 2026-12-25):** (G1) a failed scene load now removes the old world (level, overlay, music, menu focus) in `detect_failed_scene_load_system` (not on every `OnEnter(LoadFailed)`: the test harness's own project failure must not wipe a test's entities) and the error panel blocks clicks, so nothing behind it answers input; (G2) the strict Quit handler scope is the state the machine is in after a transition (the target), also for `on:` / `global_on` rules whose event triggers a transition; (G3) a scene failure's hint uses the scene file kind, so the `split:` / `party:` hint shows; (G4) a failed scene load has its own panel title; (G5) `requires_quit_without_quit` says "no rule in state_machine.ron" (behavior files are not scanned).
+
 ## Tasks
 
 - [ ] `AppOptions.quit_supported` + `QuitSupport`; native runner true, web runner false; `Quit` arm splits; `app.quit_unsupported` event
@@ -101,6 +103,10 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 Main Menu then Escape / Resume does nothing until the start menu appears (D6).
 
 ## Redesign candidates (not in this feature)
+
+- One `InGame`-only gate for all designer input (buttons, icon buttons, menu focus, keys), instead of the `LoadFailed` sweep of G1.
+- A Replace-load loading state with a timeout and a "try again" choice (a hung or failed load today ends on the terminal error screen).
+- Extend the scene error screen to `initial_scene`, `?scene=` and overlay loads.
 
 - A session / new-run concept (`ResetRun`: variables, stats, bag, bar assignments to project defaults), replacing per-project reset lists.
 - A confirm dialog widget ("Leave the run? Yes / No").
