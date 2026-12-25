@@ -6,6 +6,8 @@
 (
   schema_version: 2,
   name: "options",
+  // A pad or keyboard player starts on the volume preset that is active at startup (100%), not on "< Back".
+  default_focus: "vol_100",
 
   lighting: (
     ambient: (0.3, 0.3, 0.35),

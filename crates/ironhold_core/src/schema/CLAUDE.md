@@ -4,6 +4,9 @@ Rules for editing `crates/ironhold_core/src/schema/`. Loaded when you touch a fi
 crate-wide rules are in `../CLAUDE.md`. Designer-facing reference for every type here is
 `docs/20_data_formats.md`.
 
+`GameSceneV2.menu_navigation: MenuNavigation` (`Auto` default, `On`, `Off`, written without `Some`) decides when menu navigation is active for the scene (`Auto`: `Menu` hold or no live player and no flycam). `GameSceneV2.default_focus: Option<String>` is the id of the `Button` / `IconButton` that starts focused for pad and keyboard menu navigation (`runtime/menu_focus.rs`); the loader warns once on an unknown
+id and `ironhold validate` errors on it (`unknown_default_focus`).
+
 <!-- b:35 -->
 ## Adding or changing an `Action`, and the `deny_unknown_fields` consequences
 

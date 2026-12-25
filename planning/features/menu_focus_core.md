@@ -1,6 +1,6 @@
 # Feature: Menu focus core (gamepad and keyboard navigation of UI buttons, phase 1)
 
-_Status: Ready (plan-review done 2026-12-24: architect + UX, one cross-read round; Frank accepted all recommendations D1-D6 on 2026-12-24)_
+_Status: In Progress (phase 1 Done 2026-12-25, `97671ca`; phases 2-4 Queued). Phase 1: Ready 2026-12-24; plan-review done 2026-12-24 (architect + UX, one cross-read round); step-4 reviews 2026-12-24 (alignment, architect, debug-detective, UX, wasm-perf, one cross-read round); playtest passed 2026-12-25_
 _Planned at: `1c100e9` (2026-12-24)_
 
 Sources: `planning/investigations/gamepad_ui_navigation.md` (research 2026-12-16, Frank's decisions 2026-12-17). Backlog item: "Gamepad UI navigation" (multi-phase). Code and Bevy facts below were re-checked against `integration` at `1c100e9` and `bevy_input_focus` / `bevy_ui` 0.18.0.
@@ -10,8 +10,8 @@ Sources: `planning/investigations/gamepad_ui_navigation.md` (research 2026-12-16
 | Phase | Backlog item | Status | Completed |
 |---|---|---|---|
 | 0 | `Start` -> `toggle_pause` in `primitive_world` (pad can open the pause menu) | Done (already in `primitive_world.project.ron:27`) | 2026-12 |
-| 1 | **This plan:** focus core, d-pad and keyboard, activate, default focus (`default_focus` scene field), focus ring, overlay layer, join-press consumption | Ready | - |
-| 2 | Left-stick navigation with repeat (`NavInput::Move` from the stick, hysteresis), `cancel` (East / Escape) with shop and container close, `nav` overrides, `focusable: false`, scene `menu_navigation: Auto \| On \| Off`, more validate checks | Queued | - |
+| 1 | **This plan:** focus core, d-pad and keyboard, activate, default focus (`default_focus` scene field), focus ring, overlay layer, join-press consumption | Done | `97671ca` (2026-12-25) |
+| 2 | Left-stick navigation with repeat (`NavInput::Move` from the stick, hysteresis), `cancel` (East / Escape) with shop and container close, `nav` overrides, `focusable: false`, more validate checks (scene `menu_navigation: Auto \| On \| Off` already shipped in phase 1) | Queued | - |
 | 3 | Per-owner focus (which pad drives a pause menu in co-op), split-screen per camera | Queued | - |
 | 4 | Windows: shop, inventory, container, slot menu, dialogue choices (`MenuLayer::Window`) | Queued | - |
 
@@ -60,7 +60,18 @@ Frank's S1b-1b play-test: the `primitive_world` start and pause menus cannot be 
 3. **D3 Default focus:** optional scene field `default_focus` in phase 1, fallback remembered base focus, then `default_focus`, then top-left. A text heuristic ("skip Back") rejected as fragile.
 4. **D4 South vs join:** the menu consumes the press (required by `local_coop_demo` room8).
 5. **D5 Feedback and focus memory:** pad / keyboard activation pulses the focus ring (about 0.1 s, not `BackgroundColor`); an overlay close restores the previously focused base button.
-6. **D6 Keyboard and exits:** arrows and Enter / Space in phase 1; shop and container close move into phase 2 with `cancel`; phase 1 documents the interim exit (a `global_claimed_gamepad_bindings` entry such as `"East": "close_shop"`).
+6. **D6 Keyboard and exits:** arrows and Enter / Space in phase 1; shop and container close move into phase 2 with `cancel`; phase 1 documents the interim exit (a `global_claimed_gamepad_bindings` entry such as `"East": "close_shop"`). **Amended by R1/R4 below:** Space is not an activate key; the interim exit example uses `Select`.
+
+### Step-4 review decisions (Frank, 2026-12-24: "i accept the recommendations")
+
+Review: alignment, architect, debug-detective, UX, wasm-perf, one cross-read round. Blocker found: flycam-only scenes counted as a menu context, so Space (activate key and default flycam "up") pressed a scene's only button (Quit in `terrain_demo`, `custom_materials`).
+
+- **R1 (amends D2): `menu_navigation: Auto | On | Off` joins phase 1** (optional scene field, default `Auto`; `Auto` = Menu hold, or no live player and no live flycam camera; `Off` never navigates; `On` always; an overlay's field applies while it is the active layer). Phase 2 keeps stick navigation and `cancel`.
+- **R2: a button-less overlay blocks navigation.** "Overlay open" is decided by `OverlayEntity` roots; with no overlay button nothing is navigable and nothing is consumed (a non-blocking overlay uses `menu_navigation: On` on the base scene or `Off`).
+- **R3: keyboard-bound keys:** document that a key bound in `scene_key_bindings` / `global_key_bindings` to Enter or an arrow also presses the focused button, plus a `validate --strict` warning for a scene with buttons that binds one. Claimed pad bindings skip a menu-consumed press (like the unclaimed ones).
+- **R4: interim exit example is `"Select": "close_shop"`** (East is the default run button). Phase 2 `cancel` must claim its button only while a window is open.
+- Fixes without a question: a live flycam counts as play; Space dropped as activate (Enter, NumpadEnter, South stay); on leaving the menu context clear focus, hide the ring and drop `remembered_base`; sync early-outs outside a menu context with guarded writes (no `shared_mut()` unless a field changes), pulse countdown moved into the sync system, visual system `run_if` changed; `default_focus` id looked up only in the active layer; mouse-move threshold about 2 px; validate message lists the valid ids; validate `--strict` warning for duplicate button ids in a scene; docs: first press only shows the ring; test for the unknown-`default_focus` warning.
+- Backlog (not this feature): input table across layers (incl. keys), `MenuRole` bindings, styled button states, `default_focus` that follows state, per-layer focus stack, layer marker components (phase 4), skip clipped buttons, `vol_100` start following the current preset.
 
 ## Tasks
 
@@ -85,7 +96,7 @@ Frank's S1b-1b play-test: the `primitive_world` start and pause menus cannot be 
 - Given gameplay with a live player and no menu, when I press the d-pad, South or arrow keys, then no ring appears and gameplay input is unchanged.
 - Given `local_coop_demo` room8 with the pause overlay open, when a free pad presses South, then the focused button activates and nobody joins.
 - Given a mouse, when I click or hover a button, then it behaves as today (hover also moves focus) and the ring hides on a mouse move.
-- Only two `assets/projects/` files change (`default_focus` in `3rd_person_game_demo` `character_select` and `options`).
+- Only three `assets/projects/` files change: `default_focus` in `3rd_person_game_demo` `character_select` and `options`, and (added after the first playtest, 2026-12-25, Frank: yes) `global_claimed_gamepad_bindings: { "Start": "toggle_pause" }` in `3rd_person_game_demo.project.ron` (that project had no pad pause, so its pause menu could not be reached with a pad).
 
 ## Playtest mapping (verify each by playing; not from memory)
 
@@ -95,7 +106,7 @@ Frank's S1b-1b play-test: the `primitive_world` start and pause menus cannot be 
 | `3rd_person_game_demo` (pad) | `start_menu`, `character_select` (default focus is a character, not "< Back"), `options` (6 buttons across rows: geometry order feels right, `default_focus` button), `pause` |
 | `local_coop_demo` room8 (two pads) | pause overlay open, a free pad presses South: the button activates, nobody joins; while playing, the d-pad / South do gameplay input |
 | `local_coop_demo`, `first_person_starter` pause | Resume reachable by pad; any player's pad navigates in v1 (phase 3 adds an owner) |
-| `3rd_person_game_demo` merchant / container (pad) | open with West: documented as mouse-only in v1; the documented `global_claimed_gamepad_bindings` exit works |
+| `3rd_person_game_demo` merchant / container (pad) | open with West: documented as mouse-only in v1; add `global_claimed_gamepad_bindings: { "Select": "close_shop" }` to the demo's project RON locally (not shipped), then Select closes the shop |
 | `ui_demo` (5 buttons) | geometry navigation between buttons of a flat layout (menu context applies only without a player) |
 | mouse | click and hover unchanged; hover moves the focus; the ring hides on a mouse move |
 | web build with a real pad | no phantom duplicate pad moves focus twice; the first press after the page wakes only shows the ring |

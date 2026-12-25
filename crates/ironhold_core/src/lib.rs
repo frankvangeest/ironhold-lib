@@ -205,6 +205,8 @@ impl Plugin for GamePlugin {
             .init_resource::<DebugState>()
             .init_resource::<PipelineWarmup>()
             .init_resource::<crate::runtime::sim_clock::SimClock>()
+            .init_resource::<crate::runtime::menu_focus::MenuFocus>()
+            .init_resource::<crate::runtime::menu_focus::MenuInputConsumed>()
             .init_resource::<crate::capabilities::cursor_capture::CursorLockState>()
             .init_resource::<ActionQueue>()
             .init_resource::<ModelSpawner>()
@@ -342,6 +344,13 @@ impl Plugin for GamePlugin {
             // load-bearing: Action::JoinPlayer reads PendingJoinGamepad; capture -> Interpret keeps it current.
             .add_systems(RunFixedMainLoop, (
                 global_input_system,
+                // Menu focus (gamepad and keyboard navigation of UI buttons): the sync keeps focus valid and applies the mouse, the driver reads the
+                // d-pad / South / arrows / Enter and writes the `UiEvent` of the focused button. RIGHT after `global_input_system` and BEFORE the
+                // unclaimed pad trigger: the driver records the pad presses it consumed in a menu context (`MenuInputConsumed`), and that system
+                // skips them, so South activating a button does not also join a player.
+                // load-bearing: menu_focus_sync_system -> menu_nav_system -> unclaimed_gamepad_trigger_system (consume before the join trigger reads).
+                crate::runtime::menu_focus::menu_focus_sync_system,
+                crate::runtime::menu_focus::menu_nav_system,
                 unclaimed_gamepad_trigger_system,
                 button_system,
                 icon_button_click_system,
@@ -360,6 +369,8 @@ impl Plugin for GamePlugin {
             // Fixed-tick plan Phase 4c: the executor runs in the tick, before `Update`; audio playback starts in `PostUpdate`, so the mute and
             // the volume of this frame are still applied before any `PlayMusicLoop` of the tick makes a sound (`mute_on_start` holds).
             .add_systems(Update, audio_state_system)
+            // The menu focus ring (an `Outline` on the focused button): presentation only, the only writer of a menu button's `Outline`.
+            .add_systems(Update, crate::runtime::menu_focus::menu_focus_visual_system.run_if(resource_changed::<crate::runtime::menu_focus::MenuFocus>))
             // Mirror the chosen volume preset into `GameVariables["audio_volume_percent"]`. After
             // action_executor_system (which applies SetVolume) and before the label system, so the
             // bound Label updates the same frame. The FSM interpreter never reads GameVariables, so

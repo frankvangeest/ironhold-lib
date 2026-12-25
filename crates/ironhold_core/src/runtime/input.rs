@@ -104,6 +104,8 @@ pub fn unclaimed_gamepad_trigger_system(
     claimed_bindings: Res<crate::runtime::scene_manager::ProjectClaimedGamepadBindings>,
     // The pad edge that triggers a join is consumed from the `FixedUpdate` latch (see `SimInput::consume_pad_button`).
     mut sim_input: ResMut<crate::runtime::sim_input::SimInput>,
+    // Pad presses the menu focus driver consumed this frame (`menu_nav_system` runs right before this system): never a join trigger.
+    menu_consumed: Res<crate::runtime::menu_focus::MenuInputConsumed>,
 ) {
     if *state.get() != AppState::InGame { return; }
     if gamepad_bindings.0.is_empty() && claimed_bindings.0.is_empty() { return; }
@@ -158,6 +160,8 @@ pub fn unclaimed_gamepad_trigger_system(
             if !claimed.contains(entity) { continue; }
             for (button_name, trigger) in claimed_bindings.0.iter() {
                 let Some(button) = InputMap::parse_gamepad_button(button_name) else { continue };
+                // A press the menu focus driver consumed this frame (South on a focused button in a menu context) is not a binding either.
+                if menu_consumed.contains(*entity, button) { continue; }
                 if gamepad.just_pressed(button) && emitted.insert(trigger.as_str()) {
                     ui_events.write(UiEvent::ButtonPressed(trigger.clone()));
                 }
@@ -173,6 +177,9 @@ pub fn unclaimed_gamepad_trigger_system(
 
         let matched_trigger = gamepad_bindings.0.iter().find_map(|(button_name, trigger)| {
             let button = InputMap::parse_gamepad_button(button_name)?;
+            // `gamepad_bindings` holds the global AND the scene unclaimed bindings: a press the menu consumed (South on a focused button)
+            // does not join, for both.
+            if menu_consumed.contains(*entity, button) { return None; }
             gamepad.just_pressed(button).then(|| (button, trigger.clone()))
         });
 

@@ -3735,3 +3735,41 @@ fn a_very_large_stick_zone_is_a_strict_warning_with_the_reason() {
     assert_eq!(code, 1, "{stdout}");
     assert!(stdout.contains("right_stick_deadzone 0.6 is a very large dead zone") && stdout.contains("less than half of the stick's travel"), "{stdout}");
 }
+
+// ── Menu focus: the scene's `default_focus` must name a Button / IconButton ─────────────────────
+
+#[test]
+fn an_unknown_or_non_button_default_focus_is_an_error() {
+    let (code, stdout) = validate("bad_default_focus_unknown");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("default_focus \"nope_button\" is not the id of a Button or IconButton"), "{stdout}");
+    assert!(stdout.contains("the buttons of this scene are: play_button, quit_button"), "the message lists the valid ids:\n{stdout}");
+    let (code, stdout) = validate("bad_default_focus_not_a_button");
+    assert_eq!(code, 1, "a Label id is not a button:\n{stdout}");
+    assert!(stdout.contains("default_focus \"title_label\""), "{stdout}");
+}
+
+#[test]
+fn a_default_focus_naming_a_nested_button_is_clean() {
+    let (code, stdout) = validate_strict("default_focus_valid");
+    assert_eq!(code, 0, "{stdout}");
+}
+
+#[test]
+fn two_buttons_with_one_id_are_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_duplicate_button_id");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("two buttons in this scene have the id \"play_button\""), "{stdout}");
+}
+
+#[test]
+fn enter_or_an_arrow_in_a_key_binding_of_a_scene_with_buttons_is_a_strict_warning() {
+    let (code, stdout) = validate_strict("strict_menu_key_binding_enter");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("scene_key_bindings binds \"Enter\"") && stdout.contains("Use other keys for those bindings"), "{stdout}");
+    let (code, stdout) = validate_strict("strict_menu_key_binding_global_arrow");
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("global_key_bindings binds \"ArrowUp\""), "{stdout}");
+    let (code, stdout) = validate_strict("menu_key_binding_other_key_is_clean");
+    assert_eq!(code, 0, "{stdout}");
+}
