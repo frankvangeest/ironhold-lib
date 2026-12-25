@@ -2,6 +2,9 @@
   schema_version: 2,
   name: "pause",
 
+  // Pad / keyboard focus starts on Resume, never on the destructive buttons below it.
+  default_focus: "resume_button",
+
   entities: [],
 
   ui_panel: (
@@ -37,10 +40,18 @@
       size: (280.0, 65.0),
     )),
     Button((
+      id: "main_menu_button",
+      text: "Main Menu",
+      action: "ui.pause_main_menu",
+      size: (280.0, 65.0),
+    )),
+    Button((
       id: "quit_button",
       text: "Quit Game",
       action: "ui.pause_quit",
       size: (280.0, 65.0),
+      // Not shown where the app cannot quit (the web build: a browser tab cannot close itself).
+      requires_quit: true,
     )),
   ],
 )

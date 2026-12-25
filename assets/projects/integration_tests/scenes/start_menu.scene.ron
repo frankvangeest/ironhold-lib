@@ -18,6 +18,8 @@
       action: "ui.quit",
       position: (100.0, 200.0),
       size: (300.0, 65.0),
+      // Not shown where the app cannot quit (the web build: a browser tab cannot close itself).
+      requires_quit: true,
     )),
     Button((
       id: "test_actions_button",

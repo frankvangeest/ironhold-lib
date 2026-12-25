@@ -13,6 +13,10 @@
         ( event: "scene.ready:main", do_actions: [
             PlayMusicLoop(key: "bg_music"),
             PreloadScene("scenes/pause.scene.ron"),
+            // What a new run resets (Main Menu then Play keeps nothing of the last run): the bag (ClearInventory), health and mana,
+            // the combat status. The action bar assignments are kept on purpose (a player's own slot choices; an item that is
+            // gone just dims at 0). Variables other than combat_status are rebuilt by their own rules.
+            ClearInventory,
             // Reset player stats on each play session.
             SetStat(key: "player_health", value: 100.0),
             SetStat(key: "player_mana",   value: 60.0),
@@ -279,6 +283,10 @@
             entry_actions: [ CloseInventory, CloseShop, CloseContainer, LoadSceneOverlay("scenes/pause.scene.ron"), PauseGame ],
             exit_actions:  [ UnloadOverlay, ResumeGame ],
             on: [
+                // Main Menu is a `LoadScene` in `on:`, not a transition straight to "menu": a transition would run ResumeGame
+                // (this state's exit_actions) before the load and unpause the old world. The Replace load releases the pause
+                // and removes this overlay itself; `scene.ready:start_menu` then takes the FSM to "menu" (which stops the music).
+                ( event: "ui.button_pressed:pause_main_menu", do_actions: [ LoadScene("scenes/start_menu.scene.ron") ] ),
                 ( event: "ui.button_pressed:pause_quit",  do_actions: [ Quit       ] ),
                 ( event: "ui.button_pressed:toggle_mute", do_actions: [ ToggleMute ] ),
             ],

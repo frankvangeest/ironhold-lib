@@ -92,6 +92,8 @@
       text: "Quit",
       action: "ui.quit",
       size: (300.0, 65.0),
+      // Not shown where the app cannot quit (the web build: a browser tab cannot close itself).
+      requires_quit: true,
     )),
   ],
 )

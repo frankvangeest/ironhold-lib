@@ -43,7 +43,9 @@
     states: [
         (
             name: "menu",
-            entry_actions: [],
+            // StopMusic: a run's music keeps playing across scene loads (and a pause), so the start menu, which Main Menu
+            // returns to from a run, silences it. Play starts the track again from `scene.ready:main`.
+            entry_actions: [ StopMusic ],
             exit_actions: [],
             on: [
                 ( event: "ui.button_pressed:start_game", do_actions: [ LoadScene("scenes/main.scene.ron") ] ),
@@ -118,6 +120,10 @@
             entry_actions: [ LoadSceneOverlay("scenes/pause.scene.ron"), PauseGame ],
             exit_actions:  [ UnloadOverlay, ResumeGame ],
             on: [
+                // Main Menu is a `LoadScene` in `on:`, not a transition straight to "menu": a transition would run ResumeGame
+                // (this state's exit_actions) before the load and unpause the old world. The Replace load releases the pause
+                // and removes this overlay itself; `scene.ready:start_menu` then takes the FSM to "menu".
+                ( event: "ui.button_pressed:pause_main_menu", do_actions: [ LoadScene("scenes/start_menu.scene.ron") ] ),
                 ( event: "ui.button_pressed:pause_quit", do_actions: [ Quit ] ),
             ],
         ),
@@ -129,6 +135,7 @@
             exit_actions:  [ UnloadOverlay, ResumeGame ],
             on: [
                 ( event: "ui.button_pressed:retry",          do_actions: [ LoadScene("scenes/main.scene.ron") ] ),
+                ( event: "ui.button_pressed:game_over_main_menu", do_actions: [ LoadScene("scenes/start_menu.scene.ron") ] ),
                 ( event: "ui.button_pressed:game_over_quit", do_actions: [ Quit ] ),
             ],
         ),
