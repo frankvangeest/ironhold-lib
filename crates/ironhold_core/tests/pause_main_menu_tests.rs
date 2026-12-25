@@ -23,6 +23,8 @@ use ironhold_core::{GameVariables, QuitSupport};
 
 mod support;
 use support::{force_app_state, setup_test_app};
+use bevy::input::gamepad::GamepadButton;
+use ironhold_core::schema::UiAction;
 
 // ── harness ──────────────────────────────────────────────────────────────────────────────────
 
@@ -562,4 +564,44 @@ fn resume_and_toggle_pause_are_ignored_while_a_replace_load_is_pending_and_work_
     app.world_mut().insert_resource(ReplaceLoad::Announced);
     run(&mut app, Action::TogglePause);
     assert!(!app.world().resource::<SimClock>().is_held(PauseHold::Menu), "TogglePause cannot pause while a load is pending either");
+}
+
+#[test]
+fn a_failed_main_menu_load_removes_the_old_world_and_nothing_behind_the_error_screen_answers_input() {
+    use ironhold_core::runtime::menu_focus::MenuFocus;
+    use ironhold_core::runtime::BackgroundMusic;
+    use ironhold_core::runtime::scene_manager::LoadFailure;
+    let mut app = app();
+    app.world_mut().insert_resource(real_state_machine("primitive_world"));
+    app.world_mut().resource_mut::<LogicState>().0 = "playing".to_string();
+    load_base(&mut app, scene_from("main", "", ""));
+    spawn_player(&mut app);
+    app.world_mut().spawn(BackgroundMusic);
+    click(&mut app, "toggle_pause");
+    load_overlay(&mut app, real_scene("primitive_world", "scenes/pause.scene.ron"));
+    assert!(app.world_mut().query::<&OverlayEntity>().iter(app.world()).count() > 0, "precondition: the pause overlay is up");
+    assert!(app.world_mut().query::<&UiAction>().iter(app.world()).count() > 0, "precondition: its buttons exist");
+    let pad = support::connect_test_gamepad(&mut app);
+
+    // The harness has no asset files, so the real LoadScene of the start menu fails.
+    click(&mut app, "pause_main_menu");
+    assert_eq!(wait_for_state(&mut app, AppState::LoadFailed), AppState::LoadFailed);
+    frames(&mut app, 3);
+
+    assert_eq!(app.world_mut().query::<&OverlayEntity>().iter(app.world()).count(), 0, "the pause overlay is gone");
+    assert_eq!(app.world_mut().query::<&LevelEntity>().iter(app.world()).count(), 0, "the level (player, world UI) is gone");
+    assert_eq!(app.world_mut().query::<&BackgroundMusic>().iter(app.world()).count(), 0, "the music is stopped");
+    assert_eq!(app.world_mut().query::<&UiAction>().iter(app.world()).count(), 0, "no button of the old world is left to click");
+    assert!(app.world().resource::<MenuFocus>().is_idle(), "the menu focus is cleared");
+    let panel_blocks = app.world_mut().query::<(&Name, &bevy::ui::FocusPolicy)>().iter(app.world()).any(|(n, f)| n.as_str() == "LoadFailurePanel" && *f == bevy::ui::FocusPolicy::Block);
+    assert!(panel_blocks, "the error panel exists and blocks clicks");
+
+    // South / Enter on the (gone) focused button emit nothing, and the app stays on the error screen.
+    app.world_mut().resource_mut::<Messages<UiEvent>>().clear();
+    support::press_gamepad_button(&mut app, pad, GamepadButton::South);
+    app.update();
+    let emitted: Vec<String> = app.world().resource::<Messages<UiEvent>>().iter_current_update_messages().map(|e| { let UiEvent::ButtonPressed(t) = e; t.clone() }).collect();
+    assert!(emitted.is_empty(), "no UiEvent from a press behind the error screen: {emitted:?}");
+    assert!(app.world().get_resource::<LoadFailure>().is_some());
+    assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::LoadFailed, "LoadFailed stays terminal");
 }
