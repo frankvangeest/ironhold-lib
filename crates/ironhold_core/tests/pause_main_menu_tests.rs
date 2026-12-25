@@ -17,7 +17,7 @@ use ironhold_core::runtime::scene_manager::{LoadedStateMachine, LogicState, Repl
 use ironhold_core::runtime::sim_clock::{PauseHold, SimClock};
 use ironhold_core::runtime::{ActionQueue, GameEvent, LevelEntity, OverlayEntity, PendingSceneLoadMode, SceneEvent, SceneHandleV2, SpawnId, UiEvent};
 use ironhold_core::schema::player::InputMap;
-use ironhold_core::schema::stats::{LiveStat, LoadedStats, StatDef};
+use ironhold_core::schema::stats::{LiveStat, LoadedModifiers, LoadedStats, StatCatalog, StatDef};
 use ironhold_core::schema::{Action, AppState, GameSceneV2, ProjectConfig, ProjectConfigHandle};
 use ironhold_core::{GameVariables, QuitSupport};
 
@@ -184,6 +184,24 @@ fn health_stat(current: f32) -> LiveStat {
     s
 }
 
+/// The demo's real `stats.ron` (stats and modifiers), loaded like the project loader does.
+fn real_stats(app: &mut App, project: &str) {
+    let catalog: StatCatalog = ron::de::from_str(&format!("#![enable(implicit_some)]\n{}", asset_text(project, "stats/stats.ron"))).expect("stats.ron");
+    app.world_mut().insert_resource(LoadedModifiers(catalog.modifiers.clone()));
+    let mut stats = app.world_mut().resource_mut::<LoadedStats>();
+    for (key, def) in catalog.stats {
+        stats.0.insert(key, LiveStat::new(def));
+    }
+}
+
+fn stat_now(app: &App, key: &str) -> f32 {
+    app.world().resource::<LoadedStats>().0[key].current
+}
+
+fn active_modifiers(app: &App) -> usize {
+    app.world().resource::<LoadedStats>().0.values().map(|s| s.active_modifiers.len()).sum()
+}
+
 // ── Quit ──────────────────────────────────────────────────────────────────────────────────────
 
 #[test]
@@ -196,13 +214,11 @@ fn quit_exits_the_app_when_the_runner_can_quit() {
 }
 
 #[test]
-fn quit_with_no_runner_flag_behaves_like_native() {
-    // A test app (or any app) that never inserts the resource keeps today's behaviour; `GamePlugin` inserts `QuitSupport(true)`.
-    let mut app = app();
+fn a_test_app_defaults_to_a_runner_that_can_quit() {
+    // `GamePlugin` inserts `QuitSupport(true)` when a runner did not; `AppOptions::default()` agrees (one default, no mismatch).
+    let app = app();
     assert_eq!(*app.world().resource::<QuitSupport>(), QuitSupport(true));
-    app.world_mut().remove_resource::<QuitSupport>();
-    run(&mut app, Action::Quit);
-    assert_eq!(app.world().resource::<Exits>().0, 1);
+    assert_eq!(ironhold_core::AppOptions::default().quit_support, QuitSupport(true));
 }
 
 #[test]
@@ -350,12 +366,13 @@ fn clear_inventory_on_an_empty_bag_does_nothing_and_says_nothing() {
 }
 
 #[test]
-fn clear_inventory_without_a_player_leaves_the_bag_alone() {
+fn clear_inventory_clears_the_bag_without_a_player_entity() {
+    // The bag is the PlayerInventory resource: a run-start rule fires before the player spawns and must still clear it.
     let mut app = app();
     app.world_mut().insert_resource(PlayerInventory::new(4));
     fill_bag(&mut app, &[("potion", 2)]);
     run(&mut app, Action::ClearInventory);
-    assert_eq!(bag_total(&app), 2, "no player entity and no remembered spawn id: nothing to clear");
+    assert_eq!(bag_total(&app), 0, "no player entity and no remembered spawn id: the bag is still cleared");
 }
 
 // ── the leave path, end to end ────────────────────────────────────────────────────────────────
@@ -368,7 +385,13 @@ fn paused_primitive_world() -> (App, Entity) {
     app.world_mut().resource_mut::<LogicState>().0 = "playing".to_string();
     load_base(&mut app, scene_from("main", "", ""));
     let player = spawn_player(&mut app);
+    real_stats(&mut app, "primitive_world");
     app.world_mut().resource_mut::<LoadedStats>().0.insert("player_health".to_string(), health_stat(20.0));
+    for key in ["poison", "overheal", "mana_surge"] {
+        app.world_mut().resource_mut::<ActionQueue>().push(Action::ApplyModifier { modifier_key: key.to_string() });
+    }
+    frames(&mut app, 4);
+    assert_eq!(active_modifiers(&app), 3, "precondition: the run has three active buffs");
     app.world_mut().resource_mut::<GameVariables>().0.insert("score".to_string(), "40".to_string());
     app.world_mut().resource_mut::<GameVariables>().0.insert("health".to_string(), "20".to_string());
 
@@ -404,7 +427,9 @@ fn main_menu_from_pause_returns_to_the_start_menu_and_a_second_start_is_clean() 
     scene_ready(&mut app, "scenes/main.scene.ron");
     assert_eq!(var(&app, "score"), "0");
     assert_eq!(var(&app, "health"), "100");
-    assert_eq!(app.world().resource::<LoadedStats>().0["player_health"].current, 100.0);
+    assert_eq!(stat_now(&app, "player_health"), 100.0);
+    assert_eq!(stat_now(&app, "player_mana"), 80.0, "mana is back at its stats.ron base");
+    assert_eq!(active_modifiers(&app), 0, "no poison / overheal / mana_surge survives into the new run");
     assert_eq!(app.world().resource::<LogicState>().0, "playing", "the second start is a normal run");
 }
 
@@ -448,11 +473,16 @@ fn the_3rd_person_run_start_empties_the_bag_of_the_last_run() {
     app.world_mut().insert_resource(PlayerInventory::new(20));
     app.world_mut().insert_resource(real_state_machine("3rd_person_game_demo"));
     app.world_mut().resource_mut::<LogicState>().0 = "menu".to_string();
-    spawn_player(&mut app);
+    real_stats(&mut app, "3rd_person_game_demo");
+    // No player entity: scene.ready:main fires before the Spawn rule runs, so the reset must not depend on one.
     fill_bag(&mut app, &[("health_potion", 3), ("iron_sword", 1)]);
+    app.world_mut().resource_mut::<LoadedStats>().0.get_mut("gold").unwrap().current = 5.0;
+    app.world_mut().resource_mut::<LoadedStats>().0.get_mut("player_mana").unwrap().current = 3.0;
     assert!(bag_total(&app) > 0);
 
     scene_ready(&mut app, "scenes/main.scene.ron");
 
     assert_eq!(bag_total(&app), 0, "Main Menu then Play gives an empty bag");
+    assert_eq!(stat_now(&app, "gold"), 200.0, "gold is back at its stats.ron base");
+    assert_eq!(stat_now(&app, "player_mana"), 60.0);
 }
