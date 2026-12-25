@@ -31,11 +31,16 @@
         // "KeyI" removed — inventory is now wired via the action bar slot (key: "i").
     },
 
+    // Start on a controller pauses and resumes too. A pad a player owns never fires the "unclaimed" map, so
+    // this is the claimed-pad one (same as primitive_world and local_coop_demo).
+    global_claimed_gamepad_bindings: { "Start": "toggle_pause" },
+
     // The player's keys and controller: only what differs from the defaults (WASD, Space, controller 1) is written.
     seat_inputs: [
         // "Tab" is intercepted by browsers for focus management; KeyT is reliable and won't fight the browser.
         // Controller 1 is the default for seat p1: stick movement and camera, A jump, B run, X interact, Y target, and the action
-        // bar's D-pad potion slots (6/7). Menus, the bag, pause and the shop buttons stay keyboard/mouse.
+        // bar's D-pad potion slots (6/7). Start pauses, and the menus (start, character select, options, pause) navigate with the D-pad and A.
+        // The bag and the shop buttons stay keyboard/mouse.
         (seat: "p1", target_next: "KeyT"),
     ],
 )
