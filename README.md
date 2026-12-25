@@ -109,7 +109,7 @@ destination state's `entry_actions` and the source state's `exit_actions` along 
 | `Spawn(prefab: "barrel", id: "barrel_01")` | Spawn a prefab at runtime |
 | `Despawn("barrel_01")` | Remove a spawned entity |
 | `PreloadScene("scenes/next.scene.ron")` | Warm the asset cache in advance |
-| `Quit` | Exit the application |
+| `Quit` | Close the game (native); on the web it only emits `app.quit_unsupported` |
 | `Log("message")` | Emit an info log line |
 | `EmitEvent("name")` | Fire a custom event other bindings/transitions can react to |
 

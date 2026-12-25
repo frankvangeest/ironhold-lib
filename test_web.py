@@ -495,10 +495,11 @@ async def test_pause_menu_navigation(
       Start Game: position=(100,100) size=(300,65) → click (250, 132)
 
     Resume button (ui_panel centered layout, panel width=320 padding=30 gap=16).
-    Panel content: title(50) + resume(65) + audio_state label(36) + mute button(65) + quit(65),
+    Panel content: title(50) + resume(65) + audio_state label(36) + mute button(65) + Main Menu(65),
     each separated by a 16 gap — the audio_state label and mute button were added by the audio
     mute toggle feature after this math was first computed; recompute here if pause.scene.ron's
-    ui list changes again.
+    ui list changes again. (The web build has no Quit button: `requires_quit: true` leaves it out, so Main Menu is the last
+    button and the math below holds; a native build adds a quit(65) row.)
       Panel height = 30 + (50+16+65+16+36+16+65+16+65) + 30 = 405 → top = (720-405)/2 = 157.5
       Resume center y = 157.5 + 30 + 50 + 16 + 65/2 = 286
       Resume center x = 1280/2 = 640 → click (640, 286)

@@ -93,7 +93,7 @@ _Last updated: 2026‑12‑01_
 - `Action::UnloadOverlay` — despawns all overlay entities
 - `Action::ToggleOverlay(String)` — opens overlay if none active, closes if one is active
 - `Action::PauseGame` / `ResumeGame` / `TogglePause` — hold / release / flip the simulation (a real pause; emits `game.paused` / `game.resumed`)
-- `Action::Quit` — requests app exit
+- `Action::Quit` — closes the game (native); on the web it only emits `app.quit_unsupported`. `Action::ClearInventory` — empties the player's bag (run-start reset)
 - `Action::Log(String)` — logs a message (debug/telemetry)
 - `Action::Spawn { prefab, id, position, spawn_point, yaw_deg }` — enqueues a prefab spawn to `PendingEntitySpawns`; processed at max 2 per 1/64 s step (128 per second) by `drain_spawn_queue_system` to cap WebGPU pipeline-compile stalls on WASM; `id` auto-generated if omitted; `position` (x,y,z) takes precedence over `spawn_point` (scene-defined named point); defaults to world origin if neither is given; `yaw_deg` rotates around the Y axis
 - `Action::PreloadPrefab(String)` — loads a prefab's GLB model early and stores the `Handle<Scene>` in `PreloadedGlbHandles` to prevent asset-server eviction; fire on `scene.ready` to eliminate the WASM GLB-decode stall on first spawn
