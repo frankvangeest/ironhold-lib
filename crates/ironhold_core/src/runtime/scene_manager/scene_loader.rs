@@ -1398,7 +1398,7 @@ pub fn spawn_scene_v2(
                                 depth: 1,
                                 menu_layer: menu_layer(is_overlay),
                                 menu_order,
-                                quit_supported: params.quit_support.as_ref().map_or(true, |q| q.0),
+                                quit_supported: params.quit_support.0,
                             };
                             spawn_ui_element_node(parent, el, node, &mut ctx);
                             menu_order = ctx.menu_order;
@@ -1442,7 +1442,7 @@ pub fn spawn_scene_v2(
                         depth: 1,
                         menu_layer: menu_layer(is_overlay),
                         menu_order,
-                        quit_supported: params.quit_support.as_ref().map_or(true, |q| q.0),
+                        quit_supported: params.quit_support.0,
                     };
                     spawn_ui_element_node(parent, el, node, &mut ctx);
                     menu_order = ctx.menu_order;

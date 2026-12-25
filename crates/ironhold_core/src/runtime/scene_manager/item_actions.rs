@@ -774,14 +774,11 @@ pub(super) fn destroy_item(
 
 // ─── ClearInventory ───────────────────────────────────────────────────────────
 
-/// Empties the primary player's bag in one transaction (one `Take` per distinct item, applied by `plan` or not at all). See
-/// `Action::ClearInventory`. Does nothing without a player or on an empty bag; emits no event (an empty bag is not a failure).
+/// Empties the player's bag in one transaction (one `Take` per distinct item, applied by `plan` or not at all). See
+/// `Action::ClearInventory`. The bag is the `PlayerInventory` resource, so no player entity is needed (a run-start rule runs before the
+/// player spawns). Does nothing on an empty bag; emits no event (an empty bag is not a failure).
 /// `ActionBarAssignments`, stats and other inventories are not touched.
 pub(super) fn clear_inventory(scene_state: &mut SceneStateParams) {
-    if primary_player_id(scene_state).is_none() {
-        info!("Action::ClearInventory: no player, nothing to clear");
-        return;
-    }
     let Some(bag) = load_inv(scene_state, &InvKey::Player) else { return };
     // BTreeMap: a deterministic op order (the result is the same empty bag either way).
     let mut held: BTreeMap<String, u32> = BTreeMap::new();

@@ -504,9 +504,10 @@ pub enum Action {
     /// No-op if no container is open. Only what fits is taken: the rest stays in the container and
     /// `inventory.full:player` is emitted. Emits `container.looted:{entity_id}` once the container is empty.
     TakeAllFromContainer,
-    /// Empties the primary player's bag (the same player every item action means). All or nothing through the item transaction primitive,
-    /// so it never half-clears. Leaves the action bar assignments, stats and every other inventory alone, emits no event, and does nothing on
-    /// an empty bag or when there is no player. Use it in a run-start rule so a new run does not keep the last run's loot.
+    /// Empties the player's bag (the `PlayerInventory`; no player entity is needed, so it works in a run-start rule that fires before the
+    /// player spawns). All or nothing through the item transaction primitive, so it never half-clears. Leaves the action bar assignments,
+    /// stats (gold included) and every other inventory alone, emits no event, and does nothing on an empty bag. Use it in a run-start
+    /// rule so a new run does not keep the last run's loot.
     ClearInventory,
     /// Fill the **lowest free open seat** of the current scene (its `seats:` list) with a new player at runtime, growing the
     /// `Grid` split-screen layout live (up to `MAX_SPLIT_PLAYERS`) -- no scene reload, existing players and cameras untouched. The prefab

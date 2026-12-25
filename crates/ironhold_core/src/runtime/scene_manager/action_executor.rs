@@ -24,7 +24,7 @@ pub fn action_executor_system(
     mut action_queue: ResMut<ActionQueue>,
     asset_server: Res<AssetServer>,
     mut next_state: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
+    mut quit: super::QuitParams,
     mut scene_events: MessageWriter<SceneEvent>,
     mut animation_requests: Query<(&mut AnimationRequests, Option<&SpawnId>)>,
     project_root: Res<ProjectRoot>,
@@ -142,10 +142,10 @@ pub fn action_executor_system(
                 );
             }
             Action::Quit => {
-                // No `cfg` here: the runner says whether the app can close (`QuitSupport`; absent = yes, e.g. in a test app).
-                if scene_state.quit_support.as_ref().map_or(true, |q| q.0) {
+                // No `cfg` here: the runner says whether the app can close (`QuitSupport`).
+                if quit.support.0 {
                     info!("Executing Action::Quit");
-                    exit.write(AppExit::Success);
+                    quit.exit.write(AppExit::Success);
                 } else {
                     // A browser tab cannot close itself; exiting would only freeze the frame loop. Tell the rules instead.
                     info!("Action::Quit ignored: this runner cannot quit; emitting app.quit_unsupported");
