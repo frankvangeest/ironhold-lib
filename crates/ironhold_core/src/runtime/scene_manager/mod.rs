@@ -742,6 +742,8 @@ pub struct SceneV2Params<'w> {
     pub bar_assignments: Res<'w, crate::capabilities::bar_assign::ActionBarAssignments>,
     /// The bag's size (panel slots past it are spawned faded; a panel smaller than the bag logs a warning).
     pub player_inventory: Res<'w, crate::capabilities::inventory::PlayerInventory>,
+    /// `requires_quit` buttons are not spawned when this says the runner cannot quit (absent = can quit, like a test app).
+    pub quit_support: Option<Res<'w, crate::QuitSupport>>,
     pub loaded_item_catalog: Res<'w, crate::capabilities::inventory::LoadedItemCatalog>,
     /// `spawn_scene_v2` is already at Bevy's 16-top-level-param `SystemParam` ceiling, so a
     /// player's `stat_label`/`world_stat_bar` widget queue (`DynamicStatUiQueue`) is bundled
@@ -866,6 +868,8 @@ pub struct SceneStateParams<'w, 's> {
     pub active_dialogue: ResMut<'w, crate::capabilities::dialogue::ActiveDialogue>,
     /// Player inventory — persists across scene loads.
     pub player_inventory: ResMut<'w, crate::capabilities::inventory::PlayerInventory>,
+    /// Whether `Action::Quit` can close the app (absent = yes, like a test app).
+    pub quit_support: Option<Res<'w, crate::QuitSupport>>,
     /// Loaded item catalog for the current project.
     pub loaded_item_catalog: Res<'w, crate::capabilities::inventory::LoadedItemCatalog>,
     /// ECS entities for InventoryPanel and ShopPanel (set by scene loader).

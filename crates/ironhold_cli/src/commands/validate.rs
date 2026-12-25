@@ -18,7 +18,7 @@ use ironhold_core::schema::player::{CameraConfig, InputMap, KeyRole, PadRole, Re
 use ironhold_core::schema::stats::StatCatalog;
 use ironhold_core::schema::dialogue::{DialogueCondition, DialogueDef};
 use ironhold_core::schema::material::MaterialKind;
-use ironhold_core::schema::{Action, ModelFixesAsset, ProjectConfig, StateMachineAsset};
+use ironhold_core::schema::{Action, FsmEventBinding, ModelFixesAsset, ProjectConfig, StateMachineAsset};
 use ironhold_core::runtime::scene_manager::load_failure::removed_field_hint;
 use ironhold_core::runtime::scene_manager::open_seats::{check_open_seats, OpenSeatProblem};
 
@@ -1343,6 +1343,53 @@ fn item_event_rule_warnings(
     }
     for (path, fsm) in behaviors {
         scan(&mut out, path, fsm, true);
+    }
+    out
+}
+
+/// `--strict` check `quit_button_unhandled`: a `Button` / `IconButton` whose trigger runs `Quit` (a `ui.button_pressed:<trigger>` binding in
+/// `state_machine.ron`) is a dead button on the web, where `Quit` cannot close the tab and only emits `app.quit_unsupported`. The warning is
+/// silent when the button has `requires_quit: true` (it is not spawned there) or the project binds `app.quit_unsupported` anywhere (a rule
+/// then answers the click). Strict-only: a native-only project has no problem, so this is advisory.
+fn quit_button_warnings(
+    scenes: &[(String, GameSceneV2)],
+    state_machine: Option<(&str, &StateMachineAsset)>,
+    behaviors: &[(String, StateMachineAsset)],
+) -> Vec<StrictWarning> {
+    fn bindings(fsm: &StateMachineAsset) -> impl Iterator<Item = &FsmEventBinding> {
+        fsm.global_on.iter().chain(fsm.states.iter().flat_map(|s| s.on.iter()))
+    }
+    let mut out = Vec::new();
+    let Some((_, fsm)) = state_machine else { return out };
+    let handled = std::iter::once(fsm).chain(behaviors.iter().map(|(_, b)| b)).any(|f| {
+        bindings(f).any(|b| b.event == "app.quit_unsupported") || f.transitions.iter().any(|t| t.on == "app.quit_unsupported")
+    });
+    if handled {
+        return out;
+    }
+    let quit_triggers: Vec<&str> = bindings(fsm)
+        .filter(|b| b.do_actions.iter().any(|a| matches!(a, Action::Quit)))
+        .filter_map(|b| b.event.strip_prefix("ui.button_pressed:"))
+        .collect();
+    if quit_triggers.is_empty() {
+        return out;
+    }
+    for (scene_path, scene) in scenes {
+        for node in walk_ui_nodes(&scene.ui) {
+            let (id, action, requires_quit) = match node {
+                UiNodeDef::Button(b) => (&b.id, &b.action, b.requires_quit),
+                UiNodeDef::IconButton(b) => (&b.id, &b.action, b.requires_quit),
+                _ => continue,
+            };
+            let trigger = action.strip_prefix("ui.").unwrap_or(action);
+            if !requires_quit && quit_triggers.contains(&trigger) {
+                out.push(StrictWarning {
+                    source_file: scene_path.clone(),
+                    message: format!("button {id:?} runs Quit, which cannot close a browser tab (it only emits app.quit_unsupported there): set `requires_quit: true` on the button so the web build hides it, or bind app.quit_unsupported in state_machine.ron"),
+                    kind: "quit_button_unhandled",
+                });
+            }
+        }
     }
     out
 }
@@ -5781,6 +5828,7 @@ fn strict_checks(project: LoadedProject) -> Vec<StrictWarning> {
 
     warnings.extend(pause_checks(project));
     warnings.extend(item_event_rule_warnings(state_machine, behaviors));
+    warnings.extend(quit_button_warnings(scenes, state_machine, behaviors));
     warnings.extend(inventory_bag_warnings(project.project_dir, project.project_config, project.scenes));
     warnings.extend(action_slot_item_warnings(project.item_catalog, project.scenes));
     warnings.extend(sub_step_duration_warnings(actions, project.scenes));

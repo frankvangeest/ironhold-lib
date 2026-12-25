@@ -1398,6 +1398,7 @@ pub fn spawn_scene_v2(
                                 depth: 1,
                                 menu_layer: menu_layer(is_overlay),
                                 menu_order,
+                                quit_supported: params.quit_support.as_ref().map_or(true, |q| q.0),
                             };
                             spawn_ui_element_node(parent, el, node, &mut ctx);
                             menu_order = ctx.menu_order;
@@ -1441,6 +1442,7 @@ pub fn spawn_scene_v2(
                         depth: 1,
                         menu_layer: menu_layer(is_overlay),
                         menu_order,
+                        quit_supported: params.quit_support.as_ref().map_or(true, |q| q.0),
                     };
                     spawn_ui_element_node(parent, el, node, &mut ctx);
                     menu_order = ctx.menu_order;
@@ -1901,6 +1903,8 @@ struct UiSpawnCtx<'a> {
     menu_layer: crate::runtime::menu_focus::MenuLayer,
     /// Counts the menu buttons spawned in this scene (their spawn order, the tie-break of the focus search).
     menu_order: u32,
+    /// `QuitSupport`: false = skip every `requires_quit` button (not spawned at all, so no focus entry and no layout gap).
+    quit_supported: bool,
 }
 
 impl UiSpawnCtx<'_> {
@@ -2068,6 +2072,9 @@ fn spawn_ui_element_node(
                 });
         }
         UiNodeDef::Button(btn) => {
+            if btn.requires_quit && !ctx.quit_supported {
+                return;
+            }
             let (r, g, b, a) = btn.color;
             let bg_color = Color::srgba(r, g, b, a);
             let trigger = btn.action.strip_prefix("ui.").unwrap_or(&btn.action).to_string();
@@ -2098,6 +2105,9 @@ fn spawn_ui_element_node(
                 });
         }
         UiNodeDef::IconButton(icon_btn) => {
+            if icon_btn.requires_quit && !ctx.quit_supported {
+                return;
+            }
             let trigger = icon_btn.action.strip_prefix("ui.").unwrap_or(&icon_btn.action).to_string();
             let icon_on: Handle<Image> = asset_catalog.textures.get(&icon_btn.icon_on)
                 .map(|p| asset_server.load(p.clone()))

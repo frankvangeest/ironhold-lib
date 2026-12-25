@@ -991,6 +991,11 @@ pub struct ButtonDef {
     /// 5px border, so the effective clip area is `size` shrunk by 10px in each dimension.
     #[serde(default)]
     pub clip: bool,
+    /// `true` = this button only makes sense where the app can quit (give it to a button whose action runs `Quit`). The scene loader does
+    /// not spawn it when the runner cannot quit (the browser build, `QuitSupport(false)`), so there is no dead button and no gap in the
+    /// layout. Default `false`.
+    #[serde(default)]
+    pub requires_quit: bool,
 }
 
 fn default_button_font_size() -> f32 { 26.0 }
@@ -1052,6 +1057,11 @@ pub struct IconButtonDef {
     /// (no shadow child is spawned).
     #[serde(default)]
     pub shadow_color: Option<(f32, f32, f32, f32)>,
+    /// `true` = this button only makes sense where the app can quit (give it to a button whose action runs `Quit`). The scene loader does
+    /// not spawn it when the runner cannot quit (the browser build, `QuitSupport(false)`), so there is no dead button and no gap in the
+    /// layout. Default `false`.
+    #[serde(default)]
+    pub requires_quit: bool,
 }
 
 /// Non-interactive text display. Can be data-bound to a `GameVariables` key.

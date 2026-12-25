@@ -35,5 +35,6 @@ fn main() {
         backend_factory: nakama::backend_factory(),
         backend_endpoint,
         log_filter,
+        quit_supported: true,
     });
 }

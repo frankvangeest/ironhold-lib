@@ -142,8 +142,18 @@ pub fn action_executor_system(
                 );
             }
             Action::Quit => {
-                info!("Executing Action::Quit");
-                exit.write(AppExit::Success);
+                // No `cfg` here: the runner says whether the app can close (`QuitSupport`; absent = yes, e.g. in a test app).
+                if scene_state.quit_support.as_ref().map_or(true, |q| q.0) {
+                    info!("Executing Action::Quit");
+                    exit.write(AppExit::Success);
+                } else {
+                    // A browser tab cannot close itself; exiting would only freeze the frame loop. Tell the rules instead.
+                    info!("Action::Quit ignored: this runner cannot quit; emitting app.quit_unsupported");
+                    game_events.write(GameEvent::Trigger("app.quit_unsupported".to_string()));
+                }
+            }
+            Action::ClearInventory => {
+                super::item_actions::clear_inventory(&mut scene_state);
             }
             Action::Log(msg) => {
                 info!("Action::Log: {}", msg);

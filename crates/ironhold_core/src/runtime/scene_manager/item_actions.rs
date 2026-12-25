@@ -772,6 +772,39 @@ pub(super) fn destroy_item(
     }
 }
 
+// ─── ClearInventory ───────────────────────────────────────────────────────────
+
+/// Empties the primary player's bag in one transaction (one `Take` per distinct item, applied by `plan` or not at all). See
+/// `Action::ClearInventory`. Does nothing without a player or on an empty bag; emits no event (an empty bag is not a failure).
+/// `ActionBarAssignments`, stats and other inventories are not touched.
+pub(super) fn clear_inventory(scene_state: &mut SceneStateParams) {
+    if primary_player_id(scene_state).is_none() {
+        info!("Action::ClearInventory: no player, nothing to clear");
+        return;
+    }
+    let Some(bag) = load_inv(scene_state, &InvKey::Player) else { return };
+    // BTreeMap: a deterministic op order (the result is the same empty bag either way).
+    let mut held: BTreeMap<String, u32> = BTreeMap::new();
+    for stack in bag.slots.iter().flatten() {
+        *held.entry(stack.item_key.clone()).or_insert(0) += stack.count;
+    }
+    if held.is_empty() {
+        return;
+    }
+    let ops: Vec<TxnOp> = held.iter().map(|(item, count)| TxnOp::Take { inv: InvKey::Player, item: item.clone(), count: *count }).collect();
+    let mut ledger = TxnLedger::default();
+    ledger.invs.insert(InvKey::Player, bag);
+    match plan(&ops, &ledger, None) {
+        Ok(done) => {
+            if let Some(bag) = done.invs.get(&InvKey::Player) {
+                store_inv(scene_state, &InvKey::Player, bag);
+            }
+            info!("Action::ClearInventory: removed {} kind(s) of item from the bag", held.len());
+        }
+        Err(e) => warn!("Action::ClearInventory: the bag was left unchanged ({:?})", e),
+    }
+}
+
 // ─── AssignBarSlot / ClearBarSlot (item system S6) ────────────────────────────
 
 /// Puts `item_key` on the assignable action bar slot `bar`/`slot`. See `Action::AssignBarSlot`: only the resource is written here; the reconcile
