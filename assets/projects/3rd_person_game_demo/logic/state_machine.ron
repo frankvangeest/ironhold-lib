@@ -13,13 +13,15 @@
         ( event: "scene.ready:main", do_actions: [
             PlayMusicLoop(key: "bg_music"),
             PreloadScene("scenes/pause.scene.ron"),
-            // What a new run resets (Main Menu then Play keeps nothing of the last run): the bag (ClearInventory), health and mana,
-            // the combat status. The action bar assignments are kept on purpose (a player's own slot choices; an item that is
-            // gone just dims at 0). Variables other than combat_status are rebuilt by their own rules.
+            // A scene load keeps everything that lives outside the scene, so a new run (Main Menu, then Play) resets it here: the
+            // bag (ClearInventory), every shared stat in stats.ron (health, mana, gold) and the combat status. Kept on purpose: the
+            // action bar assignments (a player's own slot choices; an item that is gone just dims at 0) and the debug_target_hitboxes
+            // variable (a debug setting that only its own toggle buttons change).
             ClearInventory,
-            // Reset player stats on each play session.
+            // Reset player stats on each play session. Each value matches that stat's `base` in stats/stats.ron.
             SetStat(key: "player_health", value: 100.0),
             SetStat(key: "player_mana",   value: 60.0),
+            SetStat(key: "gold",          value: 200.0),
             SetVariable("combat_status", ""),
             // Preload animation source GLBs so the player's animation graph is fully
             // decoded before the first attack/death clip fires. Without this, each GLB

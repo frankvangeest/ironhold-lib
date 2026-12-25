@@ -13,8 +13,14 @@
             SetVariable("score", "0"),
             SetVariable("status", ""),
             SetVariable("buff", ""),
-            // Reset global stats for a fresh run (goblin stats are per-entity — reset on respawn)
+            // Timed buffs outlive a scene load: remove them first so the stat values below are not modified (a no-op when not active).
+            RemoveModifier(modifier_key: "overheal"),
+            RemoveModifier(modifier_key: "poison"),
+            RemoveModifier(modifier_key: "speed_boost"),
+            RemoveModifier(modifier_key: "mana_surge"),
+            // Reset global stats for a fresh run (goblin stats are per-entity — reset on respawn). Each value matches that stat's `base` in stats/stats.ron.
             SetStat(key: "player_health", value: 100.0),
+            SetStat(key: "player_mana", value: 80.0),
             PlayMusicLoop(key: "bg_music"),
             PreloadScene("scenes/pause.scene.ron"),
             PreloadScene("scenes/map.scene.ron"),

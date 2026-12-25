@@ -75,6 +75,7 @@ CloseShop
 OpenContainer("chest_01")
 CloseContainer
 TakeAllFromContainer
+ClearInventory
 ```
 
 ### Struct variants → named fields
