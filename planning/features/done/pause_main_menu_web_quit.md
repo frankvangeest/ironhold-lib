@@ -1,6 +1,6 @@
 # Feature: "Main Menu" in pause and game-over menus, a web-safe `Quit`, and `ClearInventory`
 
-_Status: In Progress (branch `feature/pause_main_menu_web_quit`; plan-review done 2026-12-25: architect + UX, one cross-read round; Frank accepted all recommendations on 2026-12-25)_
+_Status: Done (2026-12-26, playtest passed 2026-12-26; plan-review 2026-12-25: architect + UX, one cross-read round; step-4 reviews: alignment, architect, debug-detective, UX plus a targeted re-review; decisions D1-D11 answered 2026-12-25)_
 _Planned at: `d7b337b` (2026-12-25)_
 
 Sources: Frank's `menu_focus_core` playtest, 2026-12-25 ("in the pause menu it says quit, but if that is done the game freezes; a quit option should go back to the starting menu"). Backlog item: "Pause / game-over 'Main Menu' and a web-safe `Quit`".
@@ -63,12 +63,12 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 
 ## Tasks
 
-- [ ] `AppOptions.quit_supported` + `QuitSupport`; native runner true, web runner false; `Quit` arm splits; `app.quit_unsupported` event
-- [ ] `requires_quit` on `Button` / `IconButton` (schema, loader skip, docs); strict validate warning with fixtures
-- [ ] `Action::ClearInventory` (executor through the txn path, four substitution sites, `query`, docs)
-- [ ] RON: Main Menu buttons + bindings (3 scenes, 2 state machines), `default_focus`, `requires_quit: true` on the demo Quit buttons, `3rd_person_game_demo` run-start reset, start menu music check; `ron_lint` / `ron_validation` re-run
-- [ ] Tests (below), docs (docs/20 `Quit` and `ClearInventory` rows, `Button` / `IconButton` tables, docs/30 event list: `app.quit_unsupported`, a "Menus on the web" note, `schema/CLAUDE.md`, `runtime/scene_manager/CLAUDE.md` only if short)
-- [ ] Playtest mapping verified by grep (below)
+- [x] `AppOptions.quit_supported` + `QuitSupport`; native runner true, web runner false; `Quit` arm splits; `app.quit_unsupported` event
+- [x] `requires_quit` on `Button` / `IconButton` (schema, loader skip, docs); strict validate warning with fixtures
+- [x] `Action::ClearInventory` (executor through the txn path, four substitution sites, `query`, docs)
+- [x] RON: Main Menu buttons + bindings (3 scenes, 2 state machines), `default_focus`, `requires_quit: true` on the demo Quit buttons, `3rd_person_game_demo` run-start reset, start menu music check; `ron_lint` / `ron_validation` re-run
+- [x] Tests (below), docs (docs/20 `Quit` and `ClearInventory` rows, `Button` / `IconButton` tables, docs/30 event list: `app.quit_unsupported`, a "Menus on the web" note, `schema/CLAUDE.md`, `runtime/scene_manager/CLAUDE.md` only if short)
+- [x] Playtest mapping verified by grep (below)
 
 ## Tests
 
