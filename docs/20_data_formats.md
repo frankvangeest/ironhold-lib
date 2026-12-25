@@ -4184,7 +4184,8 @@ the file:
   does not run without them.
 - a `.behavior.ron` file: that entity never runs its behavior at all, and the browser console
   (F12) has the error.
-- a `.dialogue.ron` file or a scene: the file is ignored and the console has the error.
+- a `.dialogue.ron` file: the file is ignored and the console has the error.
+- a scene: one that a `LoadScene` action loads and that cannot be loaded stops the game on the error screen too (see [The error screen](15_authoring_tools.md#the-error-screen-project-file-and-catalogs)); a scene file the game never loads is not read at all, so run `ironhold validate`.
 
 The error screen and the console message name the file, the line, the action, and the fields
 that action actually accepts. The console prints the whole message:

@@ -52,12 +52,12 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 ### Review-round decisions (Frank, 2026-12-25: accepted all recommendations)
 
 - **D4 (corrected):** the pause-key window after Main Menu is not 1-2 frames: it lasts as long as the scene fetch (the old world keeps ticking until the new scene is loaded).
-- **D6:** block `ResumeGame` and `TogglePause` while a Replace load is pending, closing that window. *Implementation status: on hold, see the failed-load question below.*
+- **D6:** block `ResumeGame` and `TogglePause` while a Replace load is pending, closing that window. Implemented (after D10); the docs say "Once Main Menu is pressed, the pause key and Resume do nothing until the start menu appears".
 - **D7:** typed runner field `AppOptions.quit_support: QuitSupport` (one default, `true`), plus a `QuitParams` system param in the executor. Done.
 - **D8:** one shared trigger-to-actions resolver for the strict Quit checks, plus the `requires_quit_without_quit` and `default_focus_requires_quit` warnings; an `app.quit_unsupported` handler counts only when global or in the Quit rule's own state; behavior files are not scanned; keys bound to `Quit` are docs-only. Done.
 - **D9 (replay):** no code now. A replay must record `QuitSupport` in its header, and playback never writes `AppExit` (noted in `beta_0_5_deterministic_replay.md`). Redesign candidates below stay logged.
 - **ClearInventory (review):** needs no player entity (the bag is the `PlayerInventory` resource; a run-start rule fires before the player spawns).
-- **Open (failed load):** `ReplaceLoad` returns to `Idle` only when `spawn_scene_v2` finishes a Replace teardown. A scene asset that fails to load is not detected anywhere (the app stays in `LoadingScene` with the load pending), so D6 would leave the player stuck in the pause menu after a failed Main Menu load. Needs a decision before D6 is implemented.
+- **D10 (Frank, 2026-12-25, Option B):** a failed Replace scene load enters the existing `AppState::LoadFailed` error screen (`detect_failed_scene_load_system` -> `report_load_failure`, entry labelled `scene`) and resets `ReplaceLoad` to `Idle`, so D6 cannot trap a paused player. Before this, `ReplaceLoad` returned to `Idle` only when `spawn_scene_v2` finished a teardown and a failed scene asset was not detected at all. Not covered: the first scene, overlay loads.
 
 ## Tasks
 
@@ -93,11 +93,12 @@ Every shipped demo with a Quit button freezes the page on web, which is where mo
 | `3rd_person_game_demo` (web) | pause (Resume, Toggle Mute, Main Menu; no Quit on web) -> Main Menu; character select and play again: bag empty, health, music as expected; start menu has no Quit on web |
 | `terrain_demo` / `custom_materials` / `quick_scene` (web) | no Quit button on web |
 | `dynamic_animation_control` (web) | has no Quit button; pressing Escape (bound to `Quit`) does not freeze the page |
-| `primitive_world` / `3rd_person_game_demo` (web) | gold and an active shrine buff / poison across Main Menu then Play: `3rd_person_game_demo` gold is back to 200, `primitive_world` has no poison / overheal left and mana is 80; Main Menu then Escape / Resume before the start menu appears does nothing (once D6 is implemented) |
+| `primitive_world` (web) | temporarily break the start menu path in `state_machine.ron` and press Main Menu: the error screen names the scene instead of hanging |
+| `primitive_world` / `3rd_person_game_demo` (web) | gold and an active shrine buff / poison across Main Menu then Play: `3rd_person_game_demo` gold is back to 200, `primitive_world` has no poison / overheal left and mana is 80; Main Menu then Escape / Resume before the start menu appears does nothing (D6) |
 | native build (`cargo run -p ironhold_native`, any demo) | Quit buttons shown and close the window |
 | `validate --strict` on a scratch scene | a plain Quit button warns |
 
-Known and accepted (D4): pressing the pause key in the 1-2 frames right after Main Menu can release the pause before the teardown.
+Main Menu then Escape / Resume does nothing until the start menu appears (D6).
 
 ## Redesign candidates (not in this feature)
 

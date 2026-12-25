@@ -12,7 +12,8 @@ engine**. Elsewhere in these docs it also appears as `ironhold_cli validate …`
 > **error screen** that names the file, the line and column and what the parser said (see
 > [The error screen](#the-error-screen-project-file-and-catalogs)); a typo in a scene, a behavior or a dialogue file is only
 > logged in the console and that file is ignored. Before the error screen existed, a broken `.project.ron` left
-> a black canvas. One known cause is left: a `?scene=` name in the page address that does not exist still leaves a
+> a black canvas. A scene that a `LoadScene` action loads (the pause menu's Main Menu, a Retry) and that cannot be loaded (file
+> missing, RON error) also ends on the error screen, with the entry labelled `scene`. One known cause is left: a `?scene=` name in the page address that does not exist still leaves a
 > black canvas (the console has the error); if you see one, open the console.
 > Everything the tool checks is also described in [20_data_formats.md](20_data_formats.md).
 
@@ -358,6 +359,7 @@ rules_path / rules were removed: point state_machine_path at a state_machine.ron
 Optional: ironhold validate assets/projects/<name> checks every file at once.
 ```
 
+- A scene that a `LoadScene` action could not load (missing file, RON error) shows the same panel with the scene's path (`scene failed to load` in the console), so a Main Menu button with a wrong path does not leave the player stuck. The game's first scene (`initial_scene`, `?scene=`) is not covered by this.
 - The path is where the file lives in the repository (`assets/` plus the asset path). A catalog failure adds a line
   `named by <field>` (for example `named by state_machine_path`), the field of `.project.ron` that points at the file.
 - The message line is one of `line N, col M: <what the parser said>` (the file was read but RON rejected it),

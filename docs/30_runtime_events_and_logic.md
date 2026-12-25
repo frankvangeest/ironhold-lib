@@ -393,7 +393,7 @@ ui: [
 ( on: "scene.ready:start_menu", to: "menu" ),
 ```
 
-Keep Main Menu a `LoadScene` in `on:`, **not** a transition straight to the start-menu state: a transition would run the paused state's `ResumeGame` before the load and unpause the old world. A Replace-mode load releases the pause and removes the overlay by itself; the `scene.ready:start_menu` transition then takes the FSM back to the menu state (its `exit_actions` run too, harmlessly). Pressing the pause key in the one or two frames right after Main Menu can release the pause before the old world is torn down; that window is accepted. A game-over menu works the same way (`game_over`'s `on:` list). This replaces the older "main menu from the pause menu" bullet under [Pausing the game](#pausing-the-game).
+Keep Main Menu a `LoadScene` in `on:`, **not** a transition straight to the start-menu state: a transition would run the paused state's `ResumeGame` before the load and unpause the old world. A Replace-mode load releases the pause and removes the overlay by itself; the `scene.ready:start_menu` transition then takes the FSM back to the menu state (its `exit_actions` run too, harmlessly). Once Main Menu is pressed, the pause key and Resume do nothing until the start menu appears (`ResumeGame` and `TogglePause` are ignored while a `LoadScene` is pending). If the start menu cannot be loaded (a wrong path), the game ends on the error screen instead of hanging. A game-over menu works the same way (`game_over`'s `on:` list). This replaces the older "main menu from the pause menu" bullet under [Pausing the game](#pausing-the-game).
 
 ### Starting a fresh run
 
